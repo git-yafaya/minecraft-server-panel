@@ -91,3 +91,24 @@ aside{display:grid;gap:15px}.card{background:var(--paper);padding:17px 18px}.cou
 .protections summary { font-size: .875rem; cursor: pointer; font-weight: 600; }
 .protections .keep-rule { justify-content: space-between; margin: 12px 0 3px; }
 .protections .hint { margin: 0; }
+
+.rank-player { flex: 1; min-width: 0; }
+.rank-player strong, .rank-player small, .rank-choice small { display: block; }
+.rank-player small, .rank-choice small, #rankCount { color: var(--muted); font-size: .8rem; }
+#opForm .inputrow { flex-wrap: wrap; }
+#opForm input { flex: 1 1 100%; }
+#opForm button[type=submit] { background: var(--paper); color: var(--ink); border-color: var(--border); }
+#rankDialog { width: min(34rem, 94vw); max-height: 90vh; padding: 1.25rem; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
+#rankDialog::backdrop { background: #071b1580; }
+#rankForm { display: grid; gap: .65rem; }
+#rankForm .hint { margin: 0; }
+#rankForm label[for=rankSearch] { font-weight: 600; margin-top: .3rem; }
+#rankSearch { width: 100%; padding: .45rem .65rem; background: var(--bg); color: var(--ink); }
+#rankChoices { max-height: min(36vh, 19rem); overflow: auto; border-block: 1px solid var(--border); }
+.rank-choice, .rank-footer { display: flex; align-items: center; gap: .7rem; }
+.rank-choice { padding: .34rem .25rem; cursor: pointer; }
+.rank-choice:hover { background: var(--soft); }
+.rank-choice input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+.rank-footer { justify-content: space-between; }
+#rankClose, #rankSave { padding: .35rem .8rem; }
+#rankSave { background: var(--accent); color: var(--paper); }

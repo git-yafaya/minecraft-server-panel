@@ -37,7 +37,8 @@ def write_text_atomic(path, text):
         try:
             file.write(text)
             file.flush()
-            os.chmod(tmp, path.stat().st_mode & 0o777)
+            if path.exists():
+                os.chmod(tmp, path.stat().st_mode & 0o777)
             os.replace(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)

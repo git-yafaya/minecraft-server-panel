@@ -74,24 +74,6 @@ function drawPlayers(game) {
   byId('names').replaceChildren(...names.map(n => make('option', n)));
 }
 
-function drawOps(ops) {
-  const key = JSON.stringify(ops);
-  if (key === operatorKey) return;
-  operatorKey = key;
-  byId('opCount').textContent = ops.length;
-  const rows = ops.map(op => {
-    const row = make('div', undefined, 'item');
-    const button = make('button', '撤销');
-    button.type = 'button';
-    button.setAttribute('aria-label', '撤销 ' + op.name + ' 的管理员权限');
-    button.onclick = () => submit({action: 'deop', name: op.name}, button);
-    row.append(make('strong', op.name + ' · Lv.' + op.level), button);
-    return row;
-  });
-  if (!rows.length) rows.push(make('div', '尚未设置管理员', 'empty'));
-  byId('ops').replaceChildren(...rows);
-}
-
 function drawPerformance(performance) {
   const rss = performance?.rssMiB, tps = performance?.tps, mspt = performance?.mspt;
   byId('gameMemory').textContent = Number.isFinite(rss) ? (rss / 1024).toFixed(2) + ' GiB' : '—';
@@ -103,7 +85,7 @@ async function poll() {
   try {
     const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor));
     if (!response.ok) throw new Error();
-    const {game, ops, log, world} = await response.json();
+    const {game, ops, ranks, log, world} = await response.json();
     const state = game.processActive ? '游戏服等待响应' : '服务器已停服';
     byId('status').textContent = game.online ? '服务器在线' : state;
     for (const button of powerButtons) {
@@ -140,7 +122,7 @@ async function poll() {
     byId('worldInfo').textContent = world.name + ' · 视距 ' + world.view + ' · 模拟距离 ' + world.simulation;
     byId('worldProgress').textContent = world.progress;
     drawPlayers(game);
-    drawOps(ops);
+    drawOps(ops, ranks, world);
     if (log.reset || log.lines.length) {
       if (log.reset) { entries = []; lastSeverity = ''; }
       entries = entries.concat(log.lines.map(appendLog)).slice(-400);
@@ -157,12 +139,13 @@ async function poll() {
     byId('distances').disabled = true;
     byId('rules').disabled = true;
     byId('ruleStatus').textContent = '面板连接中断';
+    if (rankState) drawOps(rankOps, {...rankState, ready:false, message:'面板连接中断'}, {name:rankWorld, busy:true});
   } finally {
     setTimeout(poll, 1500);
   }
 }
 
-async function submit(body, button) {
+async function submit(body, button, feedback) {
   if (button.disabled) return false;
   button.disabled = true;
   try {
@@ -173,7 +156,11 @@ async function submit(body, button) {
     if (!response.ok) throw new Error(result.error || '命令未发送');
     notice(result.message);
     return true;
-  } catch (error) { notice(error.message, true); return false; }
+  } catch (error) {
+    if (feedback) feedback.textContent = error.message;
+    notice(error.message, true);
+    return false;
+  }
   finally { button.disabled = false; }
 }
 
@@ -330,10 +317,12 @@ command.onkeydown = event => {
   command.value = history[historyIndex] ?? draft;
   showPlayerPicker();
 };
+setupRankEditor();
 byId('opForm').onsubmit = async event => {
   event.preventDefault();
   const field = byId('opName'), name = field.value.trim();
-  if (name && await submit({action:'op', name}, event.target.querySelector('button'))) {
+  if (name && confirm('授予 ' + name + ' 完整 OP 权限？') &&
+      await submit({action:'op', name}, event.target.querySelector('button[type=submit]'))) {
     if (field.value.trim() === name) field.value = '';
   }
 };

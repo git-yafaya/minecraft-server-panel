@@ -12,6 +12,7 @@ import unicodedata
 
 import worlds
 import jvm
+import ranks
 from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,7 +29,7 @@ ROUTES = {"chengdu": ("132.232.207.124", 25565), "zaozhuang": ("frp-art.com", 28
 ROUTE_LOCKS = {key: threading.Lock() for key in ROUTES}
 route_results = {}
 ASSETS = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-          "/app.js": ("app.js", "text/javascript")}
+          "/rank_editor.js": ("rank_editor.js", "text/javascript"), "/app.js": ("app.js", "text/javascript")}
 
 
 def read_varint(stream):
@@ -271,7 +272,9 @@ class Panel(BaseHTTPRequestHandler):
                 except (ValueError, OSError):
                     world["heap"] = None
                 world["hostMiB"] = jvm.HOST_MIB
-                return self.response(200, {"game": game, "ops": operators,
+                permissions = ranks.status(GAME, world["name"], game["online"])
+                permissions["profiles"] = ranks.profiles(GAME, operators, permissions["members"])
+                return self.response(200, {"game": game, "ops": operators, "ranks": permissions,
                                           "world": {**world, "rules": sample["rules"] if sample else None,
                                                     "busy": worlds.LOCK.locked(),
                                                     "progress": worlds.progress},
@@ -300,6 +303,9 @@ class Panel(BaseHTTPRequestHandler):
                 worlds.start(GAME, body.get("current"), worlds.power, send_command,
                              lambda: game_status()["online"], body["action"])
                 return self.response(202, {"message": "服务器操作已受理"})
+            if isinstance(body, dict) and body.get("action") == "save-rank":
+                message = ranks.save(GAME, body, lambda: game_status()["online"])
+                return self.response(200, {"message": message})
             if isinstance(body, dict) and body.get("action") == "save-rules":
                 worlds.save_rules(GAME, body.get("current"), body.get("rules"), body.get("previous"), send_command)
                 return self.response(200, {"message": "游戏规则已生效并保存"})
