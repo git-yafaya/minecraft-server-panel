@@ -97,7 +97,12 @@ async function poll() {
     const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor));
     if (!response.ok) throw new Error();
     const {game, ops, log, world} = await response.json();
-    byId('status').textContent = game.online ? '服务器在线' : '游戏服未响应';
+    const state = game.processActive ? '游戏服等待响应' : '服务器已停服';
+    byId('status').textContent = game.online ? '服务器在线' : state;
+    for (const button of powerButtons) {
+      const unavailable = button.dataset.power === 'start-server' ? game.processActive : !game.online;
+      button.disabled = pendingWorld || world.busy || unavailable;
+    }
     byId('status').classList.toggle('up', game.online);
     if (game.version) byId('version').textContent = 'Minecraft Java ' + game.version + ' · NeoForge';
     byId('sync').textContent = '同步于 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
@@ -126,6 +131,7 @@ async function poll() {
     byId('status').textContent = '面板连接中断';
     byId('status').classList.remove('up');
     byId('sync').textContent = '等待重连';
+    for (const button of powerButtons) button.disabled = true;
     byId('newWorld').disabled = true;
     byId('distances').disabled = true;
     byId('rules').disabled = true;
@@ -162,7 +168,9 @@ function drawRules(world, online) {
   const reset = !lastRules || rulesWorld !== world.name;
   if (reset || mode.value === lastRules.mode) mode.value = rules.mode;
   if (reset || difficulty.value === lastRules.difficulty) difficulty.value = rules.difficulty;
-  if (reset || keep.checked === lastRules.keepInventory) keep.checked = rules.keepInventory;
+  if (reset || keep.checked === lastRules.keepInventory) {
+    (rules.keepInventory ? keep : byId('ruleDrop')).checked = true;
+  }
   const label = (select, value) => Array.from(select.options).find(option => option.value === value).text;
   byId('ruleStatus').textContent = '当前：' + label(mode, rules.mode) + ' · ' + label(difficulty, rules.difficulty)
     + ' · 死亡不掉落' + (rules.keepInventory ? '开' : '关');
@@ -185,6 +193,20 @@ byId('ruleForm').onsubmit = async event => {
 };
 
 let pendingWorld = false;
+const powerButtons = byId('powerActions').querySelectorAll('button');
+byId('powerActions').onclick = async event => {
+  const button = event.target.closest('button[data-power]');
+  if (!button || button.disabled || pendingWorld) return;
+  const action = button.dataset.power;
+  if (action !== 'start-server' && !confirm('保存当前世界并' + button.textContent + '？在线玩家会断开连接。')) return;
+  pendingWorld = true;
+  try {
+    await submit({action, current:byId('newWorld').dataset.current}, button);
+  } finally {
+    pendingWorld = false;
+    for (const control of powerButtons) control.disabled = true;
+  }
+};
 byId('newWorld').onclick = async event => {
   const button = event.currentTarget, current = button.dataset.current;
   if (!confirm('要替换存档 ' + current + ' 吗？在线玩家将断开连接。新档保存后，旧世界和角色进度将移到 Mac 废纸篓。')) return;

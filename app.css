@@ -69,4 +69,14 @@ aside{display:grid;gap:15px}.card{background:var(--paper);padding:17px 18px}.cou
 .distance-fields input, .distance-fields select { display: block; width: 100%; margin-top: 4px; padding: 6px 9px; background: var(--bg); color: var(--ink); }
 #saveDistances, #saveRules { padding: 6px 12px; }
 
-.keep-rule { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.keep-rule { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: .875rem; }
+.segments { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--muted); }
+.segments label { position: relative; cursor: pointer; }
+.segments input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.segments span { display: block; padding: 4px 10px; border-radius: 5px; font-size: .82rem; }
+.segments input:checked + span { background: var(--accent); color: var(--paper); font-weight: 650; }
+.segments input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
+.segments input:disabled + span { opacity: .6; }
+#powerActions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+#powerActions button { padding: 6px 14px; }
+#worldProgress:empty { display: none; }

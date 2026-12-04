@@ -173,6 +173,36 @@ class PanelTests(unittest.TestCase):
             self.assertIn('difficulty=hard', (game / 'server.properties').read_text())
             self.assertEqual(sent, [])
 
+    def test_power_controls_reuse_the_current_world(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('worlds.stop_world') as stop, \
+                patch('worlds.launch_world') as launch, patch('worlds.session_live', return_value=False), \
+                patch('worlds.holder', return_value=''):
+            game = Path(tmp)
+            config = 'level-name=world\nview-distance=16\nsimulation-distance=12\n'
+            (game / 'server.properties').write_text(config)
+            folder = game / 'world'
+            folder.mkdir()
+            (folder / 'level.dat').write_bytes(b'world data')
+            sent = []
+            offline = lambda: False
+            online = lambda: True
+            worlds.power(game, 'world', sent.append, offline, 'start-server')
+            launch.assert_called_once_with(game, folder, offline)
+            with self.assertRaises(RuntimeError):
+                worlds.power(game, 'world', sent.append, online, 'start-server')
+            with patch('worlds.session_live', return_value=True), self.assertRaises(RuntimeError):
+                worlds.power(game, 'world', sent.append, offline, 'start-server')
+            stop.assert_not_called()
+            worlds.power(game, 'world', sent.append, online, 'stop-server')
+            self.assertEqual(launch.call_count, 1)
+            stop.assert_called_once_with(game, folder, sent.append, online)
+            worlds.power(game, 'world', sent.append, online, 'restart-server')
+            self.assertEqual(stop.call_count, 2)
+            self.assertEqual(launch.call_count, 2)
+            launch.assert_called_with(game, folder, online)
+            self.assertEqual((folder / 'level.dat').read_bytes(), b'world data')
+            self.assertEqual((game / 'server.properties').read_text(), config)
+
     def test_stop_timeout_keeps_world_and_settings(self):
         with tempfile.TemporaryDirectory() as tmp, patch('worlds.holder', return_value='42'), \
                 patch('worlds.session_live', return_value=True), \

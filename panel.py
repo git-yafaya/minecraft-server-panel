@@ -243,7 +243,9 @@ class Panel(BaseHTTPRequestHandler):
                 operators = json.loads((GAME / "ops.json").read_text())
                 cursor = parse_qs(url.query).get("cursor", [""])[0]
                 world = worlds.settings(GAME)
-                return self.response(200, {"game": panel_game_status(), "ops": operators,
+                game = panel_game_status()
+                game["processActive"] = game["online"] or worlds.session_live() or bool(worlds.holder(GAME / world["name"]))
+                return self.response(200, {"game": game, "ops": operators,
                                           "world": {**world, "rules": worlds.live_rules(GAME, world["name"]),
                                                     "busy": worlds.LOCK.locked(),
                                                     "progress": worlds.progress},
@@ -268,15 +270,19 @@ class Panel(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("需要 JSON 对象")
                 return self.response(200, probe_route(body.get("route"), body.get("force") is True))
+            if isinstance(body, dict) and body.get("action") in ("start-server", "stop-server", "restart-server"):
+                worlds.start(GAME, body.get("current"), worlds.power, send_command,
+                             lambda: game_status()["online"], body["action"])
+                return self.response(202, {"message": "服务器操作已受理"})
             if isinstance(body, dict) and body.get("action") == "save-rules":
                 worlds.save_rules(GAME, body.get("current"), body.get("rules"), body.get("previous"), send_command)
                 return self.response(200, {"message": "游戏规则已生效并保存"})
             if isinstance(body, dict) and body.get("action") == "save-distances":
                 updates = worlds.distance_properties(body.get("view"), body.get("simulation"))
-                worlds.start(GAME, body.get("current"), send_command, lambda: game_status()["online"], updates)
+                worlds.start(GAME, body.get("current"), worlds.restart, send_command, lambda: game_status()["online"], updates)
                 return self.response(202, {"message": "已开始保存并重启当前存档"})
             if isinstance(body, dict) and body.get("action") == "new-world":
-                worlds.start(GAME, body.get("current"), send_command, lambda: game_status()["online"])
+                worlds.start(GAME, body.get("current"), worlds.reset, send_command, lambda: game_status()["online"])
                 return self.response(202, {"message": "已开始切换存档"})
             if worlds.LOCK.locked():
                 raise RuntimeError("正在执行存档操作，请稍后发送命令")

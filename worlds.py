@@ -202,20 +202,35 @@ def reset(game, expected, send, online):
     progress = "新档已开启，旧档已移到废纸篓"
 
 
-def start(game, expected, send, online, distances=None):
+def power(game, expected, send, online, action):
+    global progress
+    folder = current_folder(game, expected)
+    if action == "start-server":
+        if session_live() or holder(folder) or online():
+            raise RuntimeError("游戏服进程仍在运行，请等待其完成启动或停服")
+    elif action in ("stop-server", "restart-server"):
+        stop_world(game, folder, send, online)
+        if action == "stop-server":
+            progress = "游戏服已停止，可从面板再次开服"
+            return
+    else:
+        raise ValueError("未知的服务器操作")
+    progress = "正在启动 " + folder.name
+    launch_world(game, folder, online)
+    progress = "当前存档已上线"
+
+
+def start(game, expected, operation, *args):
     global progress
     if not LOCK.acquire(blocking=False):
-        raise ValueError("已有存档操作正在执行")
+        raise ValueError("已有服务器操作正在执行")
     try:
         current_folder(game, expected)
-        progress = "准备保存并重启" if distances is not None else "准备切换存档"
+        progress = "正在准备操作"
         def work():
             global progress
             try:
-                if distances is None:
-                    reset(game, expected, send, online)
-                else:
-                    restart(game, expected, send, online, distances)
+                operation(game, expected, *args)
             except Exception as err:
                 progress = "操作未完成：" + str(err)
             finally:
