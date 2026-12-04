@@ -9,6 +9,29 @@
 <div class="console-head"><h2 id="logtitle"><span aria-hidden="true">›_</span> 实时日志</h2><label class="follow"><input type="checkbox" id="follow" checked> 跟随最新</label></div>
 <div class="tools"><label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label><select id="level" aria-label="日志级别"><option value="">全部级别</option><option>INFO</option><option>WARN</option><option>ERROR</option><option>DEBUG</option></select></div>
 <div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
+<div class="shortcuts" id="shortcuts" role="group" aria-label="常用指令">
+  <span>查询</span>
+  <button type="button" data-query="list" title="/list">在线名单</button>
+  <button type="button" data-query="tick query" title="/tick query">运行性能</button>
+  <button type="button" data-query="difficulty" title="/difficulty">难度</button>
+  <button type="button" data-query="gamerule keepInventory" title="/gamerule keepInventory">死亡不掉落</button>
+  <button type="button" data-query="time query daytime" title="/time query daytime">游戏时间</button>
+  <select id="preset" aria-label="选择要填入输入框的指令">
+    <option value="">填入指令…</option>
+    <optgroup label="世界和存档">
+      <option value="save-all flush">立即保存世界</option>
+      <option value="time set day">切换白天</option>
+      <option value="weather clear">切换晴天</option>
+      <option value="gamerule keepInventory true">开启死亡不掉落</option>
+      <option value="gamerule keepInventory false">关闭死亡不掉落</option>
+    </optgroup>
+    <optgroup label="玩家">
+      <option value="say " data-hint="请输入公告内容">全服公告</option>
+      <option value="gamemode survival " data-hint="请输入目标玩家昵称">将玩家切换为生存</option>
+      <option value="gamemode spectator " data-hint="请输入目标玩家昵称">将玩家切换为旁观</option>
+    </optgroup>
+  </select>
+</div>
 <form id="commandForm" class="command"><label for="command" aria-label="控制台命令">›</label><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令，如 list" aria-label="服务器命令" required><button>发送</button></form></section>
 <aside><section class="card"><div class="cardhead"><h2>在线玩家</h2><span class="count" id="playerCount">—</span></div><div id="players" class="items"></div></section>
 <section class="card"><div class="cardhead"><h2>管理员</h2><span class="count" id="opCount">—</span></div><div id="ops" class="items"></div><form id="opForm"><label for="opName">授予管理员权限</label><div class="inputrow"><input id="opName" list="names" autocomplete="off" placeholder="玩家昵称" maxlength="16" required><datalist id="names"></datalist><button>授予</button></div></form><p class="hint">本服使用离线登录，管理员权限随昵称生效。</p></section></aside></div>

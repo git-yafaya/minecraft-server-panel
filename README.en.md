@@ -8,4 +8,6 @@ Search or filter the latest 400 log lines, send Minecraft console commands, and 
 
 Start the game with the macOS launcher in the adjacent `[1.21.1]新生异土服务端` directory. It uses the `tno-mc` screen session. Closing the browser leaves both services running. Stop just the panel with `screen -S tno-panel -X quit`.
 
+The shortcuts query players, tick performance, difficulty, inventory retention and game time. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Edit it and press Send to run it.
+
 Run `python3 -m unittest -q` for tests or `python3 panel.py` to start the panel in the foreground.

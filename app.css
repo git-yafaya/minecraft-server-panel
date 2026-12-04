@@ -7,3 +7,23 @@ aside{display:grid;gap:15px}.card{background:var(--paper);padding:17px 18px}.cou
 @media(max-width:800px){.columns{grid-template-columns:1fr}aside{grid-template-columns:repeat(2,minmax(0,1fr))}.intro{align-items:flex-start;flex-direction:column}.lines{height:45vh}}
 @media(max-width:540px){aside{grid-template-columns:1fr}.entry{grid-template-columns:5em 3.5em minmax(0,1fr);font-size:.78rem;padding:4px 9px}.entry time{overflow:hidden;white-space:nowrap}.intro{margin:20px 0 15px}.bar,main{width:94%}.tools{padding-inline:10px}.console-head{padding:12px}.identity{gap:8px}}
 @media(prefers-color-scheme:dark){:root{--bg:#131a17;--paper:#202823;--ink:#e0e9e2;--muted:#adbbb2;--border:#3b4840;--soft:#2d3931;--accent:#a1dfb6;--c:#111b17;--c2:#18261f}}
+.shortcuts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 15px;
+  border-top: 1px solid var(--cl);
+  color: var(--cm);
+  font-size: .875rem;
+}
+.shortcuts span { margin-right: 2px; }
+.shortcuts button, .shortcuts select {
+  padding: 4px 8px;
+  color: var(--ct);
+  background: var(--c2);
+  border-color: var(--cl);
+}
+.shortcuts button { font-weight: 500; }
+.shortcuts button:hover { border-color: var(--mint); }
+.shortcuts select { margin-left: auto; color-scheme: dark; }

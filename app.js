@@ -122,6 +122,22 @@ async function submit(body, button) {
   finally { button.disabled = false; }
 }
 
+byId('shortcuts').addEventListener('click', event => {
+  const button = event.target.closest('button[data-query]');
+  if (button) submit({action: 'command', command: button.dataset.query}, button);
+});
+byId('preset').addEventListener('change', event => {
+  const select = event.currentTarget;
+  const option = select.selectedOptions[0];
+  if (!option.value) return;
+  command.value = option.value;
+  historyIndex = history.length;
+  select.selectedIndex = 0;
+  command.focus();
+  command.setSelectionRange(command.value.length, command.value.length);
+  if (option.dataset.hint) notice(option.dataset.hint);
+});
+
 byId('commandForm').onsubmit = async event => {
   event.preventDefault();
   const sent = command.value;
