@@ -8,6 +8,8 @@ Search or filter the latest 400 log lines, send Minecraft console commands, and 
 
 Start the game with the macOS launcher in the adjacent `[1.21.1]新生异土服务端` directory. It uses the `tno-mc` screen session. Closing the browser leaves both services running. Stop just the panel with `screen -S tno-panel -X quit`.
 
-The shortcuts query players, tick performance, difficulty, inventory retention game time, world age and the allowlist. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Player presets also support position and level queries and allowlist edits. Enter a name or choose an online player. Edit it and press Send to run it.
+The shortcuts query players, tick performance, difficulty, inventory retention, game time, world age and the allowlist. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Player presets also support position and level queries and allowlist edits. Enter a name or choose an online player. Edit it and press Send to run it.
 
 Run `python3 -m unittest -q` for tests or `python3 panel.py` to start the panel in the foreground.
+
+The player list shows the game server's KeepAlive latency and identifies each relay from its active loopback connection. New logins can show a pending latency, and unmatched routes show as unknown. To redeploy the collector, copy `player_network.js` into the game's `kubejs/server_scripts/panel_player_network.js` and run `kubejs reload server-scripts` in the console. KubeJS updates `local/panel-player-network.json` about every five seconds. After 15 seconds without a fresh sample the panel falls back to the server list.

@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unicodedata
+from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -93,6 +94,64 @@ def game_status():
                 "names": [p["name"] for p in players.get("sample", [])], "version": data["version"]["name"]}
     except (OSError, ValueError, KeyError):
         return {"online": False, "names": []}
+
+
+def relay_ports():
+    # frpc 名称相同，按正在使用该本地端口的进程和可执行文件区分。
+    sockets = subprocess.run(
+        ["/usr/sbin/lsof", "-nP", "-a", "-c", "frpc", "-iTCP:25565", "-sTCP:ESTABLISHED", "-Fpn"],
+        capture_output=True, text=True, timeout=1)
+    owners = {}
+    pid = None
+    for line in sockets.stdout.splitlines():
+        if line.startswith("p"):
+            pid = line[1:]
+        match = re.fullmatch(r"n127\.0\.0\.1:(\d+)->127\.0\.0\.1:25565", line)
+        if pid and pid.isdecimal() and match:
+            owners[int(match[1])] = pid
+    if not owners:
+        return {}
+    processes = subprocess.run(
+        ["/bin/ps", "-ww", "-p", ",".join(set(owners.values())), "-o", "pid=,comm="],
+        capture_output=True, text=True, timeout=1)
+    routes = {}
+    for line in processes.stdout.splitlines():
+        fields = line.strip().split(None, 1)
+        if len(fields) != 2:
+            continue
+        pid, path = fields
+        if Path(path) == Path.home() / "Library/Application Support/frp-mc/frpc":
+            routes[pid] = "成都"
+        elif path.endswith("/SakuraLauncher.app/Contents/MacOS/natfrp-service.app/Contents/MacOS/frpc"):
+            routes[pid] = "枣庄"
+    return {port: routes[pid] for port, pid in owners.items() if pid in routes}
+
+
+@lru_cache(maxsize=1)
+def network_sample(path, mtime_ns):
+    # 每份采样只查一次活动连接；半写入的文件会在下一次面板轮询时重试。
+    rows = json.loads(path.read_text())
+    if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("name"), str) for row in rows):
+        raise ValueError("玩家采样格式异常")
+    try:
+        routes = relay_ports() if rows else {}
+    except (OSError, subprocess.TimeoutExpired):
+        routes = {}
+    return {row["name"]: {"ms": row.get("ms"), "route": routes.get(row.get("port"))} for row in rows}
+
+
+def panel_game_status():
+    game = game_status()
+    if game["online"]:
+        path = GAME / "local/panel-player-network.json"
+        try:
+            modified = path.stat().st_mtime_ns
+            if 0 <= time.time_ns() - modified < 15_000_000_000:
+                players = network_sample(path, modified)
+                game.update(names=list(players), count=len(players), network=players)
+        except (ValueError, OSError):
+            pass
+    return game
 
 
 def log_update(path, cursor):
@@ -181,7 +240,7 @@ class Panel(BaseHTTPRequestHandler):
             try:
                 operators = json.loads((GAME / "ops.json").read_text())
                 cursor = parse_qs(url.query).get("cursor", [""])[0]
-                return self.response(200, {"game": game_status(), "ops": operators,
+                return self.response(200, {"game": panel_game_status(), "ops": operators,
                                           "log": log_update(GAME / "logs/latest.log", cursor)})
             except (ValueError, OSError):
                 return self.response(503, {"error": "暂时无法读取游戏数据"})

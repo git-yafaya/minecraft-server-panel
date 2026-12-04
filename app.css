@@ -59,3 +59,6 @@ aside{display:grid;gap:15px}.card{background:var(--paper);padding:17px 18px}.cou
   .address button:first-of-type { grid-column: 2; }
   .address .probe { grid-column: 3; }
 }
+
+.player-network { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#players .item { flex-wrap: wrap; }

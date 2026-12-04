@@ -46,6 +46,34 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(panel.probe_route('chengdu', True)['ms'], 40)
         self.assertEqual(query.call_count, 3)
 
+    @patch('panel.subprocess.run')
+    def test_relay_ownership(self, run):
+        sockets = ('p10\nn127.0.0.1:50100->127.0.0.1:25565\n'
+                   'p22\nn127.0.0.1:50101->127.0.0.1:25565\n'
+                   'p33\nn127.0.0.1:50102->127.0.0.1:25565')
+        paths = (f'10 {Path.home()}/Library/Application Support/frp-mc/frpc\n'
+                 '22 /Applications/SakuraLauncher.app/Contents/MacOS/natfrp-service.app/Contents/MacOS/frpc\n'
+                 '33 /another/frpc')
+        run.side_effect = [panel.subprocess.CompletedProcess([], 0, text) for text in (sockets, paths)]
+        self.assertEqual(panel.relay_ports(), {50100: '成都', 50101: '枣庄'})
+
+    def test_player_network_fallback_and_reconnect(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(panel, 'GAME', Path(directory)), \
+                patch('panel.game_status', side_effect=lambda: {'online': True, 'count': 1, 'names': ['Alice']}), \
+                patch('panel.relay_ports', return_value={50100: '枣庄'}):
+            path = Path(directory) / 'local/panel-player-network.json'
+            path.parent.mkdir()
+            self.assertNotIn('network', panel.panel_game_status())
+            path.write_text('[{"name":"Alice","ms":53,"port":50100}]')
+            self.assertEqual(panel.panel_game_status()['network']['Alice'], {'ms': 53, 'route': '枣庄'})
+            path.write_text('[{"name":"Alice","ms":null,"port":50101}]')
+            panel.network_sample.cache_clear()
+            self.assertEqual(panel.panel_game_status()['network']['Alice'], {'ms': None, 'route': None})
+            panel.os.utime(path, (1, 1))
+            self.assertNotIn('network', panel.panel_game_status())
+            path.write_text('[')
+            self.assertEqual(panel.panel_game_status()['names'], ['Alice'])
+
     def test_log_append_partial_and_rotation(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'latest.log'

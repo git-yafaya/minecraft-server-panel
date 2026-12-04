@@ -7,7 +7,7 @@ const level = byId('level');
 const command = byId('command');
 const history = [];
 let draft = '', historyIndex = 0, cursor = '', entries = [];
-let noticeTimer, playerKey, operatorKey, lastSeverity = '';
+let noticeTimer, playerKey, pickerKey, operatorKey, lastSeverity = '';
 const make = (tag, text, className) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -47,19 +47,26 @@ function drawLog() {
 }
 
 function drawPlayers(game) {
-  const key = JSON.stringify([game.online, game.count, game.limit, game.names]);
+  const key = JSON.stringify([game.online, game.count, game.limit, game.names, game.network]);
   if (key === playerKey) return;
   playerKey = key;
   byId('playerCount').textContent = game.online ? game.count + ' / ' + game.limit : '—';
   const names = [...game.names].sort();
   const rows = names.map(name => {
     const row = make('div', undefined, 'item');
-    row.append(make('strong', name, 'playername'));
+    const link = game.network?.[name];
+    const ms = Number.isInteger(link?.ms) ? link.ms + ' ms' : '延迟待测';
+    const stats = make('span', (link?.route || '入口未知') + ' · ' + ms, 'player-network');
+    stats.title = '玩家与游戏服之间的 KeepAlive 往返延迟';
+    row.append(make('strong', name, 'playername'), stats);
     return row;
   });
   if (!rows.length) rows.push(make('div', !game.online ? '游戏服未响应' : game.count ? '服务器未返回玩家昵称' : '当前没有玩家在线', 'empty'));
   if (names.length && names.length < game.count) rows.push(make('div', '列表仅显示服务器返回的部分玩家', 'empty'));
   byId('players').replaceChildren(...rows);
+  const namesKey = JSON.stringify(names);
+  if (namesKey === pickerKey) return;
+  pickerKey = namesKey;
   const target = byId('targetPlayer'), selected = target.value;
   target.replaceChildren(new Option('目标玩家…', ''), ...names.map(n => new Option(n, n)));
   if (names.includes(selected)) target.value = selected;
