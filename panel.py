@@ -277,6 +277,17 @@ class Panel(BaseHTTPRequestHandler):
         if url.path in ASSETS:
             filename, mime = ASSETS[url.path]
             return self.response(200, (HERE / filename).read_bytes(), mime)
+        if url.path == "/api/performance/warning":
+            values = parse_qs(url.query, keep_blank_values=True).get("at", [])
+            if len(values) != 1 or not re.fullmatch(r"[0-9]{1,13}", values[0]):
+                return self.response(400, {"error": "无效的卡顿时间"})
+            try:
+                result = monitor.incident(HISTORY_DB, GAME / "logs/latest.log", int(values[0]))
+            except (OSError, sqlite3.Error):
+                return self.response(503, {"error": "暂时无法读取卡顿详情"})
+            if result is None:
+                return self.response(404, {"error": "这条卡顿记录已过期或不存在"})
+            return self.response(200, result)
         if url.path == "/api/performance":
             try:
                 values = parse_qs(url.query, keep_blank_values=True).get("minutes", ["60"])

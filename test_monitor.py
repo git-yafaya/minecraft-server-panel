@@ -1,3 +1,4 @@
+import gzip
 import sqlite3
 import tempfile
 import unittest
@@ -59,3 +60,51 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(data['warningCount'], 25)
             self.assertEqual(len(data['warnings']), 20)
             self.assertEqual(data['warnings'][0]['at'], self.at)
+
+    def test_incident_finds_exact_log_entry_across_rotation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            latest = Path(tmp) / 'latest.log'
+            event = (self.at, 2201, 44)
+            other = self.line.replace('.624]', '.625]')
+            before = [f'before {i}\n' for i in range(40)]
+            latest.write_text(other + ''.join(before) + self.line + 'after\nunfin')
+            context = monitor.log_context(latest, event)
+            self.assertEqual(context['source'], 'latest.log')
+            self.assertEqual(context['index'], 30)
+            self.assertEqual(context['lines'], [s.rstrip() for s in before[-30:]] + [self.line.strip(), 'after'])
+            archive = latest.with_name('2026-12-05-1.log.gz')
+            with gzip.open(archive, 'wt') as out:
+                out.write(latest.read_text() + 'ished\n' + 'more\n' * 40)
+            latest.write_text(other)
+            archive.with_name('2026-12-05-2.log.gz').write_bytes(b'incomplete archive')
+            archived = monitor.log_context(latest, event)
+            self.assertEqual((archived['source'], archived['index'], len(archived['lines'])), (archive.name, 30, 61))
+            self.assertEqual(archived['lines'][31:33], ['after', 'unfinished'])
+            prior = archive.rename(archive.with_name('2026-12-04-1.log.gz'))
+            self.assertEqual(monitor.log_context(latest, event)['source'], prior.name)
+            self.assertIsNone(monitor.log_context(latest, (self.at, 2200, 44)))
+
+    def test_incident_uses_only_nearby_samples_and_handles_missing_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, latest = Path(tmp) / 'history.db', Path(tmp) / 'latest.log'
+            radius = monitor.INCIDENT_RADIUS
+            event = (self.at, 2201, 44)
+            now = self.at + 4 * radius
+            with closing(sqlite3.connect(path)) as db:
+                monitor.setup(db)
+                monitor.record(db, now, {'tps':20}, [event])
+                missing = monitor.incident(path, latest, self.at, now=now)
+                self.assertEqual(missing['samples'], [])
+                self.assertEqual(missing['firstSampleAt'], now)
+                self.assertIsNone(missing['log'])
+                for offset in (-radius-1, -radius, -15_000, 0, radius, radius+1):
+                    monitor.record(db, self.at + offset, {'mspt':14} if offset else {}, [])
+            detail = monitor.incident(path, latest, self.at, now=now)
+            self.assertEqual((detail['start'], detail['end']), (self.at-radius, self.at+radius))
+            self.assertEqual([r['at'] - self.at for r in detail['samples']], [-radius, -15_000, 0, radius])
+            self.assertIsNone(detail['samples'][2]['mspt'])
+            self.assertEqual(detail['warning'], {'at':self.at, 'behindMs':2201, 'ticks':44})
+            live = monitor.incident(path, latest, self.at, now=self.at)
+            self.assertEqual(live['samples'][-1]['at'], self.at)
+            self.assertIsNone(monitor.incident(path, latest, self.at + 1, now=now))
+            self.assertIsNone(monitor.incident(path, latest, self.at, now=self.at + monitor.DAY + 1))

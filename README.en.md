@@ -8,6 +8,8 @@ Use the top navigation to switch between the console, performance history, playe
 
 **Performance history** samples TPS, mean tick time and Java resident memory every 15 seconds while the panel process runs, even with the browser closed. Samples are kept for 24 hours in `performance.sqlite3` next to the panel. Choose 15 minutes, one hour or one day. Click the chart or use the time slider to inspect an individual sample. The axis spans the recorded times and missing readings produce gaps. The table shows up to 20 of the latest Minecraft `Can't keep up!` warnings in the selected window, with seconds and ticks behind.
 
+**Warning details** open when you select a warning row. The chart covers two minutes on each side and marks the warning time. The log shows up to five lines on each side, expandable to thirty. It reads the current log or its dated gzip archive and reports missing readings. Each warning has a direct link during the 24-hour retention period.
+
 **Command favorites** are stored in the current browser. Type a command, open 指令收藏 and choose 收藏当前输入. Click a saved command to fill the console draft, then press 发送 to execute. 移除 deletes a favorite.
 
 Server controls start the current world while the game is offline, stop it cleanly, or restart it with its existing settings. The panel stays available when the game is stopped. Segmented controls select log scrolling and keepInventory. Use Save rules to apply the latter.

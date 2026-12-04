@@ -532,7 +532,8 @@ search.oninput = level.onchange = drawLog;
 follow.onchange = () => { if (follow.checked) lines.scrollTop = lines.scrollHeight; };
 const viewLinks = [...document.querySelectorAll('.view-nav a')];
 function showView() {
-  const current = viewLinks.find(link => link.hash === location.hash) || viewLinks[0];
+  const section = location.hash.split('?')[0];
+  const current = viewLinks.find(link => link.hash === section) || viewLinks[0];
   const view = current.hash.slice(1);
   byId('workspace').dataset.view = view;
   for (const link of viewLinks) {

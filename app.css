@@ -252,6 +252,18 @@ footer { padding-top: 15px; font-size: .74rem; }
 #trendPoint { width: 100%; margin: 5px 0 7px; accent-color: var(--accent); }
 .lag-card .hint { margin-top: 7px; }
 .lag-card td { font-variant-numeric: tabular-nums; }
+.lag-card tr:has(.incident-link) { position: relative; }
+.lag-card tr:has(.incident-link):is(:hover, :focus-within) { background: var(--soft); }
+.incident-link, #incidentBack { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.incident-link::after { content: ""; position: absolute; inset: 0; }
+#incidentBack, #expandLog { font-size: .82rem; }
+#incidentSummary, #incidentLogSource { margin-top: 8px; }
+.monitor-view:has(#incidentLogs:not([hidden])) { grid-template-columns: minmax(0, .9fr) minmax(0, 1.15fr); }
+#incidentLines { position: relative; max-height: min(49vh, 28rem); overflow: auto; overflow-anchor: none; margin-top: 10px;
+  background: var(--term); color: var(--term-text); border-radius: 7px; padding-block: 5px; font: .78rem/1.55 var(--mono); }
+.incident-line { padding: 5px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.incident-line.marked { border-inline-start: 3px solid var(--log-warn); padding-inline-start: 7px;
+  color: var(--log-warn); background: var(--term-bar); font-weight: 600; }
 
 /* 地址、线路名和延迟保持对齐，长昵称可在自己的列内换行。 */
 .address { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 6px; padding-block: 12px; }
@@ -336,7 +348,7 @@ footer { padding-top: 15px; font-size: .74rem; }
 .rank-choice small { display: block; }
 
 @media (max-width: 860px) {
-  .monitor-view { grid-template-columns: minmax(0, 1fr); }
+  .monitor-view, .monitor-view:has(#incidentLogs:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
   #workspace[data-view=console], #workspace[data-view=access] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #workspace[data-view=console] { grid-template-areas: "console console" "routes people"; }
   #workspace[data-view=access] { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
