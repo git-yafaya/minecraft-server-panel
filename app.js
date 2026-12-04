@@ -92,6 +92,13 @@ function drawOps(ops) {
   byId('ops').replaceChildren(...rows);
 }
 
+function drawPerformance(performance) {
+  const rss = performance?.rssMiB, tps = performance?.tps, mspt = performance?.mspt;
+  byId('gameMemory').textContent = Number.isFinite(rss) ? (rss / 1024).toFixed(2) + ' GiB' : '—';
+  byId('gameTps').textContent = Number.isFinite(tps) ? tps.toFixed(1) : '—';
+  byId('tickTime').textContent = Number.isFinite(mspt) ? '平均每 tick 用时 ' + mspt.toFixed(1) + ' ms' : '';
+}
+
 async function poll() {
   try {
     const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor));
@@ -107,14 +114,27 @@ async function poll() {
     if (game.version) byId('version').textContent = 'Minecraft Java ' + game.version + ' · NeoForge';
     byId('sync').textContent = '同步于 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
     drawRules(world, game.online);
+    drawPerformance(game.performance);
     const reset = byId('newWorld');
     reset.disabled = pendingWorld || world.busy || !game.online;
-    byId('distances').disabled = reset.disabled;
-    const loaded = JSON.stringify([world.name, world.view, world.simulation]);
+    const offline = !game.processActive;
+    byId('distances').disabled = pendingWorld || world.busy || (!game.online && !(offline && world.heap));
+    byId('saveDistances').textContent = offline ? '保存并开服' : '保存并重启';
+    const form = byId('distanceForm');
+    form.dataset.offline = String(offline);
+    const loaded = JSON.stringify([world.name, world.view, world.simulation, world.heap]);
     if (loaded !== byId('distanceForm').dataset.loaded) {
       byId('viewDistance').value = world.view;
       byId('simulationDistance').value = world.simulation;
-      byId('distanceForm').dataset.loaded = loaded;
+      for (const [id, key] of [['heapInitial', 'initialMiB'], ['heapMax', 'maxMiB']]) {
+        const input = byId(id);
+        input.disabled = !world.heap;
+        input.max = world.hostMiB / 1024;
+        input.value = world.heap ? world.heap[key] / 1024 : '';
+      }
+      byId('heapHint').textContent = world.heap ? '本机内存 ' + world.hostMiB / 1024 + ' GiB'
+        : '未能读取开服内存，请检查 user_jvm_args.txt';
+      form.dataset.loaded = loaded;
     }
     reset.dataset.current = world.name;
     byId('worldInfo').textContent = world.name + ' · 视距 ' + world.view + ' · 模拟距离 ' + world.simulation;
@@ -131,6 +151,7 @@ async function poll() {
     byId('status').textContent = '面板连接中断';
     byId('status').classList.remove('up');
     byId('sync').textContent = '等待重连';
+    drawPerformance(null);
     for (const button of powerButtons) button.disabled = true;
     byId('newWorld').disabled = true;
     byId('distances').disabled = true;
@@ -156,6 +177,7 @@ async function submit(body, button) {
   finally { button.disabled = false; }
 }
 
+const ruleSwitches = ['keepInventory', 'protectExplosionBlocks', 'doFireTick', 'mobGriefing'];
 let lastRules, rulesWorld, savingRules = false;
 function drawRules(world, online) {
   const rules = world.rules;
@@ -164,12 +186,17 @@ function drawRules(world, online) {
     byId('ruleStatus').textContent = online ? '等待读取当前规则…' : '游戏服离线';
     return;
   }
-  const mode = byId('ruleMode'), difficulty = byId('ruleDifficulty'), keep = byId('ruleKeep');
+  const mode = byId('ruleMode'), difficulty = byId('ruleDifficulty');
   const reset = !lastRules || rulesWorld !== world.name;
   if (reset || mode.value === lastRules.mode) mode.value = rules.mode;
   if (reset || difficulty.value === lastRules.difficulty) difficulty.value = rules.difficulty;
-  if (reset || keep.checked === lastRules.keepInventory) {
-    (rules.keepInventory ? keep : byId('ruleDrop')).checked = true;
+  for (const key of ruleSwitches) {
+    const choices = byId('ruleForm').elements.namedItem(key);
+    const available = typeof rules[key] === 'boolean';
+    for (const radio of choices) radio.disabled = !available;
+    if (available && (reset || choices.value === String(lastRules[key]) || !choices.value)) {
+      choices.value = String(rules[key]);
+    }
   }
   const label = (select, value) => Array.from(select.options).find(option => option.value === value).text;
   byId('ruleStatus').textContent = '当前：' + label(mode, rules.mode) + ' · ' + label(difficulty, rules.difficulty)
@@ -183,10 +210,11 @@ byId('ruleForm').onsubmit = async event => {
   savingRules = true;
   byId('rules').disabled = true;
   try {
-    await submit({action:'save-rules', current:rulesWorld, previous:lastRules, rules:{
-      mode:byId('ruleMode').value, difficulty:byId('ruleDifficulty').value,
-      keepInventory:byId('ruleKeep').checked
-    }}, byId('saveRules'));
+    const rules = {mode:byId('ruleMode').value, difficulty:byId('ruleDifficulty').value};
+    for (const key of ruleSwitches) {
+      if (typeof lastRules[key] === 'boolean') rules[key] = byId('ruleForm').elements.namedItem(key).value === 'true';
+    }
+    await submit({action:'save-rules', current:rulesWorld, previous:lastRules, rules}, byId('saveRules'));
   } finally {
     savingRules = false;
   }
@@ -224,11 +252,24 @@ byId('distanceForm').onsubmit = async event => {
   const current = byId('newWorld').dataset.current;
   const view = byId('viewDistance').valueAsNumber;
   const simulation = byId('simulationDistance').valueAsNumber;
-  if (!confirm('保存视距 ' + view + '、模拟距离 ' + simulation + ' 并重启当前存档 ' + current + '？在线玩家会暂时断开。')) return;
+  const fromOffline = event.currentTarget.dataset.offline === 'true';
+  const request = {action:'save-distances', current, view, simulation};
+  let sizes = '';
+  if (!byId('heapMax').disabled) {
+    const initial = byId('heapInitial').valueAsNumber, max = byId('heapMax').valueAsNumber;
+    if (initial > max || !Number.isInteger(initial * 1024) || !Number.isInteger(max * 1024)) {
+      notice('初始堆内存不能大于上限，两者都须能换算成整数 MiB', true);
+      return;
+    }
+    Object.assign(request, {action:'save-startup', heap:{initialMiB:initial * 1024, maxMiB:max * 1024}, fromOffline});
+    sizes = '，堆内存 ' + initial + '–' + max + ' GiB';
+  }
+  const prompt = '保存视距 ' + view + '、模拟距离 ' + simulation + sizes + '。';
+  if (!confirm(prompt + (fromOffline ? '现在启动 ' + current + '？' : '重启 ' + current + '？在线玩家会暂时断开。'))) return;
   pendingWorld = true;
   byId('newWorld').disabled = true;
   try {
-    await submit({action:'save-distances', current, view, simulation}, byId('saveDistances'));
+    await submit(request, byId('saveDistances'));
   } finally {
     pendingWorld = false;
     byId('distances').disabled = true;

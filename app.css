@@ -80,3 +80,14 @@ aside{display:grid;gap:15px}.card{background:var(--paper);padding:17px 18px}.cou
 #powerActions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 #powerActions button { padding: 6px 14px; }
 #worldProgress:empty { display: none; }
+
+.metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 14px 0 4px; gap: 12px; }
+.metrics dt, .metrics dd { margin: 0; }
+.metrics dt { font-size: .8rem; color: var(--muted); }
+.metrics dd { font: 600 1.2rem/1.5 ui-monospace, monospace; color: var(--ink); }
+#tickTime:empty { display: none; }
+#heapHint { margin: 0 0 10px; }
+.protections { margin: 12px 0; padding: 10px 0; border-block: 1px solid var(--border); }
+.protections summary { font-size: .875rem; cursor: pointer; font-weight: 600; }
+.protections .keep-rule { justify-content: space-between; margin: 12px 0 3px; }
+.protections .hint { margin: 0; }

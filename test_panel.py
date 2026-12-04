@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import panel
+import jvm
 import worlds
 
 
@@ -99,8 +100,10 @@ class PanelTests(unittest.TestCase):
                 worlds.current_folder(game, 'world')
 
     def test_save_live_rules_and_detect_stale_requests(self):
-        current = dict(mode='survival', difficulty='hard', keepInventory=True)
-        desired = dict(mode='adventure', difficulty='normal', keepInventory=False)
+        current = dict(mode='survival', difficulty='hard', keepInventory=True,
+                       doFireTick=True, mobGriefing=True, protectExplosionBlocks=False)
+        desired = dict(mode='adventure', difficulty='normal', keepInventory=False,
+                       doFireTick=False, mobGriefing=False, protectExplosionBlocks=True)
         with tempfile.TemporaryDirectory() as tmp:
             game = Path(tmp)
             for directory in ('world', 'logs', 'local'):
@@ -130,15 +133,70 @@ class PanelTests(unittest.TestCase):
                     worlds.save_rules(game, 'world', desired, desired, send)
                 worlds.save_rules(game, 'world', desired, current, send)
             self.assertEqual(sent, ['defaultgamemode adventure', 'difficulty normal',
-                                    'gamerule keepInventory false', 'save-all flush'])
+                                    'gamerule keepInventory false', 'gamerule doFireTick false',
+                                    'gamerule mobGriefing false',
+                                    'data modify storage mc_panel:settings protectExplosionBlocks set value 1b',
+                                    'save-all flush'])
             self.assertIn('gamemode=adventure', props.read_text())
             self.assertIn('difficulty=normal', props.read_text())
             for bad in (dict(desired, mode='creative @a'), dict(desired, difficulty='unknown'),
-                        dict(desired, keepInventory='false')):
+                        dict(desired, keepInventory='false'), dict(desired, protectExplosionBlocks=1)):
                 with self.assertRaises(ValueError):
                     worlds.checked_rules(bad)
             panel.os.utime(sample, (1, 1))
             self.assertIsNone(worlds.live_rules(game, 'world'))
+
+    def test_heap_file_edits_only_the_active_flags(self):
+        original = '# -Xmx8G\n-Xms4G\n  -Xmx12G # max\n-XX:+UseG1GC\n'
+        self.assertEqual(jvm.heap_values(original), {'initialMiB':4096, 'maxMiB':12288})
+        replaced = jvm.replace_heap(original, {'initialMiB':512, 'maxMiB':2048})
+        self.assertEqual(replaced, '# -Xmx8G\n-Xms512M\n  -Xmx2G # max\n-XX:+UseG1GC\n')
+        for invalid in (original + '-Xmx4G\n', '# -Xms4G\n-Xmx12G\n', '-Xms4G -Xmx12G\n'):
+            with self.assertRaises(ValueError):
+                jvm.heap_values(invalid)
+        for initial, maximum in [(True, 256), (2, 1), (1, jvm.HOST_MIB + 1), (0, 256), (1.5, 8)]:
+            with self.assertRaises(ValueError):
+                jvm.checked_heap({'initialMiB':initial, 'maxMiB':maximum})
+
+    def test_startup_failure_restores_original_jvm_args_and_distances(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('worlds.stop_world'), \
+                patch('worlds.launch_world', side_effect=[RuntimeError('bad boot'), None]), \
+                patch('worlds.session_live', return_value=False), patch('worlds.holder', return_value=''):
+            game = Path(tmp)
+            (game / 'world').mkdir()
+            (game / 'world/level.dat').touch()
+            props = 'level-name=world\nview-distance=16\nsimulation-distance=12\n'
+            (game / 'server.properties').write_text(props)
+            args = game / 'user_jvm_args.txt'
+            original = '# saved format\n-Xms1024M\n-Xmx2G\n'
+            args.write_text(original)
+            with self.assertRaisesRegex(RuntimeError, '恢复运行'):
+                worlds.restart(game, 'world', None, lambda: True, worlds.distance_properties(10, 5),
+                               {'initialMiB':256, 'maxMiB':1024})
+            self.assertEqual(args.read_text(), original)
+            self.assertEqual((game / 'server.properties').read_text(), props)
+
+    def test_offline_heap_save_starts_existing_world_without_stop(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('worlds.stop_world') as stop, \
+                patch('worlds.launch_world') as launch, patch('worlds.session_live', return_value=False), \
+                patch('worlds.holder', return_value=''):
+            game = Path(tmp)
+            (game / 'world').mkdir()
+            (game / 'world/level.dat').touch()
+            (game / 'server.properties').write_text('level-name=world\nview-distance=16\nsimulation-distance=12\n')
+            args = game / 'user_jvm_args.txt'
+            original = '-Xms128M\n-Xmx256M\n'
+            args.write_text(original)
+            updates, heap = worlds.distance_properties(12, 10), {'initialMiB':256, 'maxMiB':512}
+            with self.assertRaisesRegex(RuntimeError, '状态已变化'):
+                worlds.restart(game, 'world', None, lambda: True, updates, heap, True)
+            launch.assert_not_called()
+            self.assertEqual(args.read_text(), original)
+            offline = lambda: False
+            worlds.restart(game, 'world', None, offline, updates, heap, True)
+            launch.assert_called_once_with(game, game / 'world', offline)
+            stop.assert_not_called()
+            self.assertEqual(jvm.heap_values(args.read_text()), heap)
 
     def test_distance_validation(self):
         self.assertEqual(worlds.distance_properties(3, 32), {'view-distance': '3', 'simulation-distance': '32'})
@@ -164,7 +222,7 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(worlds.settings(game), {'name':'existing', 'view':'18', 'simulation':'10'})
             launch.reset_mock()
             launch.side_effect = [RuntimeError('启动失败'), None]
-            with self.assertRaisesRegex(RuntimeError, '原区块距离恢复'):
+            with self.assertRaisesRegex(RuntimeError, '原启动设置恢复'):
                 worlds.restart(game, 'existing', sent.append, online, worlds.distance_properties(22, 15))
             self.assertEqual(worlds.settings(game), {'name':'existing', 'view':'18', 'simulation':'10'})
             self.assertEqual(launch.call_count, 2)

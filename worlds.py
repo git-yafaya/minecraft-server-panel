@@ -1,5 +1,6 @@
 """本机世界切换：新档启动并完成第一次保存后，才回收旧档。"""
 import json
+import math
 import os
 import re
 import subprocess
@@ -7,6 +8,8 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+
+import jvm
 
 LOCK = threading.Lock()
 progress = ""
@@ -25,7 +28,11 @@ def change_properties(game, updates):
         text, count = re.subn(r"^" + re.escape(key) + r"=.*$", lambda _: key + "=" + value, text, flags=re.M)
         if count != 1:
             raise ValueError("配置项缺失或重复：" + key)
-    with tempfile.NamedTemporaryFile(dir=game, delete=False, mode="w") as file:
+    write_text_atomic(path, text)
+
+
+def write_text_atomic(path, text):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as file:
         tmp = Path(file.name)
         try:
             file.write(text)
@@ -100,10 +107,16 @@ def checked_rules(value):
         raise ValueError("请选择有效的难度")
     if type(value.get("keepInventory")) is not bool:
         raise ValueError("请选择死亡不掉落的开关状态")
-    return {key: value[key] for key in ("mode", "difficulty", "keepInventory")}
+    rules = {key: value[key] for key in ("mode", "difficulty", "keepInventory")}
+    for key in ("protectExplosionBlocks", "doFireTick", "mobGriefing"):
+        if key in value:
+            if type(value[key]) is not bool:
+                raise ValueError("保护选项必须是开关值")
+            rules[key] = value[key]
+    return rules
 
 
-def live_rules(game, name, *, newer_than=0):
+def world_sample(game, name, *, newer_than=0):
     try:
         with (game / "local/panel-world-rules.json").open() as file:
             modified = os.fstat(file.fileno()).st_mtime_ns
@@ -111,10 +124,20 @@ def live_rules(game, name, *, newer_than=0):
                 return None
             sample = json.load(file)
         if isinstance(sample, dict) and sample.get("world") == name:
-            return checked_rules(sample)
+            result = {"rules": checked_rules(sample)}
+            for metric in ("tps", "mspt"):
+                number = sample.get(metric)
+                if type(number) in (float, int) and math.isfinite(number) and number >= 0:
+                    result[metric] = number
+            return result
     except (ValueError, OSError):
         pass
     return None
+
+
+def live_rules(game, name, *, newer_than=0):
+    sample = world_sample(game, name, newer_than=newer_than)
+    return sample["rules"] if sample else None
 
 
 def save_rules(game, name, requested, previous, send):
@@ -126,10 +149,17 @@ def save_rules(game, name, requested, previous, send):
         current = live_rules(game, name)
         if current is None:
             raise RuntimeError("尚未读到当前世界的规则，请稍后保存")
-        if current != previous:
+        if not isinstance(previous, dict) or any(key not in current or current[key] != previous.get(key) for key in rules):
             raise ValueError("服务端规则已更新，请核对面板上的当前值再保存")
         commands = {"mode": "defaultgamemode " + rules["mode"], "difficulty": "difficulty " + rules["difficulty"],
                     "keepInventory": "gamerule keepInventory " + str(rules["keepInventory"]).lower()}
+        for key in ("doFireTick", "mobGriefing"):
+            if key in rules:
+                commands[key] = f"gamerule {key} " + str(rules[key]).lower()
+        if "protectExplosionBlocks" in rules:
+            value = "1b" if rules["protectExplosionBlocks"] else "0b"
+            commands["protectExplosionBlocks"] = "data modify storage mc_panel:settings protectExplosionBlocks set value " + value
+        expected = {**current, **rules}
         with (game / "logs/latest.log").open(errors="replace") as log:
             log.seek(0, 2)
             for key, command in commands.items():
@@ -142,30 +172,49 @@ def save_rules(game, name, requested, previous, send):
                 nonlocal saved
                 saved = saved or any("[net.minecraft.server.MinecraftServer/]: Saved the game" in line
                                      for line in log.readlines())
-                return saved and live_rules(game, name, newer_than=sent_at) == rules
+                return saved and live_rules(game, name, newer_than=sent_at) == expected
             wait_for(confirmed, 45, "未确认全部规则生效并落盘，请核对面板当前值和控制台日志")
         change_properties(game, {"gamemode": rules["mode"], "difficulty": rules["difficulty"]})
     finally:
         LOCK.release()
 
 
-def restart(game, expected, send, online, updates):
+def restart(game, expected, send, online, updates, heap=None, from_offline=False):
     global progress
     folder = current_folder(game, expected)
     previous = settings(game)
-    stop_world(game, folder, send, online)
+    args_path = game / "user_jvm_args.txt"
+    old_args = new_args = None
+    if heap is not None:
+        old_args = args_path.read_text()
+        new_args = jvm.replace_heap(old_args, heap)
+    if from_offline:
+        if session_live() or holder(folder) or online():
+            raise RuntimeError("服务器状态已变化，请刷新后重新保存")
+    else:
+        stop_world(game, folder, send, online)
+    wrote_args = False
     try:
+        if new_args != old_args:
+            if args_path.read_text() != old_args:
+                raise RuntimeError("开服参数已被修改，请刷新后重试")
+            write_text_atomic(args_path, new_args)
+            wrote_args = True
         change_properties(game, updates)
-        progress = "正在重新载入 " + folder.name
+        progress = "正在载入 " + folder.name
         launch_world(game, folder, online)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as err:
         if session_live() or holder(folder):
             raise
+        if wrote_args:
+            write_text_atomic(args_path, old_args)
         change_properties(game, {"view-distance": previous["view"], "simulation-distance": previous["simulation"]})
-        progress = "正在用原区块距离重新开服"
+        if from_offline:
+            raise RuntimeError("启动失败，已恢复原配置：" + str(err)) from err
+        progress = "正在用原启动设置重新开服"
         launch_world(game, folder, online)
-        raise RuntimeError("原存档已用原区块距离恢复运行：" + str(err)) from err
-    progress = "区块距离已保存，当前存档已重新上线"
+        raise RuntimeError("原存档已用原启动设置恢复运行：" + str(err)) from err
+    progress = "启动设置已保存，当前存档已上线"
 
 
 def reset(game, expected, send, online):

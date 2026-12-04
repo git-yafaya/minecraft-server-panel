@@ -66,6 +66,10 @@
 </div>
 <form id="commandForm" class="command"><label for="command" aria-label="控制台命令">›</label><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令，如 list" aria-label="服务器命令" required><button>发送</button></form></section>
 <aside><section class="card" aria-labelledby="powerTitle"><div class="cardhead"><h2 id="powerTitle">服务器控制</h2></div>
+<dl class="metrics">
+<div><dt title="游戏服 Java 进程的常驻内存，包含堆和 JVM 的其他开销">进程常驻内存</dt><dd id="gameMemory">—</dd></div>
+<div><dt title="约 5 秒内实际执行的服务器 tick 数折算到每秒">实际 TPS</dt><dd id="gameTps">—</dd></div>
+</dl><p class="hint" id="tickTime"></p>
 <div id="powerActions"><button type="button" data-power="start-server" disabled>开服</button>
 <button type="button" data-power="stop-server" disabled>停服</button>
 <button type="button" data-power="restart-server" disabled>重启</button></div>
@@ -82,14 +86,33 @@
 <label for="ruleDifficulty">难度<select id="ruleDifficulty"><option value="peaceful">和平</option><option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option></select></label>
 </div>
 <div class="keep-rule"><strong id="keepLabel">死亡不掉落</strong><div class="segments" role="radiogroup" aria-labelledby="keepLabel">
-<label><input type="radio" id="ruleKeep" name="keepInventory"><span>开启</span></label>
-<label><input type="radio" id="ruleDrop" name="keepInventory"><span>关闭</span></label></div></div>
+<label><input type="radio" id="ruleKeep" name="keepInventory" value="true"><span>开启</span></label>
+<label><input type="radio" id="ruleDrop" name="keepInventory" value="false"><span>关闭</span></label></div></div>
+<details class="protections" open><summary>保护与环境</summary>
+<div class="keep-rule"><strong id="protectExplosionBlocksLabel">爆炸方块保护</strong>
+<div class="segments" role="radiogroup" aria-labelledby="protectExplosionBlocksLabel">
+<label><input type="radio" name="protectExplosionBlocks" value="true"><span>开启</span></label>
+<label><input type="radio" name="protectExplosionBlocks" value="false"><span>关闭</span></label></div></div>
+<p class="hint">保留爆炸范围内的方块，实体照常受到爆炸伤害。</p>
+<div class="keep-rule"><strong id="doFireTickLabel">火焰自然蔓延</strong>
+<div class="segments" role="radiogroup" aria-labelledby="doFireTickLabel">
+<label><input type="radio" name="doFireTick" value="true"><span>开启</span></label>
+<label><input type="radio" name="doFireTick" value="false"><span>关闭</span></label></div></div>
+<p class="hint">关闭后，普通火焰的自然蔓延和熄灭会暂停。</p>
+<div class="keep-rule"><strong id="mobGriefingLabel">生物改动地形</strong>
+<div class="segments" role="radiogroup" aria-labelledby="mobGriefingLabel">
+<label><input type="radio" name="mobGriefing" value="true"><span>开启</span></label>
+<label><input type="radio" name="mobGriefing" value="false"><span>关闭</span></label></div></div>
+<p class="hint">也会影响末影人搬运方块、村民收割等行为。</p>
+</details>
 <button type="submit" id="saveRules">保存规则</button></fieldset></form>
-<form id="distanceForm"><fieldset id="distances" disabled><legend>区块距离</legend>
+<form id="distanceForm"><fieldset id="distances" disabled><legend>启动设置</legend>
 <div class="distance-fields">
 <label for="viewDistance">视距<input type="number" id="viewDistance" min="3" max="32" step="1" required></label>
 <label for="simulationDistance">模拟距离<input type="number" id="simulationDistance" min="3" max="32" step="1" required></label>
-</div><button type="submit" id="saveDistances">保存并重启</button></fieldset></form>
+<label for="heapInitial">初始堆内存（GiB）<input type="number" id="heapInitial" min="0.0009765625" step="any" required></label>
+<label for="heapMax">最大堆内存（GiB）<input type="number" id="heapMax" min="0.0009765625" step="any" required></label>
+</div><p id="heapHint" class="hint"></p><button type="submit" id="saveDistances">保存并重启</button></fieldset></form>
 
 </section></aside></div>
 <footer><span>仅本机访问</span><span id="sync">等待同步</span></footer><output id="notice" role="status"></output>

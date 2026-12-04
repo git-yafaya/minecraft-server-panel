@@ -11,6 +11,7 @@ import time
 import unicodedata
 
 import worlds
+import jvm
 from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -142,6 +143,22 @@ def network_sample(path, mtime_ns):
     return {row["name"]: {"ms": row.get("ms"), "route": routes.get(row.get("port"))} for row in rows}
 
 
+@lru_cache(maxsize=1)
+def resident_mib(folder, period):
+    # 用当前世界的锁文件定位进程，避免把其他 Java 应用算进来。
+    try:
+        pid = worlds.holder(folder)
+        if pid.isdecimal():
+            result = subprocess.run(["/bin/ps", "-p", pid, "-o", "rss=,comm="],
+                                    capture_output=True, text=True, timeout=2)
+            fields = result.stdout.strip().split(None, 1)
+            if len(fields) == 2 and fields[0].isdigit() and Path(fields[1]).name == "java":
+                return int(fields[0]) / 1024
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
 def panel_game_status():
     game = game_status()
     if game["online"]:
@@ -245,8 +262,17 @@ class Panel(BaseHTTPRequestHandler):
                 world = worlds.settings(GAME)
                 game = panel_game_status()
                 game["processActive"] = game["online"] or worlds.session_live() or bool(worlds.holder(GAME / world["name"]))
+                sample = worlds.world_sample(GAME, world["name"]) if game["online"] else None
+                game["performance"] = {
+                    "rssMiB": resident_mib(GAME / world["name"], int(time.monotonic() // 5)) if game["processActive"] else None,
+                    "tps": (sample or {}).get("tps"), "mspt": (sample or {}).get("mspt")}
+                try:
+                    world["heap"] = jvm.heap_values((GAME / "user_jvm_args.txt").read_text())
+                except (ValueError, OSError):
+                    world["heap"] = None
+                world["hostMiB"] = jvm.HOST_MIB
                 return self.response(200, {"game": game, "ops": operators,
-                                          "world": {**world, "rules": worlds.live_rules(GAME, world["name"]),
+                                          "world": {**world, "rules": sample["rules"] if sample else None,
                                                     "busy": worlds.LOCK.locked(),
                                                     "progress": worlds.progress},
                                           "log": log_update(GAME / "logs/latest.log", cursor)})
@@ -277,6 +303,12 @@ class Panel(BaseHTTPRequestHandler):
             if isinstance(body, dict) and body.get("action") == "save-rules":
                 worlds.save_rules(GAME, body.get("current"), body.get("rules"), body.get("previous"), send_command)
                 return self.response(200, {"message": "游戏规则已生效并保存"})
+            if isinstance(body, dict) and body.get("action") == "save-startup":
+                updates = worlds.distance_properties(body.get("view"), body.get("simulation"))
+                heap = jvm.checked_heap(body.get("heap"))
+                worlds.start(GAME, body.get("current"), worlds.restart, send_command, lambda: game_status()["online"],
+                             updates, heap, body.get("fromOffline") is True)
+                return self.response(202, {"message": "已开始应用启动设置"})
             if isinstance(body, dict) and body.get("action") == "save-distances":
                 updates = worlds.distance_properties(body.get("view"), body.get("simulation"))
                 worlds.start(GAME, body.get("current"), worlds.restart, send_command, lambda: game_status()["online"], updates)
