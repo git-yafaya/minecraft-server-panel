@@ -2,6 +2,10 @@
 
 [简体中文](README.md)
 
+**世界设置 → 空服维护** queues one restart after 60 seconds with zero players. A join resets the countdown. The game checks for players again in the command that stops it. The plan can be cancelled while waiting and survives closing the browser. Exiting the panel process or switching game processes cancels the pending plan.
+
+**性能记录 → 卡顿诊断** starts Minecraft's built-in 10-second `perf start` capture. Its report shows average tick work, next-tick waiting time, maximum tick cycle length (including waits), and the most expensive leaf sections of the tick workload. The panel retains summaries for 24 hours and shows up to 12 in the chosen time window. A historical lag warning shows only captures that overlapped its delay. Minecraft keeps the original ZIP under `debug/profiling/`.
+
 Under **世界设置 → 存档恢复点**, back up the world while online or offline. Online backups use `save-all flush`, which can cause a short hitch. The panel copies the whole world on the same disk, retries if it changes during the copy, and verifies the ZIP before listing it in `存档恢复点/` beside the game directory. Select a point and confirm to restore. The panel validates the archive and saves a separate copy of the current progress before switching. Online restores stop and reopen the game. Offline restores leave it stopped.
 
 Under **控制台 → 联机入口**, export the standalone join-check HTML and send the file to players. They can open it offline and choose their instance's `logs/latest.log` or `mods` folder. The page compares game, loader, and mod versions against the server's last successful startup, with separate lists for handshake failures and one-sided mods. Logs include bundled mods. Folder checks read top-level JAR metadata. Export a fresh file after starting an updated pack.

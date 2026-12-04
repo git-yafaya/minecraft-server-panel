@@ -226,7 +226,7 @@ async function poll() {
     const wantBackups = byId('workspace').dataset.view === 'world';
     const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantDisconnects ? '&disconnects=1' : '') + (wantBackups ? '&backups=1' : ''));
     if (!response.ok) throw new Error();
-    const {game, ops, ranks, log, world, disconnects, backups} = await response.json();
+    const {game, ops, ranks, log, world, disconnects, backups, maintenance} = await response.json();
     if (wantDisconnects) lastDisconnects = disconnects ?? null;
     const state = game.processActive ? '游戏服等待响应' : '服务器已停服';
     byId('status').textContent = game.online ? '服务器在线' : state;
@@ -263,6 +263,10 @@ async function poll() {
     reset.dataset.current = world.name;
     byId('worldInfo').textContent = world.name + ' · 视距 ' + world.view + ' · 模拟距离 ' + world.simulation;
     byId('worldProgress').textContent = world.progress;
+    drawMaintenance(maintenance, game, world);
+    byId('profileServer').disabled = !game.online || world.busy || pendingWorld;
+    if (previousWorldBusy && !world.busy) window.updateMonitorView?.();
+    previousWorldBusy = world.busy;
     if (wantBackups) drawBackups(backups, game, world);
     drawPlayers(game);
     drawOps(ops, ranks, world);
@@ -283,6 +287,8 @@ async function poll() {
     for (const button of powerButtons) button.disabled = true;
     byId('newWorld').disabled = true;
     byId('backupWorld').disabled = byId('restoreWorld').disabled = true;
+    byId('planMaintenance').disabled = byId('cancelMaintenance').disabled = byId('profileServer').disabled = true;
+    byId('maintenanceStatus').textContent = '面板连接中断';
     byId('distances').disabled = true;
     byId('rules').disabled = true;
     byId('ruleStatus').textContent = '面板连接中断';
@@ -355,6 +361,28 @@ byId('ruleForm').onsubmit = async event => {
 };
 
 let pendingWorld = false;
+let previousWorldBusy = false;
+function drawMaintenance(plan, game, world) {
+  const start = byId('planMaintenance'), cancel = byId('cancelMaintenance');
+  const queued = plan && ['waiting','countdown','restarting'].includes(plan.phase);
+  start.hidden = Boolean(queued);
+  start.disabled = !plan || !game.online || world.busy || pendingWorld;
+  cancel.hidden = !queued;
+  cancel.disabled = !queued || plan.phase === 'restarting' || pendingWorld;
+  cancel.dataset.ticket = plan?.id || '';
+  byId('maintenanceStatus').textContent = plan?.message || '等待读取维护状态…';
+}
+for (const [id, action] of [['planMaintenance','schedule-empty-restart'], ['cancelMaintenance','cancel-empty-restart'], ['profileServer','profile-server']]) {
+  byId(id).onclick = async event => {
+    const button = event.currentTarget;
+    if (button.disabled || pendingWorld) return;
+    if (action === 'schedule-empty-restart' && !confirm('安排一次空服重启？游戏服会在空服满 60 秒后保存并重新载入当前存档。')) return;
+    pendingWorld = true;
+    try {
+      await submit({action, current:byId('newWorld').dataset.current, id:button.dataset.ticket}, button);
+    } finally { pendingWorld = false; button.disabled = true; }
+  };
+}
 let lastBackupList, backupOnline = false;
 function drawBackups(data, game, world) {
   const select = byId('recoveryPoint'), label = byId('recoveryStatus');

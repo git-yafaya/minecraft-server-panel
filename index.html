@@ -151,6 +151,15 @@
         <p id="incidentLogSource" class="hint"></p>
         <div id="incidentLines" role="region" tabindex="0" aria-labelledby="incidentLogTitle"></div>
       </div>
+      <section class="card profile-card" aria-labelledby="profileTitle">
+        <div class="cardhead"><h2 id="profileTitle">卡顿诊断</h2><button type="button" id="profileServer" disabled>采样 10 秒</button></div>
+        <p class="hint" id="profileHint" role="status">正在读取采样记录…</p>
+        <div class="profile-choice" id="profileChoice" hidden><label for="profileSelect">查看采样</label><select id="profileSelect"></select></div>
+        <div id="profileReport" hidden>
+          <p id="profileStats"></p><p class="hint" id="profileTiming"></p>
+          <table class="roster"><caption>游戏线程耗时环节</caption><thead><tr><th scope="col">计时路径</th><th scope="col">占 tick 工作时间</th></tr></thead><tbody id="profileRows"></tbody></table>
+        </div>
+      </section>
     </section>
 
     <section class="card routes" data-views="console" aria-labelledby="routes-title">
@@ -220,6 +229,13 @@
       <div class="card world-summary"><div><h2 id="world-title">当前存档</h2><p id="worldInfo" class="hint">读取存档设置中…</p></div>
         <button type="button" id="newWorld" disabled>开启新档…</button>
       </div>
+      <section class="card maintenance-card" aria-labelledby="maintenanceTitle">
+        <div class="cardhead"><h2 id="maintenanceTitle">空服维护</h2>
+          <button type="button" id="planMaintenance" disabled>安排空服重启</button>
+          <button type="button" id="cancelMaintenance" disabled hidden>取消本次维护</button></div>
+        <p class="hint" id="maintenanceStatus" role="status">正在读取维护状态…</p>
+        <p class="hint">连续空服 60 秒后保存并重启当前存档。有人加入会重新计时，关闭网页后计划继续。</p>
+      </section>
       <section class="card recovery" aria-labelledby="recoveryTitle">
         <div class="cardhead"><h2 id="recoveryTitle">存档恢复点</h2><button type="button" id="backupWorld" disabled>立即备份</button></div>
         <p class="hint" id="recoveryStatus" role="status">正在读取恢复点…</p>

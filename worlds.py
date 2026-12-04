@@ -76,14 +76,27 @@ def session_live():
     return bool(re.search(r"\d+\.tno-mc\s", sessions.stdout))
 
 
-def stop_world(game, folder, send, online):
+class PlayersJoined(RuntimeError):
+    pass
+
+
+def stop_world(game, folder, send, online, *, player_count=None):
     global progress
     running_stat = folder.stat()
     if not holder(folder).isdecimal() or not session_live() or not online():
         raise RuntimeError("请在当前世界正常运行时操作")
+    if player_count is not None and player_count() != 0:
+        raise PlayersJoined("游戏服尚未确认空服")
     progress = "正在保存世界并停服"
-    send("stop")
-    wait_for(lambda: not session_live() and not holder(folder), 120, "游戏服尚未退出，请查看日志")
+    # 让游戏线程在实际执行 stop 的同一条指令内核对玩家，避免最后一刻进服的人被踢。
+    send("stop" if player_count is None else "execute unless entity @a run stop")
+    def exited():
+        if not session_live() and not holder(folder):
+            return True
+        if player_count is not None and (player_count() or 0) > 0:
+            raise PlayersJoined("玩家已进服，重新等待空服")
+        return False
+    wait_for(exited, 120, "游戏服尚未退出，请查看日志")
     if not os.path.samestat(current_folder(game, folder.name).stat(), running_stat):
         raise RuntimeError("存档目录已变化，操作已停止")
 

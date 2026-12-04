@@ -1,5 +1,6 @@
 """本机游戏服的性能采样、卡顿告警与玩家掉线记录。"""
 import gzip
+import json
 import logging
 import os
 import re
@@ -117,6 +118,7 @@ def setup(db):
         CREATE TABLE IF NOT EXISTS disconnects (at INTEGER, name TEXT, reason TEXT, PRIMARY KEY (at, name));
         CREATE TABLE IF NOT EXISTS player_joins (at INTEGER, name TEXT, PRIMARY KEY (at, name));
         CREATE TABLE IF NOT EXISTS player_samples (at INTEGER, name TEXT, ms INTEGER, route TEXT, PRIMARY KEY (at, name));
+        CREATE TABLE IF NOT EXISTS profiles (at INTEGER PRIMARY KEY, ended INTEGER NOT NULL, report TEXT NOT NULL);
     """)
     if not any(col[1] == "tpsAt" for col in db.execute("PRAGMA table_info(samples)")):
         db.execute("ALTER TABLE samples ADD COLUMN tpsAt INTEGER")
@@ -139,7 +141,7 @@ def record(db, at, metrics, warnings, connections=()):
         if network_at is not None and cutoff <= network_at <= at:
             db.executemany("INSERT OR IGNORE INTO player_samples VALUES (?, ?, ?, ?)",
                            ((network_at, name, link["ms"], link["route"]) for name, link in metrics["network"].items()))
-        for table in ("samples", "warnings", "disconnects", "player_joins", "player_samples"):
+        for table in ("samples", "warnings", "disconnects", "player_joins", "player_samples", "profiles"):
             db.execute(f"DELETE FROM {table} WHERE at < ?", (cutoff,))
 
 
@@ -231,6 +233,11 @@ def player_history(path, name, minutes, *, now=None):
         return connection_history(db, name, now, minutes * 60_000, now, closed=False)
 
 
+def matching_profiles(db, start, end):
+    rows = db.execute("SELECT report FROM profiles WHERE ended >= ? AND at <= ? ORDER BY at DESC LIMIT 12", (start, end))
+    return [json.loads(row[0]) for row in rows]
+
+
 def history(path, minutes, *, now=None):
     if minutes not in WINDOWS:
         raise ValueError("请选择 15 分钟、1 小时或 24 小时")
@@ -242,7 +249,7 @@ def history(path, minutes, *, now=None):
         warnings = db.execute("SELECT * FROM warnings WHERE at BETWEEN ? AND ? ORDER BY at DESC LIMIT 20", span)
         total = db.execute("SELECT count(*) FROM warnings WHERE at BETWEEN ? AND ?", span).fetchone()[0]
         return {"samples": samples_between(db, *span), "warnings": [dict(row) for row in warnings],
-                "warningCount": total, "interval": INTERVAL, "now": now}
+                "warningCount": total, "interval": INTERVAL, "now": now, "profiles": matching_profiles(db, *span)}
 
 
 def log_context(latest, event):
@@ -280,7 +287,8 @@ def incident(path, latest, at, *, now=None):
                            (at, now - DAY, now)).fetchone()
         if event is None:
             return None
+        profiles = matching_profiles(db, max(now - DAY, at - event["behindMs"]), at)
         samples = samples_between(db, max(start, now - DAY), min(end, now))
         first = db.execute("SELECT min(at) FROM samples WHERE at BETWEEN ? AND ?", (now - DAY, now)).fetchone()[0]
     return {"warning": dict(event), "start": start, "end": end, "samples": samples, "firstSampleAt": first,
-            "interval": INTERVAL, "now": now, "log": log_context(latest, tuple(event))}
+            "interval": INTERVAL, "now": now, "profiles": profiles, "log": log_context(latest, tuple(event))}

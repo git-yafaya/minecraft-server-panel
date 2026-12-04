@@ -14,6 +14,8 @@ import unicodedata
 import worlds
 import backups
 import joincheck
+import diagnostics
+from maintenance import EmptyRestart
 import jvm
 import monitor
 import ranks
@@ -30,6 +32,7 @@ HISTORY_DB = HERE / "performance.sqlite3"
 PORT = 8765
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 COMMAND_LOCK = threading.Lock()
+MAINTENANCE = EmptyRestart()
 ROUTES = {"chengdu": ("132.232.207.124", 25565), "zaozhuang": ("frp-art.com", 28032)}
 ROUTE_LOCKS = {key: threading.Lock() for key in ROUTES}
 route_results = {}
@@ -365,7 +368,7 @@ class Panel(BaseHTTPRequestHandler):
                 world["hostMiB"] = jvm.HOST_MIB
                 permissions = ranks.status(GAME, world["name"], game["online"])
                 permissions["profiles"] = ranks.profiles(GAME, operators, permissions["members"])
-                state = {"game": game, "ops": operators, "ranks": permissions,
+                state = {"game": game, "ops": operators, "ranks": permissions, "maintenance": MAINTENANCE.snapshot(),
                          "world": {**world, "rules": sample["rules"] if sample else None,
                                    "busy": worlds.LOCK.locked(), "progress": worlds.progress},
                          "log": log_update(GAME / "logs/latest.log", cursor)}
@@ -404,6 +407,15 @@ class Panel(BaseHTTPRequestHandler):
                 worlds.start(GAME, body.get("current"), worlds.power, send_command,
                              lambda: game_status()["online"], body["action"])
                 return self.response(202, {"message": "服务器操作已受理"})
+            if isinstance(body, dict) and body.get("action") == "schedule-empty-restart":
+                MAINTENANCE.schedule(GAME, body.get("current"), send_command, game_status)
+                return self.response(202, {"message": "已安排一次空服维护"})
+            if isinstance(body, dict) and body.get("action") == "cancel-empty-restart":
+                MAINTENANCE.cancel(body.get("id"))
+                return self.response(200, {"message": "空服维护已取消"})
+            if isinstance(body, dict) and body.get("action") == "profile-server":
+                worlds.start(GAME, body.get("current"), diagnostics.capture, send_command, HISTORY_DB)
+                return self.response(202, {"message": "已开始游戏线程采样"})
             if isinstance(body, dict) and body.get("action") == "save-rank":
                 message = ranks.save(GAME, body, lambda: game_status()["online"])
                 return self.response(200, {"message": message})

@@ -369,6 +369,16 @@ footer { padding-top: 15px; font-size: .74rem; }
 .world-summary .hint { margin-top: 3px; overflow-wrap: anywhere; }
 .world-summary button { flex: none; }
 .recovery { margin-bottom: var(--gap); }
+.maintenance-card { margin-bottom: var(--gap); }
+.maintenance-card .cardhead, .profile-card .cardhead { flex-wrap: wrap; }
+.maintenance-card .hint, .profile-card .hint { margin-top: 6px; }
+#maintenanceStatus { color: var(--ink); }
+.profile-card { grid-column: 1 / -1; }
+.profile-choice { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: .875rem; }
+#profileStats { margin-top: 12px; font-weight: 600; }
+.profile-card caption { text-align: left; margin-top: 12px; font-size: .85rem; font-weight: 600; }
+.profile-card td:first-child { overflow-wrap: anywhere; }
+.profile-card td:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .recovery .hint { margin-top: 7px; }
 .recovery-controls, .join-export { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; }
 .recovery-controls { margin-top: 12px; }

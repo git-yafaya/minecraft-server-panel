@@ -333,6 +333,48 @@ function drawIncidentLog(center = false) {
   list.scrollTop = center ? mark.offsetTop + (mark.offsetHeight - list.clientHeight) / 2 : scroll;
 }
 
+let selectedProfile = '';
+function drawProfiles(reports, focused) {
+  const select = byId('profileSelect'), hint = byId('profileHint');
+  byId('profileServer').hidden = focused;
+  byId('profileChoice').hidden = reports.length < 2;
+  byId('profileReport').hidden = !reports.length;
+  if (!reports.length) {
+    hint.textContent = focused ? '这条告警发生时没有对应的线程采样。' : '所选时段还没有诊断记录。出现卡顿时可采集接下来的 10 秒。';
+    return;
+  }
+  const choices = reports.map(item => String(item.at)).join(',');
+  if (select.dataset.choices !== choices) {
+    select.replaceChildren(...reports.map(item => new Option(trendDate.format(item.at) + ' · ' + item.world, String(item.at))));
+    select.dataset.choices = choices;
+  }
+  const report = reports.find(item => String(item.at) === selectedProfile) || reports[0];
+  select.value = String(report.at);
+  hint.textContent = (focused ? '与这条告警的落后时段重合。' : '') + '采样于 ' + trendDate.format(report.at) +
+    '，持续 ' + (report.durationMs / 1000).toFixed(2) + ' 秒，共 ' + report.ticks + ' tick。';
+  const avg = report.durationMs * report.tickPct / 100 / report.ticks;
+  byId('profileStats').textContent = '平均每 tick 工作约 ' + avg.toFixed(2) + ' ms' +
+    (report.longestMs == null ? '' : ' · 最长 tick 周期 ' + report.longestMs.toFixed(2) + ' ms（含等待）');
+  byId('profileTiming').textContent = 'tick 工作占整段时间 ' + report.tickPct + '%' +
+    (report.idlePct == null ? '。' : '，等待下一 tick 占 ' + report.idlePct + '%。') + '下表按 tick 内的工作耗时排序。';
+  const names = {levels:'维度', unspecified:'未细分', entities:'实体', chunkSource:'区块管理', tickingBlockEntities:'方块实体'};
+  const rows = report.hot.map(item => {
+    const row = make('tr'), path = make('td', item.path.map(part => names[part] || part).join(' › '));
+    path.title = item.path.join(' / ');
+    row.append(path, make('td', item.share.toFixed(1) + '%'));
+    return row;
+  });
+  if (!rows.length) {
+    const row = make('tr'), empty = make('td', '游戏报告未细分本次 tick 工作');
+    empty.colSpan = 2; row.append(empty); rows.push(row);
+  }
+  byId('profileRows').replaceChildren(...rows);
+}
+byId('profileSelect').onchange = event => {
+  selectedProfile = event.currentTarget.value;
+  if (trendData) drawProfiles(trendData.profiles || [], Boolean(trendData.warning));
+};
+
 async function updateMonitorView() {
   clearTimeout(trendTimer);
   trendRequest?.abort();
@@ -347,6 +389,9 @@ async function updateMonitorView() {
   if (changed) {
     const wasIncident = byId('incidentBack').hidden === false;
     trendUrl = url; selectedAt = null; trendData = null; trendError = '';
+    selectedProfile = '';
+    drawProfiles([], focused);
+    byId('profileHint').textContent = '正在读取诊断记录…';
     byId('trendTitle').textContent = focused ? '卡顿详情' : '性能趋势';
     if (focused || wasIncident) byId('trendTitle').focus({preventScroll:true});
     byId('trendWindows').hidden = byId('lagListCard').hidden = focused;
@@ -376,6 +421,7 @@ async function updateMonitorView() {
     const firstLog = !trendData?.log;
     trendData = data;
     trendError = '';
+    drawProfiles(data.profiles || [], focused);
     drawTrend();
     if (focused) {
       const event = data.warning;
