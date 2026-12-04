@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const browser = {};
+const browser = {TextEncoder};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'console_tools.js'), 'utf8'), browser);
 const {parseConsoleLine, filteredConsoleLines, fillPlayerTarget} = browser;
 const prefix = '[0512月2026 00:55:19.322] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ';
@@ -38,4 +38,15 @@ test('a player name fills a single literal command argument', () => {
   assert.equal(fillPlayerTarget(template, '小王'), 'data get entity "小王" Health');
   assert.equal(fillPlayerTarget(template, '@a'), 'data get entity "@a" Health');
   assert.equal(fillPlayerTarget(template, 'A"B'), 'data get entity "A\\"B" Health');
+});
+
+test('favorites preserve command syntax and read only saved panel keys, newest first', () => {
+  assert.equal(browser.favoriteText('  //wand '), '//wand');
+  assert.equal(browser.favoriteText('data get entity <玩家> Pos'), 'data get entity <玩家> Pos');
+  for (const bad of [' ', ' / ', 'list\nstop', 'say ' + '你'.repeat(682)]) {
+    assert.throws(() => browser.favoriteText(bad));
+  }
+  const entries = [['unrelated', '42'], ['mc-panel.favorite:list', '20'], ['mc-panel.favorite://wand', '30']];
+  const store = {length:entries.length, key:i => entries[i][0], getItem:key => entries.find(row => row[0] === key)[1]};
+  assert.deepEqual(Array.from(browser.favoriteCommands(store)), ['//wand', 'list']);
 });

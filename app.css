@@ -228,6 +228,30 @@ footer { padding-top: 15px; font-size: .74rem; }
 .shortcuts > span { margin-right: 4px; font-size: .76rem; }
 .console .shortcuts button { min-height: 27px; padding: 2px 7px; font-weight: 450; background: transparent; }
 .console .shortcuts button:hover { border-color: var(--mint); background: var(--term-field); }
+.favorites { padding: 8px 15px; border-top: 1px solid var(--term-line); font-size: .82rem; }
+.favorites summary { width: fit-content; cursor: pointer; font-weight: 600; }
+#favoriteCount, .favorites small, .favorites .empty { color: var(--term-muted); }
+#favoriteCount { margin-left: 4px; font-family: var(--mono); }
+.favorite-tools, #favoriteList li:not(.empty) { display: flex; align-items: center; gap: 9px; }
+.favorite-tools { flex-wrap: wrap; margin-block: 8px 5px; }
+.favorites button { min-height: 29px; padding: 3px 8px; border-color: var(--term-line); color: var(--term-text); background: var(--term-field); }
+.favorites button:not(:disabled):hover { background: var(--term-bar); border-color: var(--mint); }
+#favoriteList { list-style: none; margin: 0; padding: 0; }
+#favoriteList li:not(.empty) { padding-block: 5px; }
+#favoriteList .favorite-fill { flex: 1; min-width: 0; text-align: start; color: var(--mint); font: .82rem/1.5 var(--mono); overflow-wrap: anywhere; }
+
+.monitor-view { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(270px, 1fr); align-items: start; gap: var(--gap); }
+.trend-card .cardhead { flex-wrap: wrap; }
+.trend-metrics { margin-block: 16px 6px; }
+.trend-plot { margin: 0; }
+#trendChart { display: block; width: 100%; height: clamp(160px, 23vh, 230px); background: var(--bg); border-radius: 8px; cursor: crosshair; }
+.trend-plot figcaption, .sample-row { font-size: .82rem; font-variant-numeric: tabular-nums; }
+.trend-plot figcaption { padding-block: 7px 12px; color: var(--muted); }
+.sample-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 10px; }
+.sample-row label { font-weight: 600; }
+#trendPoint { width: 100%; margin: 5px 0 7px; accent-color: var(--accent); }
+.lag-card .hint { margin-top: 7px; }
+.lag-card td { font-variant-numeric: tabular-nums; }
 
 /* 地址、线路名和延迟保持对齐，长昵称可在自己的列内换行。 */
 .address { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 6px; padding-block: 12px; }
@@ -312,6 +336,7 @@ footer { padding-top: 15px; font-size: .74rem; }
 .rank-choice small { display: block; }
 
 @media (max-width: 860px) {
+  .monitor-view { grid-template-columns: minmax(0, 1fr); }
   #workspace[data-view=console], #workspace[data-view=access] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #workspace[data-view=console] { grid-template-areas: "console console" "routes people"; }
   #workspace[data-view=access] { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }

@@ -353,6 +353,53 @@ function prepareCommand(value, hint) {
   } else if (hint) notice(hint);
 }
 
+function drawFavorites() {
+  const list = byId('favoriteList');
+  let saved;
+  try {
+    saved = favoriteCommands(window.localStorage);
+  } catch {
+    byId('favoriteCount').textContent = '—';
+    list.replaceChildren(make('li', '此浏览器无法读取本地收藏', 'empty'));
+    return;
+  }
+  byId('favoriteCount').textContent = saved.length;
+  list.replaceChildren(...saved.map(text => {
+    const row = make('li'), fill = make('button', text, 'favorite-fill'), remove = make('button', '移除');
+    fill.type = remove.type = 'button';
+    fill.setAttribute('aria-label', '填入收藏指令 ' + text);
+    remove.setAttribute('aria-label', '移除收藏指令 ' + text);
+    fill.onclick = () => prepareCommand(text);
+    remove.onclick = () => {
+      try { localStorage.removeItem(favoritePrefix + text); }
+      catch { notice('浏览器未能移除收藏', true); return; }
+      drawFavorites();
+      byId('saveFavorite').focus();
+      notice('已移除收藏');
+    };
+    row.append(fill, remove);
+    return row;
+  }));
+  if (!saved.length) list.append(make('li', '还没有收藏指令', 'empty'));
+}
+
+byId('saveFavorite').onclick = () => {
+  let text;
+  try { text = favoriteText(command.value); }
+  catch (error) { notice(error.message, true); command.focus(); return; }
+  try {
+    const key = favoritePrefix + text;
+    if (localStorage.getItem(key) !== null) { notice('这条指令已经收藏'); return; }
+    localStorage.setItem(key, String(Date.now()));
+  } catch { notice('浏览器未能保存收藏，请检查本地存储空间和权限', true); return; }
+  drawFavorites();
+  notice('已收藏指令');
+};
+window.addEventListener('storage', event => {
+  if (event.key === null || event.key.startsWith(favoritePrefix)) drawFavorites();
+});
+drawFavorites();
+
 function inConsole(action) {
   if (byId('workspace').dataset.view === 'console') { action(); return; }
   window.addEventListener('hashchange', action, {once:true});
@@ -497,6 +544,7 @@ function showView() {
   }
   if (view === 'console') drawLog();
   if (view === 'access') drawActivity();
+  window.updateMonitorView?.();
 }
 window.addEventListener('hashchange', () => {
   if (playerDialog.open) playerDialog.close();

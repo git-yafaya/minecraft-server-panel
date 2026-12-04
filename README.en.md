@@ -4,7 +4,11 @@
 
 On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:8765. The service listens on loopback and uses the Python 3 standard library. The Chengdu (Tencent Cloud) and Zaozhuang (SakuraFrp) game addresses each have a Copy button for use in Minecraft. Each route is checked on opening the panel and every minute thereafter. Use its speed-test button to refresh individually. The panel verifies the server name and reports the Minecraft Ping/Pong round-trip time from the Mac through the public relay, with a timestamp.
 
-Use the top navigation to switch between the console, players and permissions, and world settings. The console groups logs with relay addresses and the online roster. Switching views preserves command drafts and unsaved settings.
+Use the top navigation to switch between the console, performance history, players and permissions, and world settings. The console groups logs with relay addresses and the online roster. Switching views preserves command drafts and unsaved settings.
+
+**Performance history** samples TPS, mean tick time and Java resident memory every 15 seconds while the panel process runs, even with the browser closed. Samples are kept for 24 hours in `performance.sqlite3` next to the panel. Choose 15 minutes, one hour or one day. Click the chart or use the time slider to inspect an individual sample. The axis spans the recorded times and missing readings produce gaps. The table shows up to 20 of the latest Minecraft `Can't keep up!` warnings in the selected window, with seconds and ticks behind.
+
+**Command favorites** are stored in the current browser. Type a command, open 指令收藏 and choose 收藏当前输入. Click a saved command to fill the console draft, then press 发送 to execute. 移除 deletes a favorite.
 
 Server controls start the current world while the game is offline, stop it cleanly, or restart it with its existing settings. The panel stays available when the game is stopped. Segmented controls select log scrolling and keepInventory. Use Save rules to apply the latter.
 

@@ -24,3 +24,23 @@ function fillPlayerTarget(template, name) {
   const argument = /^[A-Za-z0-9_.+-]+$/.test(name) ? name : '"' + name.replace(/["\\]/g, '\\$&') + '"';
   return template.replace('<玩家>', () => argument);
 }
+
+const favoritePrefix = 'mc-panel.favorite:';
+
+function favoriteText(value) {
+  const text = value.trim();
+  if (!text || !text.replace(/^\//, '').trim()) throw new Error('先在控制台输入或选择一条指令');
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) || new TextEncoder().encode(text).length > 2048) {
+    throw new Error('收藏仅支持 2048 字节以内的单行指令');
+  }
+  return text;
+}
+
+function favoriteCommands(store) {
+  const saved = [];
+  for (let i = 0; i < store.length; i++) {
+    const key = store.key(i);
+    if (key?.startsWith(favoritePrefix)) saved.push({text:key.slice(favoritePrefix.length), at:Number(store.getItem(key))});
+  }
+  return saved.sort((a, b) => b.at - a.at || a.text.localeCompare(b.text)).map(item => item.text);
+}

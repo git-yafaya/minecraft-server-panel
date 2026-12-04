@@ -3,6 +3,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import struct
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ import unicodedata
 
 import worlds
 import jvm
+import monitor
 import ranks
 from functools import lru_cache
 from http import HTTPStatus
@@ -22,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 GAME = HERE.parent / "[1.21.1]新生异土服务端"
+HISTORY_DB = HERE / "performance.sqlite3"
 PORT = 8765
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 COMMAND_LOCK = threading.Lock()
@@ -29,6 +32,7 @@ ROUTES = {"chengdu": ("132.232.207.124", 25565), "zaozhuang": ("frp-art.com", 28
 ROUTE_LOCKS = {key: threading.Lock() for key in ROUTES}
 route_results = {}
 ASSETS = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
+          "/monitor.js": ("monitor.js", "text/javascript"),
           "/console_tools.js": ("console_tools.js", "text/javascript"),
           "/rank_editor.js": ("rank_editor.js", "text/javascript"), "/app.js": ("app.js", "text/javascript")}
 
@@ -161,6 +165,22 @@ def resident_mib(folder, period):
     return None
 
 
+def performance_reading(folder, sample, active):
+    return {"rssMiB": resident_mib(folder, int(time.monotonic() // 5)) if active else None,
+            "tps": (sample or {}).get("tps"), "mspt": (sample or {}).get("mspt")}
+
+
+def measure_history():
+    try:
+        name = worlds.settings(GAME)["name"]
+        folder = GAME / name
+        online = game_status()["online"]
+        sample = worlds.world_sample(GAME, name) if online else None
+        return performance_reading(folder, sample, online or (folder / "session.lock").is_file())
+    except (OSError, KeyError, ValueError):
+        return {}
+
+
 def panel_game_status():
     game = game_status()
     if game["online"]:
@@ -257,6 +277,17 @@ class Panel(BaseHTTPRequestHandler):
         if url.path in ASSETS:
             filename, mime = ASSETS[url.path]
             return self.response(200, (HERE / filename).read_bytes(), mime)
+        if url.path == "/api/performance":
+            try:
+                values = parse_qs(url.query, keep_blank_values=True).get("minutes", ["60"])
+                if len(values) != 1:
+                    raise ValueError()
+                result = monitor.history(HISTORY_DB, int(values[0]))
+            except ValueError:
+                return self.response(400, {"error": "请选择 15 分钟、1 小时或 24 小时"})
+            except (OSError, sqlite3.Error):
+                return self.response(503, {"error": "暂时无法读取性能记录"})
+            return self.response(200, result)
         if url.path == "/api/state":
             try:
                 operators = json.loads((GAME / "ops.json").read_text())
@@ -265,9 +296,7 @@ class Panel(BaseHTTPRequestHandler):
                 game = panel_game_status()
                 game["processActive"] = game["online"] or worlds.session_live() or bool(worlds.holder(GAME / world["name"]))
                 sample = worlds.world_sample(GAME, world["name"]) if game["online"] else None
-                game["performance"] = {
-                    "rssMiB": resident_mib(GAME / world["name"], int(time.monotonic() // 5)) if game["processActive"] else None,
-                    "tps": (sample or {}).get("tps"), "mspt": (sample or {}).get("mspt")}
+                game["performance"] = performance_reading(GAME / world["name"], sample, game["processActive"])
                 try:
                     world["heap"] = jvm.heap_values((GAME / "user_jvm_args.txt").read_text())
                 except (ValueError, OSError):
@@ -338,5 +367,8 @@ class Panel(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"http://127.0.0.1:{PORT}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Panel).serve_forever()
+    with ThreadingHTTPServer(("127.0.0.1", PORT), Panel) as server:
+        threading.Thread(target=monitor.run, args=(HISTORY_DB, GAME / "logs/latest.log", measure_history),
+                         name="performance-history", daemon=True).start()
+        print(f"http://127.0.0.1:{PORT}", flush=True)
+        server.serve_forever()

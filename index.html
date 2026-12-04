@@ -9,6 +9,7 @@
   <script defer src="/console_tools.js"></script>
   <script defer src="/rank_editor.js"></script>
   <script defer src="/app.js"></script>
+  <script defer src="/monitor.js"></script>
 </head>
 <body>
 <header class="site-head">
@@ -18,7 +19,7 @@
         <p id="version">Minecraft Java · NeoForge</p>
       </div></div>
     <nav class="view-nav" aria-label="面板分区">
-      <a href="#console" aria-current="page">控制台</a><a href="#access">玩家与权限</a><a href="#world">世界设置</a>
+      <a href="#console" aria-current="page">控制台</a><a href="#performance">性能记录</a><a href="#access">玩家与权限</a><a href="#world">世界设置</a>
     </nav>
     <div class="connection"><span id="status" class="status">正在连接</span><small id="sync">等待同步</small></div>
   </div>
@@ -107,6 +108,40 @@
         <button type="button" data-query="time query daytime" title="/time query daytime">游戏时间</button>
         <button type="button" data-query="whitelist list" title="/whitelist list">白名单</button>
         <button type="button" data-query="time query day" title="/time query day">世界天数</button>
+      </div>
+      <details class="favorites"><summary>指令收藏 <span id="favoriteCount">0</span></summary>
+        <div class="favorite-tools"><button type="button" id="saveFavorite">收藏当前输入</button><small>保存在此浏览器，点指令填入控制台。</small></div>
+        <ul id="favoriteList"></ul>
+      </details>
+    </section>
+
+    <section class="monitor-view" data-views="performance" aria-labelledby="trendTitle" hidden>
+      <div class="card trend-card">
+        <div class="cardhead"><h2 id="trendTitle">性能趋势</h2>
+          <div class="segments" role="radiogroup" aria-label="历史时段">
+            <label><input type="radio" name="trendWindow" value="15"><span>15 分钟</span></label>
+            <label><input type="radio" name="trendWindow" value="60" checked><span>1 小时</span></label>
+            <label><input type="radio" name="trendWindow" value="1440"><span>24 小时</span></label>
+          </div>
+        </div>
+        <div class="segments trend-metrics" role="radiogroup" aria-label="趋势指标">
+          <label><input type="radio" name="trendMetric" value="tps" checked><span>TPS</span></label>
+          <label><input type="radio" name="trendMetric" value="mspt"><span>每 tick 用时</span></label>
+          <label><input type="radio" name="trendMetric" value="rssMiB"><span>常驻内存</span></label>
+        </div>
+        <figure class="trend-plot">
+          <canvas id="trendChart" role="img" aria-label="服务器性能趋势" aria-describedby="trendStats"></canvas>
+          <figcaption id="trendStats">正在读取采样…</figcaption>
+        </figure>
+        <div class="sample-row"><label for="trendPoint">查看采样</label><output id="trendReading" for="trendPoint">—</output></div>
+        <input type="range" id="trendPoint" min="0" max="0" value="0" step="1" disabled aria-label="查看采样时间">
+        <p class="hint" id="trendStatus" role="status"></p>
+      </div>
+      <div class="card lag-card">
+        <div class="cardhead"><h2 id="lagTitle">卡顿记录</h2><span class="count" id="lagCount">—</span></div>
+        <p class="hint">来自游戏服的 “Can't keep up!” 警告，最多显示所选时段内最近 20 条。</p>
+        <table class="roster" aria-labelledby="lagTitle"><thead><tr><th scope="col">时间</th><th scope="col">落后时长</th><th scope="col">落后 tick</th></tr></thead>
+          <tbody id="lagRows"></tbody></table>
       </div>
     </section>
 
