@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>新生异土 · 服务器控制台</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body>
+<header><div class="bar"><div class="identity"><span class="mark" aria-hidden="true">›_</span><strong>新生异土</strong><span class="sep"></span><span class="muted">服务器管理</span></div><span id="status" class="status">正在连接</span></div></header>
+<main>
+<div class="intro"><div><h1>服务器控制台</h1><p id="version">Minecraft Java · NeoForge</p></div><div class="address"><span>游戏地址</span><code id="address">132.232.207.124:25565</code><button type="button" id="copy" aria-label="复制游戏地址">复制</button></div></div>
+<div class="columns"><section class="console" aria-labelledby="logtitle">
+<div class="console-head"><h2 id="logtitle"><span aria-hidden="true">›_</span> 实时日志</h2><label class="follow"><input type="checkbox" id="follow" checked> 跟随最新</label></div>
+<div class="tools"><label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label><select id="level" aria-label="日志级别"><option value="">全部级别</option><option>INFO</option><option>WARN</option><option>ERROR</option><option>DEBUG</option></select></div>
+<div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
+<form id="commandForm" class="command"><label for="command" aria-label="控制台命令">›</label><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令，如 list" aria-label="服务器命令" required><button>发送</button></form></section>
+<aside><section class="card"><div class="cardhead"><h2>在线玩家</h2><span class="count" id="playerCount">—</span></div><div id="players" class="items"></div></section>
+<section class="card"><div class="cardhead"><h2>管理员</h2><span class="count" id="opCount">—</span></div><div id="ops" class="items"></div><form id="opForm"><label for="opName">授予管理员权限</label><div class="inputrow"><input id="opName" list="names" autocomplete="off" placeholder="玩家昵称" maxlength="16" required><datalist id="names"></datalist><button>授予</button></div></form><p class="hint">本服使用离线登录，管理员权限随昵称生效。</p></section></aside></div>
+<footer><span>仅本机访问</span><span id="sync">等待同步</span></footer><output id="notice" role="status"></output>
+</main></body></html>

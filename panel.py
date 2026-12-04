@@ -1,0 +1,177 @@
+"""本机 Minecraft 控制台，读取当前存档并通过现有 screen 会话发送命令。"""
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import tempfile
+import threading
+import unicodedata
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+HERE = Path(__file__).resolve().parent
+GAME = HERE.parent / "[1.21.1]新生异土服务端"
+PORT = 8765
+HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+COMMAND_LOCK = threading.Lock()
+ASSETS = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
+          "/app.js": ("app.js", "text/javascript")}
+
+
+def read_varint(stream):
+    value = 0
+    for shift in range(0, 35, 7):
+        byte = stream.read(1)
+        if not byte:
+            raise ValueError("服务器关闭了状态连接")
+        value |= (byte[0] & 127) << shift
+        if byte[0] < 128:
+            return value
+    raise ValueError("服务器返回的状态包格式异常")
+
+
+def game_status():
+    # 查询原生服务器列表协议，避免每秒向控制台发送 list 并污染日志。
+    address = b"127.0.0.1"
+    packet = b"\x00\xff\x05" + bytes([len(address)]) + address + struct.pack(">H", 25565) + b"\x01"
+    try:
+        with socket.create_connection(("127.0.0.1", 25565), timeout=1.5) as conn:
+            conn.sendall(bytes([len(packet)]) + packet + b"\x01\x00")
+            with conn.makefile("rb") as stream:
+                size = read_varint(stream)
+                if not 0 < size <= 2**20:
+                    raise ValueError("无效状态包大小")
+                reply = BytesIO(stream.read(size))
+                if read_varint(reply) != 0:
+                    raise ValueError("无效状态响应")
+                data = json.loads(reply.read(read_varint(reply)))
+        players = data["players"]
+        return {"online": True, "count": players["online"], "limit": players["max"],
+                "names": [p["name"] for p in players.get("sample", [])], "version": data["version"]["name"]}
+    except (OSError, ValueError, KeyError):
+        return {"online": False, "names": []}
+
+
+def log_update(path, cursor):
+    try:
+        with path.open("rb") as file:
+            stat = os.fstat(file.fileno())
+            ident = str(stat.st_ino)
+            inode, _, pos = cursor.partition(":")
+            offset = int(pos) if pos.isdigit() and len(pos) <= 20 else -1
+            reset = inode != ident or not 0 <= offset <= stat.st_size
+            if reset or stat.st_size - offset > 98304:
+                reset = True
+                offset = max(0, stat.st_size - 98304)
+                file.seek(offset)
+                if offset:
+                    file.readline(98304)
+            else:
+                file.seek(offset)
+            start = file.tell()
+            raw = file.read(98304)
+            complete = raw.rfind(b"\n") + 1
+            lines = raw[:complete].decode("utf-8", "replace").splitlines()
+            return {"cursor": f"{ident}:{start + complete}", "reset": reset, "lines": lines[-400:]}
+    except FileNotFoundError:
+        return {"cursor": "", "reset": True, "lines": []}
+
+
+def command_for(body):
+    if not isinstance(body, dict):
+        raise ValueError("需要 JSON 对象")
+    action = body.get("action")
+    if action in ("op", "deop"):
+        name = body.get("name")
+        if not isinstance(name, str) or not re.fullmatch(r"[\w.-]{1,16}", name):
+            raise ValueError("请输入有效的玩家昵称（最多 16 个字符）")
+        return f"{action} {name}"
+    if action != "command" or not isinstance(body.get("command"), str):
+        raise ValueError("未知操作")
+    command = body["command"]
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in command):
+        raise ValueError("每次只能发送一行命令")
+    command = command.strip().removeprefix("/").strip()
+    if not command or len(command.encode()) > 2048:
+        raise ValueError("命令为空或超过 2048 字节")
+    return command
+
+
+def send_command(command):
+    with COMMAND_LOCK:
+        if not game_status()["online"]:
+            raise RuntimeError("游戏服未响应，命令未发送")
+        # 用 screen 寄存器逐字粘贴，保留坐标、引号、中文以及反斜杠。
+        with tempfile.NamedTemporaryFile(dir="/tmp") as file:
+            file.write((command + "\r").encode())
+            file.flush()
+            result = subprocess.run(["/usr/bin/screen", "-S", "tno-mc", "-p", "0", "-X", "eval",
+                                     "readreg Z " + file.name, "paste Z", "register Z ''"],
+                                    capture_output=True, timeout=3)
+            if result.returncode:
+                raise RuntimeError("游戏控制台会话 tno-mc 不可用")
+
+
+class Panel(BaseHTTPRequestHandler):
+    def response(self, status, value, mime="application/json"):
+        data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def local_request(self):
+        return self.headers.get("Host") in HOSTS
+
+    def do_GET(self):
+        if not self.local_request():
+            return self.response(403, {"error": "仅允许本机访问"})
+        url = urlsplit(self.path)
+        if url.path in ASSETS:
+            filename, mime = ASSETS[url.path]
+            return self.response(200, (HERE / filename).read_bytes(), mime)
+        if url.path == "/api/state":
+            try:
+                operators = json.loads((GAME / "ops.json").read_text())
+                cursor = parse_qs(url.query).get("cursor", [""])[0]
+                return self.response(200, {"game": game_status(), "ops": operators,
+                                          "log": log_update(GAME / "logs/latest.log", cursor)})
+            except (ValueError, OSError):
+                return self.response(503, {"error": "暂时无法读取游戏数据"})
+        self.response(404, {"error": "页面不存在"})
+
+    def do_POST(self):
+        if not self.local_request() or self.headers.get("Origin") != "http://" + self.headers.get("Host", ""):
+            return self.response(403, {"error": "仅允许本机面板发起操作"})
+        if self.path != "/api/action":
+            return self.response(404, {"error": "接口不存在"})
+        if self.headers.get_content_type() != "application/json":
+            return self.response(415, {"error": "需要 JSON 请求"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16384:
+                raise ValueError("请求大小无效")
+            command = command_for(json.loads(self.rfile.read(length)))
+            send_command(command)
+            self.response(200, {"message": "已发送 /" + command})
+        except (ValueError, UnicodeError) as err:
+            self.response(400, {"error": str(err)})
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as err:
+            self.response(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(err)})
+
+    def log_message(self, *_):
+        pass
+
+
+if __name__ == "__main__":
+    print(f"http://127.0.0.1:{PORT}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), Panel).serve_forever()

@@ -1,0 +1,156 @@
+'use strict';
+const byId = id => document.getElementById(id);
+const lines = byId('lines');
+const follow = byId('follow');
+const search = byId('search');
+const level = byId('level');
+const command = byId('command');
+const history = [];
+let draft = '', historyIndex = 0, cursor = '', entries = [];
+let noticeTimer, playerKey, operatorKey, lastSeverity = '';
+const make = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+
+function notice(text, error = false) {
+  byId('notice').textContent = text;
+  byId('notice').classList.toggle('error', error);
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { byId('notice').textContent = ''; }, error ? 9000 : 4500);
+}
+
+function appendLog(raw) {
+  const match = raw.match(/^\[[^\]]*?(\d\d:\d\d:\d\d(?:\.\d+)?)\] \[([^\]]+)\/(\w+)\](?: \[([^\]]*)\])?:?\s*(.*)$/);
+  if (match) lastSeverity = match[3];
+  return {raw, time: match?.[1] || '', severity: lastSeverity, message: match?.[5] ?? raw};
+}
+
+function drawLog() {
+  const query = search.value.trim().toLowerCase();
+  const shown = entries.filter(row => (!level.value || row.severity === level.value)
+    && (!query || row.raw.toLowerCase().includes(query)));
+  const fragment = document.createDocumentFragment();
+  for (const row of shown) {
+    const el = make('div', undefined, 'entry');
+    el.title = row.raw;
+    el.append(make('time', row.time), make('b', row.time ? row.severity : '', row.severity.toLowerCase()),
+      make('span', row.message, 'message'));
+    fragment.append(el);
+  }
+  if (!shown.length) fragment.append(make('div', entries.length ? '没有匹配的日志' : '等待服务器写入日志…', 'logempty'));
+  const oldScroll = lines.scrollTop;
+  lines.replaceChildren(fragment);
+  lines.scrollTop = follow.checked ? lines.scrollHeight : oldScroll;
+}
+
+function drawPlayers(game) {
+  const key = JSON.stringify([game.online, game.count, game.limit, game.names]);
+  if (key === playerKey) return;
+  playerKey = key;
+  byId('playerCount').textContent = game.online ? game.count + ' / ' + game.limit : '—';
+  const names = [...game.names].sort();
+  const rows = names.map(name => {
+    const row = make('div', undefined, 'item');
+    row.append(make('strong', name, 'playername'));
+    return row;
+  });
+  if (!rows.length) rows.push(make('div', !game.online ? '游戏服未响应' : game.count ? '服务器未返回玩家昵称' : '当前没有玩家在线', 'empty'));
+  if (names.length && names.length < game.count) rows.push(make('div', '列表仅显示服务器返回的部分玩家', 'empty'));
+  byId('players').replaceChildren(...rows);
+  byId('names').replaceChildren(...names.map(n => make('option', n)));
+}
+
+function drawOps(ops) {
+  const key = JSON.stringify(ops);
+  if (key === operatorKey) return;
+  operatorKey = key;
+  byId('opCount').textContent = ops.length;
+  const rows = ops.map(op => {
+    const row = make('div', undefined, 'item');
+    const button = make('button', '撤销');
+    button.type = 'button';
+    button.setAttribute('aria-label', '撤销 ' + op.name + ' 的管理员权限');
+    button.onclick = () => submit({action: 'deop', name: op.name}, button);
+    row.append(make('strong', op.name + ' · Lv.' + op.level), button);
+    return row;
+  });
+  if (!rows.length) rows.push(make('div', '尚未设置管理员', 'empty'));
+  byId('ops').replaceChildren(...rows);
+}
+
+async function poll() {
+  try {
+    const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor));
+    if (!response.ok) throw new Error();
+    const {game, ops, log} = await response.json();
+    byId('status').textContent = game.online ? '服务器在线' : '游戏服未响应';
+    byId('status').classList.toggle('up', game.online);
+    if (game.version) byId('version').textContent = 'Minecraft Java ' + game.version + ' · NeoForge';
+    byId('sync').textContent = '同步于 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
+    drawPlayers(game);
+    drawOps(ops);
+    if (log.reset || log.lines.length) {
+      if (log.reset) { entries = []; lastSeverity = ''; }
+      entries = entries.concat(log.lines.map(appendLog)).slice(-400);
+      drawLog();
+    }
+    cursor = log.cursor;
+  } catch {
+    byId('status').textContent = '面板连接中断';
+    byId('status').classList.remove('up');
+    byId('sync').textContent = '等待重连';
+  } finally {
+    setTimeout(poll, 1500);
+  }
+}
+
+async function submit(body, button) {
+  if (button.disabled) return false;
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/action', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '命令未发送');
+    notice(result.message);
+    return true;
+  } catch (error) { notice(error.message, true); return false; }
+  finally { button.disabled = false; }
+}
+
+byId('commandForm').onsubmit = async event => {
+  event.preventDefault();
+  const sent = command.value;
+  if (await submit({action:'command', command:sent}, event.target.querySelector('button'))) {
+    if (history.at(-1) !== sent) history.push(sent);
+    if (history.length > 50) history.shift();
+    historyIndex = history.length; draft = '';
+    if (command.value === sent) command.value = '';
+    command.focus();
+  }
+};
+command.onkeydown = event => {
+  if (event.isComposing || !['ArrowUp','ArrowDown'].includes(event.key) || !history.length) return;
+  event.preventDefault();
+  if (historyIndex === history.length) draft = command.value;
+  historyIndex = Math.max(0, Math.min(history.length, historyIndex + (event.key === 'ArrowUp' ? -1 : 1)));
+  command.value = history[historyIndex] ?? draft;
+};
+byId('opForm').onsubmit = async event => {
+  event.preventDefault();
+  const field = byId('opName'), name = field.value.trim();
+  if (name && await submit({action:'op', name}, event.target.querySelector('button'))) {
+    if (field.value.trim() === name) field.value = '';
+  }
+};
+byId('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(byId('address').textContent); notice('游戏地址已复制'); }
+  catch { notice('可选中游戏地址后复制', true); }
+};
+search.oninput = level.onchange = drawLog;
+follow.onchange = () => { if (follow.checked) lines.scrollTop = lines.scrollHeight; };
+poll();
