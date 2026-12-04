@@ -1,0 +1,541 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func (p *panel) settings() (map[string]string, error) {
+	b, e := os.ReadFile(filepath.Join(p.game, "server.properties"))
+	if e != nil {
+		return nil, e
+	}
+	props := map[string]string{}
+	for l := range strings.SplitSeq(string(b), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSuffix(l, "\r"), "=")
+		if ok {
+			props[k] = v
+		}
+	}
+	world := map[string]string{"name": props["level-name"], "view": props["view-distance"], "simulation": props["simulation-distance"]}
+	if !worldName.MatchString(world["name"]) || world["view"] == "" || world["simulation"] == "" {
+		return nil, errors.New("存档配置不完整或目录名不受支持")
+	}
+	return world, nil
+}
+func (p *panel) folder(expected string) (string, error) {
+	set, e := p.settings()
+	if e != nil {
+		return "", e
+	}
+	if set["name"] != expected {
+		return "", invalid("当前存档已变化，请刷新面板")
+	}
+	folder := filepath.Join(p.game, expected)
+	_, e = requireFolder(folder)
+	return folder, e
+}
+func (p *panel) properties(updates map[string]string) error {
+	path := filepath.Join(p.game, "server.properties")
+	data, e := os.ReadFile(path)
+	if e != nil {
+		return e
+	}
+	text := string(data)
+	for key, val := range updates {
+		pattern := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `=[^\r\n]*`)
+		matches := pattern.FindAllStringIndex(text, 2)
+		switch len(matches) {
+		case 0:
+			if key != "allow-flight" {
+				return invalid("配置项缺失：" + key)
+			}
+			if !strings.HasSuffix(text, "\n") {
+				text += "\n"
+			}
+			text += key + "=" + val + "\n"
+		case 1:
+			i := matches[0]
+			text = text[:i[0]] + key + "=" + val + text[i[1]:]
+		default:
+			return invalid("配置项重复：" + key)
+		}
+	}
+	if text == string(data) {
+		return nil
+	}
+	return atomicWrite(path, []byte(text))
+}
+
+var heapLine = regexp.MustCompile(`^([ \t]*)-Xm([sx])(\d+)([MmGg])([ \t]*(?:#[^\r\n]*)?)(\r?)$`)
+
+type heapConfig struct {
+	Initial int `json:"initialMiB"`
+	Max     int `json:"maxMiB"`
+}
+
+func heapFile(text string, change *heapConfig) (heapConfig, string, error) {
+	var h heapConfig
+	seen := map[string]bool{}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		before, _, _ := strings.Cut(line, "#")
+		if !strings.Contains(before, "-Xms") && !strings.Contains(before, "-Xmx") {
+			continue
+		}
+		m := heapLine.FindStringSubmatch(line)
+		if m == nil || seen[m[2]] {
+			return h, "", invalid("请将 -Xms 和 -Xmx 各写一行，单位使用 M 或 G")
+		}
+		seen[m[2]] = true
+		n, e := strconv.Atoi(m[3])
+		if e != nil || n > int(^uint(0)>>1)/1024 {
+			return h, "", invalid("开服内存数值无效")
+		}
+		if strings.EqualFold(m[4], "G") {
+			n *= 1024
+		}
+		if m[2] == "s" {
+			h.Initial = n
+			if change != nil {
+				n = change.Initial
+			}
+		} else {
+			h.Max = n
+			if change != nil {
+				n = change.Max
+			}
+		}
+		if change != nil {
+			unit := "M"
+			if n%1024 == 0 {
+				n /= 1024
+				unit = "G"
+			}
+			lines[i] = m[1] + "-Xm" + m[2] + strconv.Itoa(n) + unit + m[5] + m[6]
+		}
+	}
+	if len(seen) != 2 {
+		return h, "", invalid("启动文件缺少 -Xms 或 -Xmx")
+	}
+	return h, strings.Join(lines, "\n"), nil
+}
+func (p *panel) checkedHeap(v any) (*heapConfig, error) {
+	m, _ := v.(object)
+	i, ok := integer(m["initialMiB"])
+	x, yes := integer(m["maxMiB"])
+	if !ok || !yes || i < 1 || x < i || x > p.hostMiB {
+		return nil, invalid(fmt.Sprintf("内存须为整数 MiB，初始内存和上限均须在 1–%d MiB 范围内", p.hostMiB))
+	}
+	return &heapConfig{i, x}, nil
+}
+func distances(body object) (map[string]string, error) {
+	view, v := integer(body["view"])
+	sim, s := integer(body["simulation"])
+	if !v || !s || view < 3 || sim < 3 || view > 32 || sim > 32 {
+		return nil, invalid("视距和模拟距离都须为 3–32 的整数")
+	}
+	return map[string]string{"view-distance": strconv.Itoa(view), "simulation-distance": strconv.Itoa(sim)}, nil
+}
+
+var ruleKeys = []string{"mode", "difficulty", "keepInventory", "doFireTick", "mobGriefing", "protectExplosionBlocks", "allowFlight"}
+
+func checkRules(src object) (object, error) {
+	mode, difficulty := str(src["mode"]), str(src["difficulty"])
+	if !slices.Contains([]string{"survival", "creative", "adventure", "spectator"}, mode) {
+		return nil, invalid("请选择有效的默认游戏模式")
+	}
+	if !slices.Contains([]string{"peaceful", "easy", "normal", "hard"}, difficulty) {
+		return nil, invalid("请选择有效的难度")
+	}
+	out := object{"mode": mode, "difficulty": difficulty}
+	for _, k := range ruleKeys[2:] {
+		v, present := src[k]
+		if !present && k != "keepInventory" {
+			continue
+		}
+		b, ok := v.(bool)
+		if !ok {
+			return nil, invalid("请选择有效的游戏规则开关")
+		}
+		out[k] = b
+	}
+	return out, nil
+}
+
+type worldReading struct {
+	Rules       object
+	At          time.Time
+	TPS, MSPT   *float64
+	SavedFlight *bool
+}
+
+func (p *panel) readWorld(name string, newer int64) worldReading {
+	var data object
+	stamp, e := stableJSON(filepath.Join(p.game, "local/panel-world-rules.json"), newer, &data)
+	if e != nil || str(data["world"]) != name {
+		return worldReading{}
+	}
+	rules, e := checkRules(data)
+	if e != nil {
+		return worldReading{}
+	}
+	r := worldReading{Rules: rules, At: stamp, TPS: decimal(data["tps"]), MSPT: decimal(data["mspt"])}
+	if b, ok := data["savedAllowFlight"].(bool); ok {
+		r.SavedFlight = &b
+	}
+	return r
+}
+func ruleCommand(k string, v any) string {
+	switch k {
+	case "mode":
+		return "defaultgamemode " + str(v)
+	case "difficulty":
+		return "difficulty " + str(v)
+	case "allowFlight", "protectExplosionBlocks":
+		bit := "0b"
+		if v == true {
+			bit = "1b"
+		}
+		return "data modify storage mc_panel:settings " + k + " set value " + bit
+	default:
+		return "gamerule " + k + " " + fmt.Sprint(v)
+	}
+}
+func (p *panel) saveRules(body object) error {
+	if !p.claim() {
+		return errors.New("已有存档操作正在进行，请稍后保存")
+	}
+	defer p.release()
+	name := str(body["current"])
+	if _, e := p.folder(name); e != nil {
+		return e
+	}
+	raw, _ := body["rules"].(object)
+	rules, e := checkRules(raw)
+	if e != nil {
+		return e
+	}
+	current := p.readWorld(name, 0).Rules
+	if current == nil {
+		return errors.New("尚未读到当前世界的规则，请稍后保存")
+	}
+	previous, _ := body["previous"].(object)
+	changed := []string{}
+	expected := maps.Clone(current)
+	for _, k := range ruleKeys {
+		v, ok := rules[k]
+		if !ok {
+			continue
+		}
+		if _, ok = current[k]; !ok || !jsonEqual(current[k], previous[k]) {
+			return invalid("服务端规则已更新，请核对面板上的当前值再保存")
+		}
+		expected[k] = v
+		if current[k] != v {
+			changed = append(changed, k)
+		}
+	}
+	if _, has := rules["allowFlight"]; has && (len(changed) == 0 || (len(changed) == 1 && changed[0] == "allowFlight")) {
+		var since int64
+		if len(changed) > 0 {
+			since = time.Now().UnixNano()
+			if e = p.control.Send(ruleCommand("allowFlight", rules["allowFlight"])); e != nil {
+				return e
+			}
+		}
+		e = waitFor(30*time.Second, "未确认飞行设置已生效并落盘，请查看服务端日志", func() (bool, error) {
+			r := p.readWorld(name, since)
+			return maps.Equal(r.Rules, expected) && r.SavedFlight != nil && *r.SavedFlight == rules["allowFlight"], nil
+		})
+	} else if len(changed) > 0 {
+		f, err := logTail(p.logPath())
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		for _, key := range changed {
+			if e = p.control.Send(ruleCommand(key, rules[key])); e != nil {
+				return e
+			}
+		}
+		if e = p.control.Send("save-all flush"); e != nil {
+			return e
+		}
+		since := time.Now().UnixNano()
+		saved := false
+		e = waitFor(45*time.Second, "未确认全部规则生效并落盘", func() (bool, error) {
+			err := completeLines(f, func(l string) { saved = saved || serverSaid(l, "Saved the game") })
+			return saved && maps.Equal(p.readWorld(name, since).Rules, expected), err
+		})
+	}
+	if e != nil {
+		return e
+	}
+	defaults := map[string]string{"gamemode": str(rules["mode"]), "difficulty": str(rules["difficulty"])}
+	if v, ok := rules["allowFlight"]; ok {
+		defaults["allow-flight"] = fmt.Sprint(v)
+	}
+	return p.properties(defaults)
+}
+
+var errPlayersJoined = errors.New("玩家已进服，重新等待空服")
+
+func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
+	before, e := requireFolder(folder)
+	if e != nil {
+		return e
+	}
+	pid, e := p.runtimePID(folder)
+	if e != nil {
+		return e
+	}
+	if pid == "" {
+		return errors.New("请在当前世界正常运行时操作")
+	}
+	cmd := "stop"
+	if onlyEmpty {
+		g := p.control.Status()
+		if !g.Online || g.Count != 0 {
+			return errPlayersJoined
+		}
+		cmd = "execute unless entity @a run stop"
+	}
+	p.setProgress("正在保存世界并停服")
+	if e = p.control.Send(cmd); e != nil {
+		return e
+	}
+	e = waitFor(120*time.Second, "游戏服尚未退出，请查看日志", func() (bool, error) {
+		live, e := p.control.Session()
+		if e != nil {
+			return false, e
+		}
+		if !live {
+			pid, e := p.control.Holder(folder)
+			return pid == "", e
+		}
+		if onlyEmpty {
+			g := p.control.Status()
+			if g.Online && g.Count > 0 {
+				return false, errPlayersJoined
+			}
+		}
+		return false, nil
+	})
+	if e != nil {
+		return e
+	}
+	path, e := p.folder(filepath.Base(folder))
+	if e != nil {
+		return e
+	}
+	if !sameDir(path, before) {
+		return errors.New("存档目录已变化，操作已停止")
+	}
+	return nil
+}
+func (p *panel) launchWorld(folder string) error {
+	if e := p.control.Launch(p.game); e != nil {
+		return e
+	}
+	return waitFor(420*time.Second, "游戏服启动超时，请查看开服日志", func() (bool, error) {
+		live, e := p.control.Session()
+		if e != nil {
+			return false, e
+		}
+		if !live {
+			return false, errors.New("游戏服进程已退出，请查看开服日志")
+		}
+		pid, e := p.control.Holder(folder)
+		if e != nil {
+			return false, e
+		}
+		return validPID(pid) && p.control.Status().Online, nil
+	})
+}
+func (p *panel) power(name, action string) error {
+	folder, e := p.folder(name)
+	if e != nil {
+		return e
+	}
+	if action == "start-server" {
+		pid, e := p.runtimePID(folder)
+		if e != nil {
+			return e
+		}
+		if pid != "" {
+			return errors.New("游戏服进程仍在运行")
+		}
+	} else {
+		if e = p.stopWorld(folder, false); e != nil {
+			return e
+		}
+		if action == "stop-server" {
+			p.setProgress("游戏服已停止，可从面板再次开服")
+			return nil
+		}
+	}
+	p.setProgress("正在启动 " + name)
+	if e = p.launchWorld(folder); e != nil {
+		return e
+	}
+	p.setProgress("当前存档已上线")
+	return nil
+}
+func (p *panel) restartSettings(name string, updates map[string]string, heap *heapConfig, offline bool) error {
+	folder, e := p.folder(name)
+	if e != nil {
+		return e
+	}
+	previous, e := p.settings()
+	if e != nil {
+		return e
+	}
+	path := filepath.Join(p.game, "user_jvm_args.txt")
+	var old []byte
+	var updated string
+	if heap != nil {
+		old, e = os.ReadFile(path)
+		if e != nil {
+			return e
+		}
+		_, updated, e = heapFile(string(old), heap)
+		if e != nil {
+			return e
+		}
+	}
+	if offline {
+		pid, e := p.runtimePID(folder)
+		if e != nil {
+			return e
+		}
+		if pid != "" {
+			return errors.New("服务器状态已变化，请刷新后重新保存")
+		}
+	} else if e = p.stopWorld(folder, false); e != nil {
+		return e
+	}
+	wrote := false
+	apply := func() error {
+		if heap != nil && updated != string(old) {
+			now, e := os.ReadFile(path)
+			if e != nil {
+				return e
+			}
+			if string(now) != string(old) {
+				return errors.New("开服参数已被修改，请刷新后重试")
+			}
+			if e = atomicWrite(path, []byte(updated)); e != nil {
+				return e
+			}
+			wrote = true
+		}
+		if e := p.properties(updates); e != nil {
+			return e
+		}
+		p.setProgress("正在载入 " + name)
+		return p.launchWorld(folder)
+	}
+	if cause := apply(); cause != nil {
+		pid, probeErr := p.runtimePID(folder)
+		if probeErr != nil || pid != "" {
+			return cause
+		}
+		if wrote {
+			if e = atomicWrite(path, old); e != nil {
+				return errors.Join(cause, e)
+			}
+		}
+		if e = p.properties(map[string]string{"view-distance": previous["view"], "simulation-distance": previous["simulation"]}); e != nil {
+			return errors.Join(cause, e)
+		}
+		if offline {
+			return wrap("启动失败，已恢复原配置", cause)
+		}
+		p.setProgress("正在用原启动设置重新开服")
+		if e = p.launchWorld(folder); e != nil {
+			return errors.Join(cause, e)
+		}
+		return wrap("原存档已用原启动设置恢复运行", cause)
+	}
+	p.setProgress("启动设置已保存，当前存档已上线")
+	return nil
+}
+func moveToTrash(path string) error {
+	_, err := run("", 30*time.Second, "/usr/bin/trash", path)
+	return err
+}
+
+func (p *panel) newWorld(name string, retire func(string) error) error {
+	old, e := p.folder(name)
+	if e != nil {
+		return e
+	}
+	before, e := requireFolder(old)
+	if e != nil {
+		return e
+	}
+	targetName := time.Now().Format("world_20060102_150405")
+	target := filepath.Join(p.game, targetName)
+	if _, e = os.Lstat(target); !os.IsNotExist(e) {
+		return errors.New("新存档名已存在或无法访问")
+	}
+	if e = p.stopWorld(old, false); e != nil {
+		return e
+	}
+	if e = p.properties(map[string]string{"level-name": targetName}); e != nil {
+		return e
+	}
+	p.setProgress("正在生成 " + targetName)
+	if e = p.launchWorld(target); e != nil {
+		return e
+	}
+	p.setProgress("正在设置死亡不掉落并保存新档")
+	f, e := logTail(p.logPath())
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	for _, cmd := range []string{"gamerule keepInventory true", "save-all flush"} {
+		if e = p.control.Send(cmd); e != nil {
+			return e
+		}
+	}
+	rule, saved := false, false
+	e = waitFor(90*time.Second, "尚未确认新档规则和落盘，已保留旧档", func() (bool, error) {
+		e := completeLines(f, func(line string) {
+			rule = rule || serverSaid(line, "Gamerule keepInventory is now set to: true")
+			saved = saved || serverSaid(line, "Saved the game")
+		})
+		return rule && saved && exists(filepath.Join(target, "level.dat")), e
+	})
+	if e != nil {
+		return e
+	}
+	if _, e = p.folder(targetName); e != nil {
+		return e
+	}
+	if pid, e := p.runtimePID(target); e != nil || pid == "" {
+		return errors.New("新档运行状态已变化，已保留旧档")
+	}
+	pid, e := p.control.Holder(old)
+	if e != nil {
+		return e
+	}
+	if !sameDir(old, before) || pid != "" {
+		return errors.New("旧档目录或占用状态已变化，已保留旧档")
+	}
+	if e = retire(old); e != nil {
+		return e
+	}
+	p.setProgress("新档已开启，旧档已移到废纸篓")
+	return nil
+}

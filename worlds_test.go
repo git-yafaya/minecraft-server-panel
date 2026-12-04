@@ -1,0 +1,387 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func must(t *testing.T, e error) {
+	t.Helper()
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+func put(t *testing.T, path, text string) {
+	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(path), 0700))
+	must(t, os.WriteFile(path, []byte(text), 0600))
+}
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, e := os.ReadFile(path)
+	must(t, e)
+	return string(b)
+}
+func addLine(path, text string) error {
+	f, e := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
+	}
+	_, e = f.WriteString(text + "\n")
+	return errors.Join(e, f.Close())
+}
+func compressed(t *testing.T, text string) string {
+	t.Helper()
+	var b bytes.Buffer
+	g := gzip.NewWriter(&b)
+	_, e := io.WriteString(g, text)
+	must(t, e)
+	must(t, g.Close())
+	return b.String()
+}
+func encode(t *testing.T, v any) string {
+	t.Helper()
+	b, e := json.Marshal(v)
+	must(t, e)
+	return string(b)
+}
+
+type fixtureGame struct {
+	mu           sync.Mutex
+	online       bool
+	players      int
+	folder       string
+	sent         []string
+	launches     int
+	failLaunches int
+	onSend       func(string) error
+	onLaunch     func(string) error
+}
+
+func (f *fixtureGame) Status() gameStatus {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return gameStatus{Online: f.online, Count: f.players, Limit: 20, Names: []string{}, Version: "1.21.1"}
+}
+func (f *fixtureGame) Session() (bool, error) { return f.Status().Online, nil }
+func (f *fixtureGame) Holder(folder string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.online && folder == f.folder {
+		return "123", nil
+	}
+	return "", nil
+}
+func (f *fixtureGame) Launch(dir string) error {
+	f.mu.Lock()
+	f.launches++
+	if f.failLaunches > 0 {
+		f.failLaunches--
+		f.mu.Unlock()
+		return errors.New("fixture startup failed")
+	}
+	cb := f.onLaunch
+	f.mu.Unlock()
+	if cb != nil {
+		if e := cb(dir); e != nil {
+			return e
+		}
+	}
+	f.mu.Lock()
+	f.online = true
+	f.mu.Unlock()
+	return nil
+}
+func (f *fixtureGame) Send(s string) error {
+	f.mu.Lock()
+	if !f.online {
+		f.mu.Unlock()
+		return errors.New("offline")
+	}
+	f.sent = append(f.sent, s)
+	cb := f.onSend
+	f.mu.Unlock()
+	if cb != nil {
+		if e := cb(s); e != nil {
+			return e
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s == "stop" || s == "execute unless entity @a run stop" && f.players == 0 {
+		f.online = false
+	}
+	return nil
+}
+func testPanel(t *testing.T) (*panel, *fixtureGame) {
+	t.Helper()
+	base := t.TempDir()
+	game := filepath.Join(base, "game")
+	folder := filepath.Join(game, "world")
+	put(t, filepath.Join(folder, "level.dat"), compressed(t, "\x0a\x00\x00\x0a\x00\x04Data\x00\x00"))
+	put(t, filepath.Join(folder, "session.lock"), "lock")
+	put(t, filepath.Join(game, "logs/latest.log"), "")
+	must(t, os.MkdirAll(filepath.Join(game, "local"), 0700))
+	put(t, filepath.Join(game, "user_jvm_args.txt"), "# preserve\n-Xms4G\n-Xmx12G # heap\n")
+	put(t, filepath.Join(game, "ops.json"), "[]")
+	put(t, filepath.Join(game, "server.properties"), "level-name=world\nview-distance=16\nsimulation-distance=12\ngamemode=survival\ndifficulty=hard\n")
+	db, e := openHistory(filepath.Join(base, "history.db"))
+	must(t, e)
+	t.Cleanup(func() { db.Close() })
+	f := &fixtureGame{folder: folder}
+	return newPanel(game, db, 8765, f), f
+}
+func TestPowerStartupRollbackAndStaleWorld(t *testing.T) {
+	p, g := testPanel(t)
+	ctx := context.Background()
+	_, _, e := p.action(ctx, object{"action": "restart-server", "current": "other"})
+	if e == nil || p.busy() {
+		t.Fatal("stale world accepted")
+	}
+	old := read(t, filepath.Join(p.game, "user_jvm_args.txt"))
+	updates := map[string]string{"view-distance": "10", "simulation-distance": "8"}
+	must(t, p.restartSettings("world", updates, &heapConfig{2048, 8192}, true))
+	if !g.online || len(g.sent) != 0 || !strings.Contains(read(t, filepath.Join(p.game, "user_jvm_args.txt")), "-Xmx8G # heap") {
+		t.Fatal("offline configuration")
+	}
+	must(t, p.power("world", "stop-server"))
+	if g.online {
+		t.Fatal("stop")
+	}
+	must(t, p.power("world", "start-server"))
+	must(t, p.power("world", "restart-server"))
+	g.failLaunches = 1
+	if e := p.restartSettings("world", map[string]string{"view-distance": "20", "simulation-distance": "16"}, &heapConfig{1024, 4096}, false); e == nil || !g.online {
+		t.Fatal("startup rollback", e)
+	}
+	settings, e := p.settings()
+	must(t, e)
+	if settings["view"] != "10" || settings["simulation"] != "8" || read(t, filepath.Join(p.game, "user_jvm_args.txt")) != strings.ReplaceAll(strings.ReplaceAll(old, "4G", "2G"), "12G", "8G") {
+		t.Fatal(settings)
+	}
+	before := read(t, filepath.Join(p.game, "server.properties"))
+	if p.properties(map[string]string{"level-name": "other", "unknown": "1"}) == nil || read(t, filepath.Join(p.game, "server.properties")) != before {
+		t.Fatal("partly written properties")
+	}
+	for _, text := range []string{"-Xms2G\n-Xmx2G\n-Xmx4G", "-Xms4G -Xmx4G", "-Xms4096\n-Xmx4G"} {
+		if _, _, e := heapFile(text, nil); e == nil {
+			t.Fatal(text)
+		}
+	}
+	for _, x := range []any{true, 32.5, json.Number("2"), json.Number("33")} {
+		if _, e := distances(object{"view": x, "simulation": json.Number("12")}); e == nil {
+			t.Fatal(x)
+		}
+	}
+}
+
+const savedLine = "[now] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Saved the game"
+
+func TestLiveRulesFlightAndSave(t *testing.T) {
+	p, g := testPanel(t)
+	g.online = true
+	base := object{"mode": "survival", "difficulty": "hard", "keepInventory": true, "allowFlight": false, "protectExplosionBlocks": false}
+	path := filepath.Join(p.game, "local/panel-world-rules.json")
+	writeSample := func(r object) {
+		data := maps.Clone(r)
+		data["world"] = "world"
+		data["savedAllowFlight"] = r["allowFlight"]
+		put(t, path, encode(t, data))
+	}
+	writeSample(base)
+	desired := maps.Clone(base)
+	desired["allowFlight"] = true
+	g.onSend = func(cmd string) error {
+		if cmd != "data modify storage mc_panel:settings allowFlight set value 1b" {
+			return errors.New(cmd)
+		}
+		writeSample(desired)
+		return nil
+	}
+	must(t, p.saveRules(object{"current": "world", "rules": desired, "previous": base}))
+	if len(g.sent) != 1 || !strings.Contains(read(t, filepath.Join(p.game, "server.properties")), "allow-flight=true") {
+		t.Fatal(g.sent)
+	}
+	next := maps.Clone(desired)
+	next["difficulty"] = "normal"
+	g.onSend = func(cmd string) error {
+		if cmd == "save-all flush" {
+			go func() {
+				time.Sleep(20 * time.Millisecond)
+				data := maps.Clone(next)
+				data["world"] = "world"
+				data["savedAllowFlight"] = true
+				b, _ := json.Marshal(data)
+				_ = atomicWrite(path, b)
+			}()
+			return addLine(p.logPath(), savedLine)
+		}
+		return nil
+	}
+	if e := p.saveRules(object{"current": "world", "rules": next, "previous": base}); e == nil {
+		t.Fatal("stale snapshot")
+	}
+	must(t, p.saveRules(object{"current": "world", "rules": next, "previous": desired}))
+	if !slices.Equal(g.sent[1:], []string{"difficulty normal", "save-all flush"}) {
+		t.Fatal(g.sent)
+	}
+}
+func TestNewWorldConfirmsSaveBeforeRetiring(t *testing.T) {
+	p, g := testPanel(t)
+	g.online = true
+	original := g.folder
+	g.onLaunch = func(dir string) error {
+		config, e := p.settings()
+		if e != nil {
+			return e
+		}
+		g.folder = filepath.Join(dir, config["name"])
+		put(t, filepath.Join(g.folder, "level.dat"), "generated")
+		return nil
+	}
+	g.onSend = func(cmd string) error {
+		switch cmd {
+		case "gamerule keepInventory true":
+			return addLine(p.logPath(), "[now] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Gamerule keepInventory is now set to: true")
+		case "save-all flush":
+			return addLine(p.logPath(), savedLine)
+		}
+		return nil
+	}
+	dest := filepath.Join(filepath.Dir(p.game), "trash")
+	must(t, p.newWorld("world", func(old string) error {
+		if old != original || g.folder == original || !exists(filepath.Join(g.folder, "level.dat")) {
+			t.Fatal("wrong world")
+		}
+		return os.Rename(old, dest)
+	}))
+	if !exists(filepath.Join(dest, "level.dat")) || !g.online || !slices.Equal(g.sent, []string{"stop", "gamerule keepInventory true", "save-all flush"}) {
+		t.Fatal(g.sent)
+	}
+}
+func TestBackupRestoreAndFailedLaunch(t *testing.T) {
+	p, g := testPanel(t)
+	player := filepath.Join(g.folder, "playerdata/test.dat")
+	put(t, player, "earlier")
+	put(t, filepath.Join(g.folder, "dimensions/example/region/r.0.mca"), "chunks")
+	g.online = true
+	g.onSend = func(cmd string) error {
+		if cmd == "save-all flush" {
+			return addLine(p.logPath(), savedLine)
+		}
+		return nil
+	}
+	must(t, p.backup("world"))
+	points, e := p.pointsList()
+	must(t, e)
+	id := str(points["points"].([]object)[0]["id"])
+	if len(g.sent) != 1 || g.sent[0] != "save-all flush" {
+		t.Fatal(g.sent)
+	}
+	put(t, player, "later")
+	if e = p.restore("world", id, false); e == nil || len(g.sent) != 1 {
+		t.Fatal("stale confirmation")
+	}
+	g.failLaunches = 1
+	if e = p.restore("world", id, true); e == nil || !g.online || read(t, player) != "later" {
+		t.Fatal("rollback", e)
+	}
+	must(t, p.power("world", "stop-server"))
+	must(t, p.restore("world", id, false))
+	if g.online || read(t, player) != "earlier" || exists(filepath.Join(g.folder, "session.lock")) {
+		t.Fatal("offline restore")
+	}
+	points, e = p.pointsList()
+	must(t, e)
+	items := points["points"].([]object)
+	if len(items) != 3 || points["damaged"] != 0 {
+		t.Fatal(points)
+	}
+	var safety int
+	for _, pt := range items {
+		if pt["reason"] == "before-restore" {
+			path, e := p.pointPath(str(pt["id"]))
+			must(t, e)
+			z, e := zip.OpenReader(path)
+			must(t, e)
+			r, e := z.Open("playerdata/test.dat")
+			must(t, e)
+			b, e := io.ReadAll(r)
+			r.Close()
+			z.Close()
+			must(t, e)
+			if string(b) != "later" {
+				t.Fatal(string(b))
+			}
+			safety++
+		}
+	}
+	if safety != 2 {
+		t.Fatal(safety)
+	}
+}
+func TestRankGuardsAndAcknowledgement(t *testing.T) {
+	p, g := testPanel(t)
+	g.online = true
+	ops := filepath.Join(p.game, "ops.json")
+	put(t, ops, `[{"uuid":"one","name":"Alex","level":4},{"uuid":"two","name":"Other","level":3}]`)
+	dir := filepath.Join(p.game, "local")
+	put(t, filepath.Join(dir, "panel-ranks.json"), `{"world":"world","session":"s1","catalog":{"teleport":[]},"members":[]}`)
+	req := filepath.Join(dir, "panel-rank-request.json")
+	prior := []any{json.Number("4"), nil}
+	b := object{"current": "world", "session": "s1", "uuid": "one", "previous": prior, "commands": []any{"teleport"}, "replaceOp": true}
+	for _, edit := range []object{{"replaceOp": false}, {"session": "old"}, {"current": "other"}, {"commands": []any{}}, {"commands": []any{"op"}}, {"previous": []any{nil, nil}}, {"uuid": "unknown"}} {
+		bad := maps.Clone(b)
+		maps.Copy(bad, edit)
+		if _, e := p.saveRank(bad); e == nil || exists(req) {
+			t.Fatal(edit)
+		}
+	}
+	var check sync.WaitGroup
+	check.Add(1)
+	go func() {
+		defer check.Done()
+		for range 500 {
+			var r object
+			if readJSON(req, &r) == nil {
+				if r["previous"] != "[4,null]" || r["uuid"] != "one" {
+					t.Error("unexpected mailbox")
+				}
+				if e := atomicWrite(ops, []byte(`[{"uuid":"two","name":"Other","level":3}]`)); e != nil {
+					t.Error(e)
+				}
+				out, _ := json.Marshal(object{"ticket": r["ticket"], "error": ""})
+				if e := atomicWrite(filepath.Join(dir, "panel-rank-result.json"), out); e != nil {
+					t.Error(e)
+				}
+				return
+			}
+			time.Sleep(4 * time.Millisecond)
+		}
+		t.Error("missing request")
+	}()
+	msg, e := p.saveRank(b)
+	check.Wait()
+	must(t, e)
+	if !strings.Contains(msg, "Alex") || exists(req) {
+		t.Fatal(msg)
+	}
+	remaining, e := p.operators()
+	must(t, e)
+	if len(remaining) != 1 || remaining[0]["name"] != "Other" {
+		t.Fatal(remaining)
+	}
+}

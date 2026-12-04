@@ -1,0 +1,312 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/url"
+	"path/filepath"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+const dayMS int64 = 86400000
+const intervalSeconds = 15
+
+var historyTables = []string{"samples", "warnings", "disconnects", "player_joins", "player_samples", "profiles"}
+
+func openHistory(path string) (*sql.DB, error) {
+	absolute, e := filepath.Abs(path)
+	if e != nil {
+		return nil, e
+	}
+	u := url.URL{Scheme: "file", Path: absolute, RawQuery: "_busy_timeout=5000"}
+	db, e := sql.Open("sqlite3", u.String())
+	if e != nil {
+		return nil, e
+	}
+	_, e = db.Exec(`CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY,tps REAL,mspt REAL,rssMiB REAL,tpsAt INTEGER);
+ CREATE TABLE IF NOT EXISTS warnings(at INTEGER PRIMARY KEY,behindMs INTEGER,ticks INTEGER);
+ CREATE TABLE IF NOT EXISTS disconnects(at INTEGER,name TEXT,reason TEXT,PRIMARY KEY(at,name));
+ CREATE TABLE IF NOT EXISTS player_joins(at INTEGER,name TEXT,PRIMARY KEY(at,name));
+ CREATE TABLE IF NOT EXISTS player_samples(at INTEGER,name TEXT,ms INTEGER,route TEXT,PRIMARY KEY(at,name));
+ CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);`)
+	if e == nil {
+		var count int
+		e = db.QueryRow("SELECT count(*) FROM pragma_table_info('samples') WHERE name='tpsAt'").Scan(&count)
+		if e == nil && count == 0 {
+			_, e = db.Exec("ALTER TABLE samples ADD COLUMN tpsAt INTEGER")
+		}
+	}
+	if e != nil {
+		db.Close()
+		return nil, e
+	}
+	return db, nil
+}
+
+type measurement struct {
+	tps, mspt, rss *float64
+	tpsAt          *int64
+	linksAt        int64
+	links          map[string]linkSample
+}
+
+func (p *panel) measure() measurement {
+	var m measurement
+	if config, e := p.settings(); e == nil {
+		name := config["name"]
+		folder := filepath.Join(p.game, name)
+		online := p.control.Status().Online
+		if online {
+			s := p.readWorld(name, 0)
+			m.tps, m.mspt = s.TPS, s.MSPT
+			if s.TPS != nil {
+				at := s.At.UnixMilli()
+				m.tpsAt = &at
+			}
+		}
+		if online || exists(filepath.Join(folder, "session.lock")) {
+			m.rss = p.resident(folder)
+		}
+	}
+	m.linksAt, m.links, _ = p.freshNetwork()
+	return m
+}
+func (p *panel) record(at int64, m measurement, events []logEvent) error {
+	tx, e := p.db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	cut := at - dayMS
+	_, e = tx.Exec("INSERT OR REPLACE INTO samples(at,tps,mspt,rssMiB,tpsAt) VALUES(?,?,?,?,?)", at, m.tps, m.mspt, m.rss, m.tpsAt)
+	if e != nil {
+		return e
+	}
+	for _, row := range events {
+		if row.at < cut || row.at > at {
+			continue
+		}
+		switch {
+		case row.name == "":
+			_, e = tx.Exec("INSERT OR IGNORE INTO warnings VALUES(?,?,?)", row.at, row.behind, row.ticks)
+		case row.reason == "":
+			_, e = tx.Exec("INSERT OR IGNORE INTO player_joins VALUES(?,?)", row.at, row.name)
+		default:
+			_, e = tx.Exec("INSERT OR IGNORE INTO disconnects VALUES(?,?,?)", row.at, row.name, row.reason)
+		}
+		if e != nil {
+			return e
+		}
+	}
+	if m.linksAt >= cut && m.linksAt <= at {
+		for name, link := range m.links {
+			if _, e = tx.Exec("INSERT OR IGNORE INTO player_samples VALUES(?,?,?,?)", m.linksAt, name, link.MS, link.Route); e != nil {
+				return e
+			}
+		}
+	}
+	for _, table := range historyTables {
+		if _, e = tx.Exec("DELETE FROM "+table+" WHERE at < ?", cut); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
+}
+func (p *panel) collect(ctx context.Context) {
+	ticker := time.NewTicker(intervalSeconds * time.Second)
+	defer ticker.Stop()
+	var cursor logCursor
+	index := map[string]logSignature{}
+	for {
+		m := p.measure()
+		next, rows, e := logEvents(p.logPath(), cursor)
+		if e == nil {
+			now := time.Now()
+			files, archived := archivedEvents(p.logPath(), index, now)
+			e = p.record(now.UnixMilli(), m, append(rows, archived...))
+			if e == nil {
+				cursor, index = next, files
+			}
+		}
+		if e != nil {
+			log.Printf("性能记录暂时不可用：%v", e)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// 多条曲线用同一份数据库快照，避免采样刚好落盘时数据互相错位。
+type historyView struct {
+	tx  *sql.Tx
+	err error
+}
+
+func (v *historyView) rows(query string, args ...any) []object {
+	result := []object{}
+	if v.err != nil {
+		return result
+	}
+	rs, e := v.tx.Query(query, args...)
+	if e != nil {
+		v.err = e
+		return result
+	}
+	defer rs.Close()
+	cols, e := rs.Columns()
+	if e != nil {
+		v.err = e
+		return result
+	}
+	values := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range cols {
+		ptrs[i] = &values[i]
+	}
+	for rs.Next() {
+		if e = rs.Scan(ptrs...); e != nil {
+			v.err = e
+			return result
+		}
+		row := object{}
+		for i, k := range cols {
+			row[k] = values[i]
+		}
+		result = append(result, row)
+	}
+	v.err = rs.Err()
+	return result
+}
+func (v *historyView) number(query string, args ...any) *int64 {
+	if v.err != nil {
+		return nil
+	}
+	var n sql.NullInt64
+	e := v.tx.QueryRow(query, args...).Scan(&n)
+	if e != nil {
+		v.err = e
+		return nil
+	}
+	if !n.Valid {
+		return nil
+	}
+	return &n.Int64
+}
+func (v *historyView) profiles(start, end int64) []object {
+	res := []object{}
+	for _, row := range v.rows("SELECT report FROM profiles WHERE ended>=? AND at<=? ORDER BY at DESC LIMIT 12", start, end) {
+		var entry object
+		e := json.Unmarshal([]byte(str(row["report"])), &entry)
+		if e != nil {
+			v.err = e
+			break
+		}
+		res = append(res, entry)
+	}
+	return res
+}
+func (v *historyView) samples(start, end int64) []object {
+	return v.rows("SELECT at,tps,mspt,rssMiB FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
+}
+func (p *panel) snapshot(read func(*historyView) object) (object, error) {
+	tx, e := p.db.Begin()
+	if e != nil {
+		return nil, e
+	}
+	defer tx.Rollback()
+	v := historyView{tx: tx}
+	data := read(&v)
+	if v.err != nil {
+		return nil, v.err
+	}
+	return data, tx.Commit()
+}
+func (p *panel) performance(minutes int, now int64) (object, error) {
+	return p.snapshot(func(v *historyView) object {
+		start := now - int64(minutes)*60000
+		return object{"samples": v.samples(start, now), "warnings": v.rows("SELECT * FROM warnings WHERE at BETWEEN ? AND ? ORDER BY at DESC LIMIT 20", start, now), "warningCount": v.number("SELECT count(*) FROM warnings WHERE at BETWEEN ? AND ?", start, now), "interval": intervalSeconds, "now": now, "profiles": v.profiles(start, now)}
+	})
+}
+func (p *panel) recentDisconnects(now int64) (object, error) {
+	return p.snapshot(func(v *historyView) object {
+		return object{"total": v.number("SELECT count(*) FROM disconnects WHERE at BETWEEN ? AND ?", now-dayMS, now), "events": v.rows("SELECT at,name,reason FROM disconnects WHERE at BETWEEN ? AND ? ORDER BY at DESC,name LIMIT 30", now-dayMS, now)}
+	})
+}
+func (v *historyView) connection(name string, end, duration, now int64, closed bool) object {
+	start := end - duration
+	cut := max(start, now-dayMS)
+	session := cut
+	if joined := v.number("SELECT max(at) FROM player_joins WHERE name=? AND at BETWEEN ? AND ?", name, cut, end); joined != nil {
+		session = max(session, *joined)
+	}
+	last := end
+	var closedAt *int64
+	if closed {
+		last--
+		closedAt = &end
+	}
+	if left := v.number("SELECT max(at) FROM disconnects WHERE name=? AND at BETWEEN ? AND ?", name, cut, last); left != nil {
+		session = max(session, *left+1)
+	}
+	return object{"start": start, "end": end, "interval": intervalSeconds, "closedAt": closedAt, "player": v.rows("SELECT at,ms,route FROM player_samples WHERE name=? AND at BETWEEN ? AND ? ORDER BY at", name, session, end),
+		"server":   v.rows("SELECT DISTINCT coalesce(tpsAt,samples.at) AS at,tps FROM samples WHERE samples.at>=? AND coalesce(tpsAt,samples.at) BETWEEN ? AND ? ORDER BY 1", cut, cut, end),
+		"warnings": v.rows("SELECT at,behindMs,ticks FROM warnings WHERE at BETWEEN ? AND ? ORDER BY at DESC", cut, end)}
+}
+func (p *panel) disconnect(name string, at, now int64) (object, error) {
+	return p.snapshot(func(v *historyView) object {
+		n := v.number("SELECT count(*) FROM disconnects WHERE at=? AND name=? AND at BETWEEN ? AND ?", at, name, now-dayMS, now)
+		if n == nil || *n == 0 {
+			return nil
+		}
+		return v.connection(name, at, 300000, now, true)
+	})
+}
+func (p *panel) playerHistory(name string, minutes int, now int64) (object, error) {
+	return p.snapshot(func(v *historyView) object {
+		end := now
+		closed := false
+		if left := v.number("SELECT max(at) FROM disconnects WHERE name=? AND at BETWEEN ? AND ?", name, now-dayMS, now); left != nil {
+			resumed := v.number("SELECT EXISTS(SELECT 1 FROM player_joins WHERE name=? AND at>? AND at<=?) OR EXISTS(SELECT 1 FROM player_samples WHERE name=? AND at>? AND at<=?)", name, *left, now, name, *left, now)
+			if resumed != nil && *resumed == 0 {
+				end = *left
+				closed = true
+			}
+		}
+		return v.connection(name, end, int64(minutes)*60000, now, closed)
+	})
+}
+func (p *panel) incident(at, now int64) (object, error) {
+	var event logEvent
+	start, end := at-120000, at+120000
+	data, e := p.snapshot(func(v *historyView) object {
+		rows := v.rows("SELECT at,behindMs,ticks FROM warnings WHERE at=? AND at BETWEEN ? AND ?", at, now-dayMS, now)
+		if len(rows) == 0 {
+			return nil
+		}
+		warning := rows[0]
+		behind, bok := warning["behindMs"].(int64)
+		ticks, tok := warning["ticks"].(int64)
+		if !bok || !tok {
+			v.err = errors.New("卡顿记录格式无效")
+			return nil
+		}
+		event = logEvent{at: at, behind: behind, ticks: ticks}
+		return object{"warning": warning, "start": start, "end": end, "samples": v.samples(max(start, now-dayMS), min(end, now)), "firstSampleAt": v.number("SELECT min(at) FROM samples WHERE at BETWEEN ? AND ?", now-dayMS, now), "interval": intervalSeconds, "now": now, "profiles": v.profiles(max(now-dayMS, at-behind), at)}
+	})
+	if e != nil {
+		return nil, fmt.Errorf("无法读取卡顿详情：%w", e)
+	}
+	if data != nil {
+		data["log"] = logContext(p.logPath(), event)
+	}
+	return data, nil
+}

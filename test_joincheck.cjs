@@ -1,6 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const { jarManifest, readClientLog, compareClient } = require('./joincheck.js');
 
 const server = {minecraft:{name:'Minecraft', version:'1.21.1'}, neoforge:{name:'NeoForge', version:'21.1.265'},
@@ -33,15 +36,15 @@ test('partial logs and unrecognized versions never certify a matching client', (
   assert.deepEqual(result.serverOnly, ['Host add-on (host_addon)']);
 });
 
-test('reads renamed compressed top-level JAR with multiple mod IDs and manifest version', async () => {
-  const bytes = execFileSync('python3', ['-c', [
-    'import io,sys,zipfile',
-    'out=io.BytesIO()',
-    'with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as z:',
-    ' z.writestr("META-INF/neoforge.mods.toml",sys.stdin.read())',
-    ' z.writestr("META-INF/MANIFEST.MF","Manifest-Version: 1.0\\r\\nImplementation-Version: 2.1\\r\\n")',
-    'sys.stdout.buffer.write(out.getvalue())'].join('\n')],
-    {input:'[[mods]]\nmodId = "common"\nversion = "$' + '{file.jarVersion}"\n[[mods]]\nmodId="second"\nversion="1"\n'});
+test('reads renamed compressed top-level JAR with multiple mod IDs and manifest version', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mc-joincheck-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  mkdirSync(join(dir, 'META-INF'));
+  const mods = ['[[mods]]', 'modId = "common"', 'version = "$' + '{file.jarVersion}"',
+    '[[mods]]', 'modId = "second"', 'version = "1"'].join('\n');
+  writeFileSync(join(dir, 'META-INF/neoforge.mods.toml'), mods);
+  writeFileSync(join(dir, 'META-INF/MANIFEST.MF'), 'Manifest-Version: 1.0\r\nImplementation-Version: 2.1\r\n');
+  const bytes = execFileSync('/usr/bin/zip', ['-q', '-', 'META-INF/neoforge.mods.toml', 'META-INF/MANIFEST.MF'], {cwd:dir});
   assert.deepEqual(await jarManifest(new File([bytes], '随便重命名.jar')),
     [{id:'common', name:'common', version:'2.1'}, {id:'second', name:'second', version:'1'}]);
   await assert.rejects(jarManifest(new Blob(['broken'])));

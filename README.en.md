@@ -10,7 +10,7 @@ Under **世界设置 → 存档恢复点**, back up the world while online or of
 
 Under **控制台 → 联机入口**, export the standalone join-check HTML and send the file to players. They can open it offline and choose their instance's `logs/latest.log` or `mods` folder. The page compares game, loader, and mod versions against the server's last successful startup, with separate lists for handshake failures and one-sided mods. Logs include bundled mods. Folder checks read top-level JAR metadata. Export a fresh file after starting an updated pack.
 
-On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:8765. The service listens on loopback and uses the Python 3 standard library. The Chengdu (Tencent Cloud) and Zaozhuang (SakuraFrp) game addresses each have a Copy button for use in Minecraft. Each route is checked on opening the panel and every minute thereafter. Use its speed-test button to refresh individually. The panel verifies the server name and reports the Minecraft Ping/Pong round-trip time from the Mac through the public relay, with a timestamp.
+On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:8765. The Go service listens on loopback in its own `tno-panel` session and reads the existing history database with its bundled SQLite engine. The Chengdu (Tencent Cloud) and Zaozhuang (SakuraFrp) game addresses each have a Copy button for use in Minecraft. Each route is checked on opening the panel and every minute thereafter. Use its speed-test button to refresh individually. The panel verifies the server name and reports the Minecraft Ping/Pong round-trip time from the Mac through the public relay, with a timestamp.
 
 Use the top navigation to switch between the console, performance history, players and permissions, and world settings. The console groups logs with relay addresses and the online roster. Switching views preserves command drafts and unsaved settings.
 
@@ -40,7 +40,7 @@ Start the game with the macOS launcher in the adjacent `[1.21.1]新生异土服�
 
 The shortcuts query players, tick performance, difficulty, inventory retention, game time, world age and the allowlist. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Player presets also support position and level queries and allowlist edits. Enter a name or choose an online player. Edit it and press Send to run it.
 
-Run `python3 -m unittest -q` and `node --test test_*.cjs` for tests or `python3 panel.py` to start the panel in the foreground.
+The first build requires Go 1.24 or newer and the Xcode Command Line Tools. When the panel is offline, the launcher builds and starts `.build/mc-panel`. You can also run the compiled binary directly from the panel directory. The binary includes the frontend assets. For foreground development, use `go run .`. Run `go test -race ./...` and `node --test test_*.cjs` for tests. The tests use temporary worlds and databases.
 
 The player list shows the game server's KeepAlive latency and identifies each relay from its active loopback connection. New logins can show a pending latency, and unmatched routes show as unknown. To redeploy the collector, copy `player_network.js` into the game's `kubejs/server_scripts/panel_player_network.js` and run `kubejs reload server-scripts` in the console. KubeJS updates `local/panel-player-network.json` and `local/panel-world-rules.json` about every five seconds. After 15 seconds without a fresh sample the panel falls back to the server list.
 

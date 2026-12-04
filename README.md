@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-在开服的 Mac 上双击 `启动面板.command`，浏览器会打开 http://127.0.0.1:8765。面板只监听本机，使用 Python 3 标准库，不需要 RCON。
+在开服的 Mac 上双击 `启动面板.command`，浏览器会打开 http://127.0.0.1:8765。Go 后端只监听本机，内置 SQLite，并在独立的 `tno-panel` 会话中运行，沿用现有游戏服、权限和历史数据库。
 
 - **世界设置 → 空服维护**安排一次保存并重启。面板核对游戏服在线人数，空服满 60 秒后再由游戏线程核对一次。等待期间有玩家加入会重新计时，进入重启阶段前可取消。关闭浏览器后计划继续，退出面板进程或更换游戏进程会取消等待中的计划。
 - **性能记录 → 卡顿诊断**在线运行游戏自带的 `perf start`，采集接下来的 10 秒。报告显示 tick 工作和等待的占比、平均工作耗时、最长 tick 周期以及耗时最多的末级环节。每个百分比的分母标在界面上。诊断摘要保留 24 小时，时段内可选最近 12 份。点开历史告警时，仅展示采样与告警落后时段重合的报告。原始 ZIP 由游戏保存在 `debug/profiling/`。
@@ -33,7 +33,7 @@
 
 游戏服目录为相邻的 `[1.21.1]新生异土服务端`。使用其 macOS 启动脚本开服，控制台会话名为 `tno-mc`。关闭网页不会结束游戏或面板。若需单独关闭面板，在终端运行 `screen -S tno-panel -X quit`。
 
-开发验证用 `python3 -m unittest -q` 和 `node --test test_*.cjs`，直接启动用 `python3 panel.py`。
+首次构建需要 Go 1.24 或更高版本和 Xcode 命令行工具。启动器在面板离线时构建 `.build/mc-panel` 并启动；已有二进制也可从面板目录直接运行 `./.build/mc-panel`。前端资源随二进制一起发布。从源码前台启动用 `go run .`，开发验证用 `go test -race ./...` 和 `node --test test_*.cjs`。测试使用临时世界和独立数据库。
 
 玩家网络采集使用整合包自带的 KubeJS。重新部署时，把本目录的 `player_network.js` 复制到游戏服的 `kubejs/server_scripts/panel_player_network.js`，再在控制台执行 `kubejs reload server-scripts`。玩家和规则采集文件分别为 `local/panel-player-network.json` 和 `local/panel-world-rules.json`，超过 15 秒自动回退到游戏服提供的在线名单。
 
