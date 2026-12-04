@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import panel
+import worlds
 
 
 class PanelTests(unittest.TestCase):
@@ -73,6 +74,46 @@ class PanelTests(unittest.TestCase):
             self.assertNotIn('network', panel.panel_game_status())
             path.write_text('[')
             self.assertEqual(panel.panel_game_status()['names'], ['Alice'])
+
+    def test_switch_targets_only_current_world(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            properties = game / 'server.properties'
+            properties.write_text('level-name=world\nview-distance=12\nsimulation-distance=10\nfoo=bar\n')
+            old = game / 'world'
+            old.mkdir()
+            (old / 'level.dat').touch()
+            self.assertEqual(worlds.current_folder(game, 'world'), old)
+            with self.assertRaises(ValueError):
+                worlds.current_folder(game, 'stale')
+            worlds.change_properties(game, {'view-distance': '16', 'simulation-distance': '12'})
+            self.assertEqual(worlds.settings(game), {'name': 'world', 'view': '16', 'simulation': '12'})
+            self.assertIn('foo=bar', properties.read_text())
+            before = properties.read_text()
+            with self.assertRaises(ValueError):
+                worlds.change_properties(game, {'level-name': 'other', 'missing': '1'})
+            self.assertEqual(properties.read_text(), before)
+            old.rename(game / 'other')
+            old.symlink_to(game / 'other')
+            with self.assertRaises(ValueError):
+                worlds.current_folder(game, 'world')
+
+    def test_stop_timeout_keeps_world_and_settings(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('worlds.holder', return_value='42'), \
+                patch('worlds.session_live', return_value=True), \
+                patch('worlds.wait_for', side_effect=RuntimeError('timeout')):
+            game = Path(tmp)
+            props = 'level-name=world\nview-distance=16\nsimulation-distance=12\n'
+            (game / 'server.properties').write_text(props)
+            (game / 'world').mkdir()
+            level = game / 'world/level.dat'
+            level.write_bytes(b'old')
+            sent = []
+            with self.assertRaisesRegex(RuntimeError, 'timeout'):
+                worlds.reset(game, 'world', sent.append, lambda: True)
+            self.assertEqual(sent, ['stop'])
+            self.assertEqual(level.read_bytes(), b'old')
+            self.assertEqual((game / 'server.properties').read_text(), props)
 
     def test_log_append_partial_and_rotation(self):
         with tempfile.TemporaryDirectory() as directory:

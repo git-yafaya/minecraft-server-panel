@@ -64,6 +64,10 @@
 </div>
 <form id="commandForm" class="command"><label for="command" aria-label="控制台命令">›</label><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令，如 list" aria-label="服务器命令" required><button>发送</button></form></section>
 <aside><section class="card"><div class="cardhead"><h2>在线玩家</h2><span class="count" id="playerCount">—</span></div><div id="players" class="items"></div></section>
-<section class="card"><div class="cardhead"><h2>管理员</h2><span class="count" id="opCount">—</span></div><div id="ops" class="items"></div><form id="opForm"><label for="opName">授予管理员权限</label><div class="inputrow"><input id="opName" list="names" autocomplete="off" placeholder="玩家昵称" maxlength="16" required><datalist id="names"></datalist><button>授予</button></div></form><p class="hint">本服使用离线登录，管理员权限随昵称生效。</p></section></aside></div>
+<section class="card"><div class="cardhead"><h2>管理员</h2><span class="count" id="opCount">—</span></div><div id="ops" class="items"></div><form id="opForm"><label for="opName">授予管理员权限</label><div class="inputrow"><input id="opName" list="names" autocomplete="off" placeholder="玩家昵称" maxlength="16" required><datalist id="names"></datalist><button>授予</button></div></form><p class="hint">本服使用离线登录，管理员权限随昵称生效。</p></section>
+<section class="card" aria-labelledby="world-title"><div class="cardhead"><h2 id="world-title">世界存档</h2>
+<button type="button" id="newWorld" disabled>开启新档…</button></div>
+<p id="worldInfo" class="hint">读取存档设置中…</p><p id="worldProgress" class="hint" role="status"></p>
+</section></aside></div>
 <footer><span>仅本机访问</span><span id="sync">等待同步</span></footer><output id="notice" role="status"></output>
 </main></body></html>

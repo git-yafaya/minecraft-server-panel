@@ -96,11 +96,16 @@ async function poll() {
   try {
     const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor));
     if (!response.ok) throw new Error();
-    const {game, ops, log} = await response.json();
+    const {game, ops, log, world} = await response.json();
     byId('status').textContent = game.online ? '服务器在线' : '游戏服未响应';
     byId('status').classList.toggle('up', game.online);
     if (game.version) byId('version').textContent = 'Minecraft Java ' + game.version + ' · NeoForge';
     byId('sync').textContent = '同步于 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
+    const reset = byId('newWorld');
+    reset.disabled = pendingWorld || world.busy || !game.online;
+    reset.dataset.current = world.name;
+    byId('worldInfo').textContent = world.name + ' · 视距 ' + world.view + ' · 模拟距离 ' + world.simulation;
+    byId('worldProgress').textContent = world.progress;
     drawPlayers(game);
     drawOps(ops);
     if (log.reset || log.lines.length) {
@@ -113,6 +118,7 @@ async function poll() {
     byId('status').textContent = '面板连接中断';
     byId('status').classList.remove('up');
     byId('sync').textContent = '等待重连';
+    byId('newWorld').disabled = true;
   } finally {
     setTimeout(poll, 1500);
   }
@@ -132,6 +138,19 @@ async function submit(body, button) {
   } catch (error) { notice(error.message, true); return false; }
   finally { button.disabled = false; }
 }
+
+let pendingWorld = false;
+byId('newWorld').onclick = async event => {
+  const button = event.currentTarget, current = button.dataset.current;
+  if (!confirm('要替换存档 ' + current + ' 吗？在线玩家将断开连接。新档保存后，旧世界和角色进度将移到 Mac 废纸篓。')) return;
+  pendingWorld = true;
+  try {
+    await submit({action:'new-world', current}, button);
+  } finally {
+    pendingWorld = false;
+    button.disabled = true;
+  }
+};
 
 byId('shortcuts').addEventListener('click', event => {
   const button = event.target.closest('button[data-query]');

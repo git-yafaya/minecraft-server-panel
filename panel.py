@@ -9,6 +9,8 @@ import tempfile
 import threading
 import time
 import unicodedata
+
+import worlds
 from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -241,6 +243,8 @@ class Panel(BaseHTTPRequestHandler):
                 operators = json.loads((GAME / "ops.json").read_text())
                 cursor = parse_qs(url.query).get("cursor", [""])[0]
                 return self.response(200, {"game": panel_game_status(), "ops": operators,
+                                          "world": {**worlds.settings(GAME), "busy": worlds.LOCK.locked(),
+                                                    "progress": worlds.progress},
                                           "log": log_update(GAME / "logs/latest.log", cursor)})
             except (ValueError, OSError):
                 return self.response(503, {"error": "暂时无法读取游戏数据"})
@@ -262,6 +266,11 @@ class Panel(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("需要 JSON 对象")
                 return self.response(200, probe_route(body.get("route"), body.get("force") is True))
+            if isinstance(body, dict) and body.get("action") == "new-world":
+                worlds.start(GAME, body.get("current"), send_command, lambda: game_status()["online"])
+                return self.response(202, {"message": "已开始切换存档"})
+            if worlds.LOCK.locked():
+                raise RuntimeError("正在切换存档，请稍后发送命令")
             command = command_for(body)
             send_command(command)
             self.response(200, {"message": "已发送 /" + command})

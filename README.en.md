@@ -6,6 +6,8 @@ On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:87
 
 Search or filter the latest 400 log lines, send Minecraft console commands, and grant or revoke operator privileges. The panel polls about every 1.5 seconds. Command output appears in the game log. In offline mode, someone using an operator's name can receive that operator's privileges.
 
+The world card shows the current folder, view distance and simulation distance. Confirming a new world stops the game and disconnects players. The panel starts a timestamped world using the existing server settings, enables keepInventory, waits for its first save, then moves the previous world to the Mac Trash. Progress and errors appear in the card.
+
 Start the game with the macOS launcher in the adjacent `[1.21.1]新生异土服务端` directory. It uses the `tno-mc` screen session. Closing the browser leaves both services running. Stop just the panel with `screen -S tno-panel -X quit`.
 
 The shortcuts query players, tick performance, difficulty, inventory retention, game time, world age and the allowlist. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Player presets also support position and level queries and allowlist edits. Enter a name or choose an online player. Edit it and press Send to run it.
