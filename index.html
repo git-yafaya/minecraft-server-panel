@@ -1,130 +1,183 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>新生异土 · 服务器控制台</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><script defer src="/rank_editor.js"></script><script defer src="/app.js"></script></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>新生异土 · 服务器控制台</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/rank_editor.js"></script>
+  <script defer src="/app.js"></script>
+</head>
 <body>
-<header><div class="bar"><div class="identity"><span class="mark" aria-hidden="true">›_</span><strong>新生异土</strong><span class="sep"></span><span class="muted">服务器管理</span></div><span id="status" class="status">正在连接</span></div></header>
-<main>
-<div class="intro"><div><h1>服务器控制台</h1><p id="version">Minecraft Java · NeoForge</p></div>
-  <div class="endpoints" role="group" aria-label="游戏入口">
-    <div class="address" data-route="chengdu">
-      <span><strong>成都</strong> · 腾讯云</span>
-      <code>132.232.207.124:25565</code>
-      <button type="button" aria-label="复制成都入口地址">复制</button>
-      <button type="button" class="probe" aria-label="测速成都入口">测速</button>
-      <small class="reading" role="status">等待检测</small>
-    </div>
-    <div class="address" data-route="zaozhuang">
-      <span><strong>枣庄</strong> · 樱花</span>
-      <code>frp-art.com:28032</code>
-      <button type="button" aria-label="复制枣庄入口地址">复制</button>
-      <button type="button" class="probe" aria-label="测速枣庄入口">测速</button>
-      <small class="reading" role="status">等待检测</small>
-    </div>
-    <div class="probe-note">Mac mini 经公网入口往返 · 每分钟更新</div>
+<header class="site-head">
+  <div class="bar">
+    <div class="identity"><span class="mark" aria-hidden="true">›_</span><div>
+        <h1>新生异土</h1>
+        <p id="version">Minecraft Java · NeoForge</p>
+      </div></div>
+    <nav class="view-nav" aria-label="面板分区">
+      <a href="#console" aria-current="page">控制台</a><a href="#access">玩家与权限</a><a href="#world">世界设置</a>
+    </nav>
+    <div class="connection"><span id="status" class="status">正在连接</span><small id="sync">等待同步</small></div>
   </div>
-</div>
-<div class="columns"><section class="console" aria-labelledby="logtitle">
-<div class="console-head"><h2 id="logtitle"><span aria-hidden="true">›_</span> 实时日志</h2><div class="segments" role="radiogroup" aria-label="日志滚动">
-<label><input type="radio" name="scrollMode" id="follow" checked><span>跟随最新</span></label>
-<label><input type="radio" name="scrollMode"><span>暂停滚动</span></label></div></div>
-<div class="tools"><label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label><select id="level" aria-label="日志级别"><option value="">全部级别</option><option>INFO</option><option>WARN</option><option>ERROR</option><option>DEBUG</option></select></div>
-<div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
-<div class="shortcuts" id="shortcuts" role="group" aria-label="常用指令">
-  <span>查询</span>
-  <button type="button" data-query="list" title="/list">在线名单</button>
-  <button type="button" data-query="tick query" title="/tick query">运行性能</button>
-  <button type="button" data-query="difficulty" title="/difficulty">难度</button>
-  <button type="button" data-query="gamerule keepInventory" title="/gamerule keepInventory">死亡不掉落</button>
-  <button type="button" data-query="time query daytime" title="/time query daytime">游戏时间</button>
-  <button type="button" data-query="whitelist list" title="/whitelist list">白名单</button>
-  <button type="button" data-query="time query day" title="/time query day">世界天数</button>
-  <select id="preset" aria-label="选择要填入输入框的指令">
-    <option value="">填入指令…</option>
-    <optgroup label="世界和存档">
-      <option value="save-all flush">立即保存世界</option>
-      <option value="time set night">切换夜晚</option>
-      <option value="weather rain">切换雨天</option>
-      <option value="gamerule doDaylightCycle false">暂停昼夜交替</option>
-      <option value="gamerule doDaylightCycle true">恢复昼夜交替</option>
-      <option value="time set day">切换白天</option>
-      <option value="weather clear">切换晴天</option>
-      <option value="gamerule keepInventory true">开启死亡不掉落</option>
-      <option value="gamerule keepInventory false">关闭死亡不掉落</option>
-    </optgroup>
-    <optgroup label="玩家">
-      <option value="say " data-hint="请输入公告内容">全服公告</option>
-      <option value="gamemode survival &lt;玩家&gt;">将玩家切换为生存</option>
-      <option value="gamemode spectator &lt;玩家&gt;">将玩家切换为旁观</option>
-      <option value="gamemode creative &lt;玩家&gt;">将玩家切换为创造</option>
-      <option value="data get entity &lt;玩家&gt; Pos">查询玩家坐标</option>
-      <option value="experience query &lt;玩家&gt; levels">查询玩家等级</option>
-      <option value="whitelist add &lt;玩家&gt;">加入白名单</option>
-      <option value="whitelist remove &lt;玩家&gt;">移出白名单</option>
-    </optgroup>
-  </select>
-  <select hidden id="targetPlayer" aria-label="指令目标玩家"><option value="">目标玩家…</option></select>
-</div>
-<form id="commandForm" class="command"><label for="command" aria-label="控制台命令">›</label><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令，如 list" aria-label="服务器命令" required><button>发送</button></form></section>
-<aside><section class="card" aria-labelledby="powerTitle"><div class="cardhead"><h2 id="powerTitle">服务器控制</h2></div>
-<dl class="metrics">
-<div><dt title="游戏服 Java 进程的常驻内存，包含堆和 JVM 的其他开销">进程常驻内存</dt><dd id="gameMemory">—</dd></div>
-<div><dt title="约 5 秒内实际执行的服务器 tick 数折算到每秒">实际 TPS</dt><dd id="gameTps">—</dd></div>
-</dl><p class="hint" id="tickTime"></p>
-<div id="powerActions"><button type="button" data-power="start-server" disabled>开服</button>
-<button type="button" data-power="stop-server" disabled>停服</button>
-<button type="button" data-power="restart-server" disabled>重启</button></div>
-<p id="worldProgress" class="hint" role="status"></p></section>
-<section class="card"><div class="cardhead"><h2>在线玩家</h2><span class="count" id="playerCount">—</span></div><div id="players" class="items"></div></section>
-<section class="card"><div class="cardhead"><h2>管理员</h2><span class="count" id="opCount">—</span></div>
-<p class="hint" id="rankStatus" role="status">正在连接 FTB Ranks…</p><div id="ops" class="items"></div>
-<form id="opForm"><label for="opName">添加管理员</label><div class="inputrow"><input id="opName" list="names" autocomplete="off" placeholder="玩家昵称" maxlength="16" required><datalist id="names"></datalist><button type="button" id="newRank">按指令授权</button><button type="submit">授予 OP</button></div></form>
-<p class="hint">本服使用离线登录，同名登录者可获得该昵称的权限。</p></section>
-<dialog id="rankDialog" aria-labelledby="rankTitle" aria-describedby="rankMode">
-<form id="rankForm"><div class="cardhead"><h2 id="rankTitle">指令权限</h2><button type="button" id="rankClose" aria-label="关闭指令权限">关闭</button></div>
-<p id="rankMode"></p><p class="hint">勾选一项会开放该指令及其子指令，普通玩家原有指令仍可用。/op 和 /ftbranks 等指令可进一步授予权限。</p>
-<label for="rankSearch">查找指令</label><input id="rankSearch" type="search" placeholder="输入指令或别名，如 /tp" autocomplete="off" spellcheck="false">
-<div id="rankChoices" role="group" aria-label="可授予的指令"></div>
-<p class="hint" id="rankFeedback" role="status"></p>
-<div class="rank-footer"><span id="rankCount"></span><button type="submit" id="rankSave" disabled>保存授权</button></div>
-</form></dialog>
-<section class="card" aria-labelledby="world-title"><div class="cardhead"><h2 id="world-title">世界存档</h2>
-<button type="button" id="newWorld" disabled>开启新档…</button></div>
-<p id="worldInfo" class="hint">读取存档设置中…</p>
-<form id="ruleForm"><fieldset id="rules" disabled><legend>游戏规则</legend>
-<p class="hint" id="ruleStatus">等待读取当前规则…</p>
-<div class="distance-fields">
-<label for="ruleMode">默认游戏模式<select id="ruleMode"><option value="survival">生存</option><option value="creative">创造</option><option value="adventure">冒险</option><option value="spectator">旁观</option></select></label>
-<label for="ruleDifficulty">难度<select id="ruleDifficulty"><option value="peaceful">和平</option><option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option></select></label>
-</div>
-<div class="keep-rule"><strong id="keepLabel">死亡不掉落</strong><div class="segments" role="radiogroup" aria-labelledby="keepLabel">
-<label><input type="radio" id="ruleKeep" name="keepInventory" value="true"><span>开启</span></label>
-<label><input type="radio" id="ruleDrop" name="keepInventory" value="false"><span>关闭</span></label></div></div>
-<details class="protections" open><summary>保护与环境</summary>
-<div class="keep-rule"><strong id="protectExplosionBlocksLabel">爆炸方块保护</strong>
-<div class="segments" role="radiogroup" aria-labelledby="protectExplosionBlocksLabel">
-<label><input type="radio" name="protectExplosionBlocks" value="true"><span>开启</span></label>
-<label><input type="radio" name="protectExplosionBlocks" value="false"><span>关闭</span></label></div></div>
-<p class="hint">保留爆炸范围内的方块，实体照常受到爆炸伤害。</p>
-<div class="keep-rule"><strong id="doFireTickLabel">火焰自然蔓延</strong>
-<div class="segments" role="radiogroup" aria-labelledby="doFireTickLabel">
-<label><input type="radio" name="doFireTick" value="true"><span>开启</span></label>
-<label><input type="radio" name="doFireTick" value="false"><span>关闭</span></label></div></div>
-<p class="hint">关闭后，普通火焰的自然蔓延和熄灭会暂停。</p>
-<div class="keep-rule"><strong id="mobGriefingLabel">生物改动地形</strong>
-<div class="segments" role="radiogroup" aria-labelledby="mobGriefingLabel">
-<label><input type="radio" name="mobGriefing" value="true"><span>开启</span></label>
-<label><input type="radio" name="mobGriefing" value="false"><span>关闭</span></label></div></div>
-<p class="hint">也会影响末影人搬运方块、村民收割等行为。</p>
-</details>
-<button type="submit" id="saveRules">保存规则</button></fieldset></form>
-<form id="distanceForm"><fieldset id="distances" disabled><legend>启动设置</legend>
-<div class="distance-fields">
-<label for="viewDistance">视距<input type="number" id="viewDistance" min="3" max="32" step="1" required></label>
-<label for="simulationDistance">模拟距离<input type="number" id="simulationDistance" min="3" max="32" step="1" required></label>
-<label for="heapInitial">初始堆内存（GiB）<input type="number" id="heapInitial" min="0.0009765625" step="any" required></label>
-<label for="heapMax">最大堆内存（GiB）<input type="number" id="heapMax" min="0.0009765625" step="any" required></label>
-</div><p id="heapHint" class="hint"></p><button type="submit" id="saveDistances">保存并重启</button></fieldset></form>
+</header>
+<main>
+  <section class="overview card" aria-label="服务器运行概况">
+    <dl class="metrics">
+      <div><dt title="约 5 秒内实际执行的服务器 tick 数折算到每秒">实际 TPS</dt><dd id="gameTps">—</dd></div>
+      <div><dt>平均每 tick 用时</dt><dd id="tickTime">—</dd></div>
+      <div><dt title="游戏服 Java 进程的常驻内存，包含堆和 JVM 的其他开销">进程常驻内存</dt><dd id="gameMemory">—</dd></div>
+    </dl>
+    <div class="power"><h2 id="powerTitle">服务器控制</h2>
+      <div id="powerActions" role="group" aria-labelledby="powerTitle">
+        <button type="button" data-power="start-server" disabled>开服</button>
+        <button type="button" data-power="restart-server" disabled>重启</button>
+        <button type="button" data-power="stop-server" disabled>停服</button>
+      </div>
+    </div>
+    <p id="worldProgress" class="hint" role="status"></p>
+  </section>
 
-</section></aside></div>
-<footer><span>仅本机访问</span><span id="sync">等待同步</span></footer><output id="notice" role="status"></output>
-</main></body></html>
+  <div id="workspace" data-view="console">
+    <section class="console" data-views="console" aria-labelledby="logtitle">
+      <div class="console-head"><h2 id="logtitle">实时日志</h2><div class="segments" role="radiogroup" aria-label="日志滚动">
+          <label><input type="radio" name="scrollMode" id="follow" checked><span>跟随最新</span></label>
+          <label><input type="radio" name="scrollMode"><span>暂停滚动</span></label></div></div>
+      <div class="tools"><label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label><select id="level" aria-label="日志级别"><option value="">全部级别</option><option>INFO</option><option>WARN</option><option>ERROR</option><option>DEBUG</option></select></div>
+      <div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
+      <form id="commandForm" class="command">
+        <label class="command-line"><span aria-hidden="true">›</span><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令…" aria-label="服务器命令" required></label>
+        <select id="preset" aria-label="选择要填入输入框的指令">
+          <option value="">填入指令…</option>
+          <optgroup label="世界和存档">
+            <option value="save-all flush">立即保存世界</option>
+            <option value="time set night">切换夜晚</option>
+            <option value="weather rain">切换雨天</option>
+            <option value="gamerule doDaylightCycle false">暂停昼夜交替</option>
+            <option value="gamerule doDaylightCycle true">恢复昼夜交替</option>
+            <option value="time set day">切换白天</option>
+            <option value="weather clear">切换晴天</option>
+            <option value="gamerule keepInventory true">开启死亡不掉落</option>
+            <option value="gamerule keepInventory false">关闭死亡不掉落</option>
+          </optgroup>
+          <optgroup label="玩家">
+            <option value="say " data-hint="请输入公告内容">全服公告</option>
+            <option value="gamemode survival &lt;玩家&gt;">将玩家切换为生存</option>
+            <option value="gamemode spectator &lt;玩家&gt;">将玩家切换为旁观</option>
+            <option value="gamemode creative &lt;玩家&gt;">将玩家切换为创造</option>
+            <option value="data get entity &lt;玩家&gt; Pos">查询玩家坐标</option>
+            <option value="experience query &lt;玩家&gt; levels">查询玩家等级</option>
+            <option value="whitelist add &lt;玩家&gt;">加入白名单</option>
+            <option value="whitelist remove &lt;玩家&gt;">移出白名单</option>
+          </optgroup>
+        </select>
+        <select hidden id="targetPlayer" aria-label="指令目标玩家"><option value="">目标玩家…</option></select>
+        <button type="submit">发送</button>
+      </form>
+      <div class="shortcuts" id="shortcuts" role="group" aria-label="常用查询">
+        <span>常用查询</span>
+        <button type="button" data-query="list" title="/list">在线名单</button>
+        <button type="button" data-query="tick query" title="/tick query">运行性能</button>
+        <button type="button" data-query="difficulty" title="/difficulty">难度</button>
+        <button type="button" data-query="gamerule keepInventory" title="/gamerule keepInventory">死亡不掉落</button>
+        <button type="button" data-query="time query daytime" title="/time query daytime">游戏时间</button>
+        <button type="button" data-query="whitelist list" title="/whitelist list">白名单</button>
+        <button type="button" data-query="time query day" title="/time query day">世界天数</button>
+      </div>
+    </section>
+
+    <section class="card routes" data-views="console" aria-labelledby="routes-title">
+      <h2 id="routes-title">联机入口</h2>
+      <div class="address" data-route="chengdu">
+        <span><strong>成都</strong> · 腾讯云</span>
+        <code>132.232.207.124:25565</code>
+        <button type="button" aria-label="复制成都入口地址">复制</button>
+        <button type="button" class="probe" aria-label="测速成都入口">测速</button>
+        <small class="reading" role="status">等待检测</small>
+      </div>
+      <div class="address" data-route="zaozhuang">
+        <span><strong>枣庄</strong> · 樱花</span>
+        <code>frp-art.com:28032</code>
+        <button type="button" aria-label="复制枣庄入口地址">复制</button>
+        <button type="button" class="probe" aria-label="测速枣庄入口">测速</button>
+        <small class="reading" role="status">等待检测</small>
+      </div>
+      <p class="hint probe-note">Mac mini 经公网入口往返 · 每分钟更新</p>
+    </section>
+    <section class="card people" data-views="console access" aria-labelledby="players-title">
+      <div class="cardhead"><h2 id="players-title">在线玩家</h2><span class="count" id="playerCount">—</span></div>
+      <table class="roster" aria-labelledby="players-title">
+        <thead><tr><th scope="col">玩家</th><th scope="col">入口</th><th scope="col">延迟</th></tr></thead>
+        <tbody id="players"></tbody>
+      </table>
+    </section>
+    <section class="card admins" data-views="access" aria-labelledby="ops-title" hidden>
+      <div class="cardhead"><h2 id="ops-title">管理员</h2><span class="count" id="opCount">—</span></div>
+      <p class="hint" id="rankStatus" role="status">正在连接 FTB Ranks…</p>
+      <div id="ops" class="items"></div>
+      <form id="opForm">
+        <label for="opName">添加管理员</label>
+        <div class="inputrow">
+          <input id="opName" list="names" autocomplete="off" placeholder="玩家昵称" maxlength="16" required>
+          <datalist id="names"></datalist>
+          <button type="button" id="newRank">按指令授权</button>
+          <button type="submit">授予 OP</button>
+        </div>
+      </form>
+      <p class="hint">本服使用离线登录，同名登录者可获得该昵称的权限。</p>
+    </section>
+    <section class="world-view" data-views="world" aria-labelledby="world-title" hidden>
+      <div class="card world-summary"><div><h2 id="world-title">当前存档</h2><p id="worldInfo" class="hint">读取存档设置中…</p></div>
+        <button type="button" id="newWorld" disabled>开启新档…</button>
+      </div>
+      <div class="settings-grid">
+        <form id="ruleForm" class="card settings-form"><fieldset id="rules" disabled><legend>游戏规则</legend>
+            <p class="hint" id="ruleStatus">等待读取当前规则…</p>
+            <div class="distance-fields">
+              <label for="ruleMode">默认游戏模式<select id="ruleMode"><option value="survival">生存</option><option value="creative">创造</option><option value="adventure">冒险</option><option value="spectator">旁观</option></select></label>
+              <label for="ruleDifficulty">难度<select id="ruleDifficulty"><option value="peaceful">和平</option><option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option></select></label>
+            </div>
+            <div class="keep-rule"><strong id="keepLabel">死亡不掉落</strong><div class="segments" role="radiogroup" aria-labelledby="keepLabel">
+                <label><input type="radio" id="ruleKeep" name="keepInventory" value="true"><span>开启</span></label>
+                <label><input type="radio" id="ruleDrop" name="keepInventory" value="false"><span>关闭</span></label></div></div>
+            <details class="protections" open><summary>保护与环境</summary>
+              <div class="keep-rule"><strong id="protectExplosionBlocksLabel">爆炸方块保护</strong>
+                <div class="segments" role="radiogroup" aria-labelledby="protectExplosionBlocksLabel">
+                  <label><input type="radio" name="protectExplosionBlocks" value="true"><span>开启</span></label>
+                  <label><input type="radio" name="protectExplosionBlocks" value="false"><span>关闭</span></label></div></div>
+              <p class="hint">保留爆炸范围内的方块，实体照常受到爆炸伤害。</p>
+              <div class="keep-rule"><strong id="doFireTickLabel">火焰自然蔓延</strong>
+                <div class="segments" role="radiogroup" aria-labelledby="doFireTickLabel">
+                  <label><input type="radio" name="doFireTick" value="true"><span>开启</span></label>
+                  <label><input type="radio" name="doFireTick" value="false"><span>关闭</span></label></div></div>
+              <p class="hint">关闭后，普通火焰的自然蔓延和熄灭会暂停。</p>
+              <div class="keep-rule"><strong id="mobGriefingLabel">生物改动地形</strong>
+                <div class="segments" role="radiogroup" aria-labelledby="mobGriefingLabel">
+                  <label><input type="radio" name="mobGriefing" value="true"><span>开启</span></label>
+                  <label><input type="radio" name="mobGriefing" value="false"><span>关闭</span></label></div></div>
+              <p class="hint">也会影响末影人搬运方块、村民收割等行为。</p>
+            </details>
+            <button type="submit" id="saveRules">保存规则</button></fieldset></form>
+        <form id="distanceForm" class="card settings-form"><fieldset id="distances" disabled><legend>启动设置</legend>
+            <div class="distance-fields">
+              <label for="viewDistance">视距（区块）<input type="number" id="viewDistance" min="3" max="32" step="1" required></label>
+              <label for="simulationDistance">模拟距离（区块）<input type="number" id="simulationDistance" min="3" max="32" step="1" required></label>
+              <label for="heapInitial">初始堆内存（GiB）<input type="number" id="heapInitial" min="0.0009765625" step="any" required></label>
+              <label for="heapMax">最大堆内存（GiB）<input type="number" id="heapMax" min="0.0009765625" step="any" required></label>
+            </div><p id="heapHint" class="hint"></p><button type="submit" id="saveDistances">保存并重启</button></fieldset></form>
+      </div>
+    </section>
+  </div>
+  <footer>仅本机访问</footer>
+</main>
+<dialog id="rankDialog" aria-labelledby="rankTitle" aria-describedby="rankMode">
+  <form id="rankForm"><div class="cardhead"><h2 id="rankTitle">指令权限</h2><button type="button" id="rankClose" aria-label="关闭指令权限">关闭</button></div>
+    <p id="rankMode"></p><p class="hint">勾选一项会开放该指令及其子指令，普通玩家原有指令仍可用。/op 和 /ftbranks 等指令可进一步授予权限。</p>
+    <label for="rankSearch">查找指令</label><input id="rankSearch" type="search" placeholder="输入指令或别名，如 /tp" autocomplete="off" spellcheck="false">
+    <div id="rankChoices" role="group" aria-label="可授予的指令"></div>
+    <p class="hint" id="rankFeedback" role="status"></p>
+    <div class="rank-footer"><span id="rankCount"></span><button type="submit" id="rankSave" disabled>保存授权</button></div>
+  </form></dialog>
+<output id="notice" role="status"></output>
+</body></html>

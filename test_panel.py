@@ -1,3 +1,4 @@
+from html.parser import HTMLParser
 from io import BytesIO
 import tempfile
 import unittest
@@ -9,6 +10,28 @@ import worlds
 
 
 class PanelTests(unittest.TestCase):
+    def test_dashboard_sections_are_reachable_and_share_one_roster(self):
+        sections, routes, ids = [], set(), []
+        parser = HTMLParser()
+
+        def inspect(tag, attributes):
+            attrs = dict(attributes)
+            if 'id' in attrs:
+                ids.append(attrs['id'])
+            if tag == 'a' and attrs.get('href', '').startswith('#'):
+                routes.add(attrs['href'][1:])
+            if 'data-views' in attrs:
+                views = set(attrs['data-views'].split())
+                self.assertEqual('hidden' not in attrs, 'console' in views)
+                sections.append(views)
+
+        parser.handle_starttag = inspect
+        parser.feed((panel.HERE / 'index.html').read_text())
+        self.assertEqual(routes, set.union(*sections))
+        self.assertIn({'console', 'access'}, sections)
+        self.assertEqual(ids.count('players'), 1)
+        self.assertEqual(len(ids), len(set(ids)))
+
     def test_actions(self):
         for action in ('op', 'deop'):
             self.assertEqual(panel.command_for(dict(action=action, name='Test_2')), action + ' Test_2')

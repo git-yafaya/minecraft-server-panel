@@ -29,6 +29,7 @@ function appendLog(raw) {
 }
 
 function drawLog() {
+  if (byId('workspace').dataset.view !== 'console') return;
   const query = search.value.trim().toLowerCase();
   const shown = entries.filter(row => (!level.value || row.severity === level.value)
     && (!query || row.raw.toLowerCase().includes(query)));
@@ -53,16 +54,28 @@ function drawPlayers(game) {
   byId('playerCount').textContent = game.online ? game.count + ' / ' + game.limit : '—';
   const names = [...game.names].sort();
   const rows = names.map(name => {
-    const row = make('div', undefined, 'item');
+    const row = make('tr');
+    const player = make('th', name);
+    player.scope = 'row';
     const link = game.network?.[name];
-    const ms = Number.isInteger(link?.ms) ? link.ms + ' ms' : '延迟待测';
-    const stats = make('span', (link?.route || '入口未知') + ' · ' + ms, 'player-network');
-    stats.title = '玩家与游戏服之间的 KeepAlive 往返延迟';
-    row.append(make('strong', name, 'playername'), stats);
+    const ms = Number.isInteger(link?.ms) ? link.ms + ' ms' : '待测';
+    const latency = make('td', ms, 'latency');
+    latency.title = '玩家与游戏服之间的 KeepAlive 往返延迟';
+    row.append(player, make('td', link?.route || '未知'), latency);
     return row;
   });
-  if (!rows.length) rows.push(make('div', !game.online ? '游戏服未响应' : game.count ? '服务器未返回玩家昵称' : '当前没有玩家在线', 'empty'));
-  if (names.length && names.length < game.count) rows.push(make('div', '列表仅显示服务器返回的部分玩家', 'empty'));
+  let message;
+  if (!names.length) {
+    message = !game.online ? '游戏服未响应' : game.count ? '服务器未返回玩家昵称' : '当前没有玩家在线';
+  } else if (names.length < game.count) {
+    message = '列表仅显示服务器返回的部分玩家';
+  }
+  if (message) {
+    const row = make('tr'), cell = make('td', message, 'empty');
+    cell.colSpan = 3;
+    row.append(cell);
+    rows.push(row);
+  }
   byId('players').replaceChildren(...rows);
   const namesKey = JSON.stringify(names);
   if (namesKey === pickerKey) return;
@@ -76,9 +89,15 @@ function drawPlayers(game) {
 
 function drawPerformance(performance) {
   const rss = performance?.rssMiB, tps = performance?.tps, mspt = performance?.mspt;
-  byId('gameMemory').textContent = Number.isFinite(rss) ? (rss / 1024).toFixed(2) + ' GiB' : '—';
-  byId('gameTps').textContent = Number.isFinite(tps) ? tps.toFixed(1) : '—';
-  byId('tickTime').textContent = Number.isFinite(mspt) ? '平均每 tick 用时 ' + mspt.toFixed(1) + ' ms' : '';
+  for (const [id, value, unit] of [
+    ['gameTps', Number.isFinite(tps) && tps.toFixed(1), ''],
+    ['tickTime', Number.isFinite(mspt) && mspt.toFixed(1), 'ms'],
+    ['gameMemory', Number.isFinite(rss) && (rss / 1024).toFixed(2), 'GiB']
+  ]) {
+    const output = byId(id);
+    output.textContent = value || '—';
+    if (value && unit) output.append(' ', make('small', unit));
+  }
 }
 
 async function poll() {
@@ -377,4 +396,23 @@ for (const row of document.querySelectorAll('.address')) {
 }
 search.oninput = level.onchange = drawLog;
 follow.onchange = () => { if (follow.checked) lines.scrollTop = lines.scrollHeight; };
+const viewLinks = [...document.querySelectorAll('.view-nav a')];
+function showView() {
+  const current = viewLinks.find(link => link.hash === location.hash) || viewLinks[0];
+  const view = current.hash.slice(1);
+  byId('workspace').dataset.view = view;
+  for (const link of viewLinks) {
+    if (link === current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const section of document.querySelectorAll('[data-views]')) {
+    section.hidden = !section.dataset.views.split(' ').includes(view);
+  }
+  if (view === 'console') drawLog();
+}
+window.addEventListener('hashchange', () => {
+  showView();
+  window.scrollTo(0, 0);
+});
+showView();
 poll();
