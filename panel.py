@@ -242,8 +242,10 @@ class Panel(BaseHTTPRequestHandler):
             try:
                 operators = json.loads((GAME / "ops.json").read_text())
                 cursor = parse_qs(url.query).get("cursor", [""])[0]
+                world = worlds.settings(GAME)
                 return self.response(200, {"game": panel_game_status(), "ops": operators,
-                                          "world": {**worlds.settings(GAME), "busy": worlds.LOCK.locked(),
+                                          "world": {**world, "rules": worlds.live_rules(GAME, world["name"]),
+                                                    "busy": worlds.LOCK.locked(),
                                                     "progress": worlds.progress},
                                           "log": log_update(GAME / "logs/latest.log", cursor)})
             except (ValueError, OSError):
@@ -266,6 +268,9 @@ class Panel(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("需要 JSON 对象")
                 return self.response(200, probe_route(body.get("route"), body.get("force") is True))
+            if isinstance(body, dict) and body.get("action") == "save-rules":
+                worlds.save_rules(GAME, body.get("current"), body.get("rules"), body.get("previous"), send_command)
+                return self.response(200, {"message": "游戏规则已生效并保存"})
             if isinstance(body, dict) and body.get("action") == "save-distances":
                 updates = worlds.distance_properties(body.get("view"), body.get("simulation"))
                 worlds.start(GAME, body.get("current"), send_command, lambda: game_status()["online"], updates)

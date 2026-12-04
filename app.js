@@ -101,6 +101,7 @@ async function poll() {
     byId('status').classList.toggle('up', game.online);
     if (game.version) byId('version').textContent = 'Minecraft Java ' + game.version + ' · NeoForge';
     byId('sync').textContent = '同步于 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
+    drawRules(world, game.online);
     const reset = byId('newWorld');
     reset.disabled = pendingWorld || world.busy || !game.online;
     byId('distances').disabled = reset.disabled;
@@ -127,6 +128,8 @@ async function poll() {
     byId('sync').textContent = '等待重连';
     byId('newWorld').disabled = true;
     byId('distances').disabled = true;
+    byId('rules').disabled = true;
+    byId('ruleStatus').textContent = '面板连接中断';
   } finally {
     setTimeout(poll, 1500);
   }
@@ -146,6 +149,40 @@ async function submit(body, button) {
   } catch (error) { notice(error.message, true); return false; }
   finally { button.disabled = false; }
 }
+
+let lastRules, rulesWorld, savingRules = false;
+function drawRules(world, online) {
+  const rules = world.rules;
+  byId('rules').disabled = !online || !rules || world.busy || savingRules;
+  if (!rules || !online) {
+    byId('ruleStatus').textContent = online ? '等待读取当前规则…' : '游戏服离线';
+    return;
+  }
+  const mode = byId('ruleMode'), difficulty = byId('ruleDifficulty'), keep = byId('ruleKeep');
+  const reset = !lastRules || rulesWorld !== world.name;
+  if (reset || mode.value === lastRules.mode) mode.value = rules.mode;
+  if (reset || difficulty.value === lastRules.difficulty) difficulty.value = rules.difficulty;
+  if (reset || keep.checked === lastRules.keepInventory) keep.checked = rules.keepInventory;
+  const label = (select, value) => Array.from(select.options).find(option => option.value === value).text;
+  byId('ruleStatus').textContent = '当前：' + label(mode, rules.mode) + ' · ' + label(difficulty, rules.difficulty)
+    + ' · 死亡不掉落' + (rules.keepInventory ? '开' : '关');
+  lastRules = rules;
+  rulesWorld = world.name;
+}
+byId('ruleForm').onsubmit = async event => {
+  event.preventDefault();
+  if (savingRules || !lastRules) return;
+  savingRules = true;
+  byId('rules').disabled = true;
+  try {
+    await submit({action:'save-rules', current:rulesWorld, previous:lastRules, rules:{
+      mode:byId('ruleMode').value, difficulty:byId('ruleDifficulty').value,
+      keepInventory:byId('ruleKeep').checked
+    }}, byId('saveRules'));
+  } finally {
+    savingRules = false;
+  }
+};
 
 let pendingWorld = false;
 byId('newWorld').onclick = async event => {

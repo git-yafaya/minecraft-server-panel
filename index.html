@@ -68,6 +68,14 @@
 <section class="card" aria-labelledby="world-title"><div class="cardhead"><h2 id="world-title">世界存档</h2>
 <button type="button" id="newWorld" disabled>开启新档…</button></div>
 <p id="worldInfo" class="hint">读取存档设置中…</p>
+<form id="ruleForm"><fieldset id="rules" disabled><legend>游戏规则</legend>
+<p class="hint" id="ruleStatus">等待读取当前规则…</p>
+<div class="distance-fields">
+<label for="ruleMode">默认游戏模式<select id="ruleMode"><option value="survival">生存</option><option value="creative">创造</option><option value="adventure">冒险</option><option value="spectator">旁观</option></select></label>
+<label for="ruleDifficulty">难度<select id="ruleDifficulty"><option value="peaceful">和平</option><option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option></select></label>
+</div>
+<label class="keep-rule"><input type="checkbox" id="ruleKeep">死亡不掉落</label>
+<button type="submit" id="saveRules">保存规则</button></fieldset></form>
 <form id="distanceForm"><fieldset id="distances" disabled><legend>区块距离</legend>
 <div class="distance-fields">
 <label for="viewDistance">视距<input type="number" id="viewDistance" min="3" max="32" step="1" required></label>

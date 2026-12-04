@@ -1,4 +1,5 @@
 """本机世界切换：新档启动并完成第一次保存后，才回收旧档。"""
+import json
 import os
 import re
 import subprocess
@@ -90,6 +91,62 @@ def distance_properties(view, simulation):
     if any(type(value) is not int or not 3 <= value <= 32 for value in (view, simulation)):
         raise ValueError("视距和模拟距离都须为 3–32 的整数")
     return {"view-distance": str(view), "simulation-distance": str(simulation)}
+
+
+def checked_rules(value):
+    if not isinstance(value, dict) or value.get("mode") not in ("survival", "creative", "adventure", "spectator"):
+        raise ValueError("请选择有效的默认游戏模式")
+    if value.get("difficulty") not in ("peaceful", "easy", "normal", "hard"):
+        raise ValueError("请选择有效的难度")
+    if type(value.get("keepInventory")) is not bool:
+        raise ValueError("请选择死亡不掉落的开关状态")
+    return {key: value[key] for key in ("mode", "difficulty", "keepInventory")}
+
+
+def live_rules(game, name, *, newer_than=0):
+    try:
+        with (game / "local/panel-world-rules.json").open() as file:
+            modified = os.fstat(file.fileno()).st_mtime_ns
+            if modified <= newer_than or not 0 <= time.time_ns() - modified < 15_000_000_000:
+                return None
+            sample = json.load(file)
+        if isinstance(sample, dict) and sample.get("world") == name:
+            return checked_rules(sample)
+    except (ValueError, OSError):
+        pass
+    return None
+
+
+def save_rules(game, name, requested, previous, send):
+    rules = checked_rules(requested)
+    if not LOCK.acquire(blocking=False):
+        raise RuntimeError("已有存档操作正在进行，请稍后保存")
+    try:
+        current_folder(game, name)
+        current = live_rules(game, name)
+        if current is None:
+            raise RuntimeError("尚未读到当前世界的规则，请稍后保存")
+        if current != previous:
+            raise ValueError("服务端规则已更新，请核对面板上的当前值再保存")
+        commands = {"mode": "defaultgamemode " + rules["mode"], "difficulty": "difficulty " + rules["difficulty"],
+                    "keepInventory": "gamerule keepInventory " + str(rules["keepInventory"]).lower()}
+        with (game / "logs/latest.log").open(errors="replace") as log:
+            log.seek(0, 2)
+            for key, command in commands.items():
+                if rules[key] != current[key]:
+                    send(command)
+            send("save-all flush")
+            sent_at = time.time_ns()
+            saved = False
+            def confirmed():
+                nonlocal saved
+                saved = saved or any("[net.minecraft.server.MinecraftServer/]: Saved the game" in line
+                                     for line in log.readlines())
+                return saved and live_rules(game, name, newer_than=sent_at) == rules
+            wait_for(confirmed, 45, "未确认全部规则生效并落盘，请核对面板当前值和控制台日志")
+        change_properties(game, {"gamemode": rules["mode"], "difficulty": rules["difficulty"]})
+    finally:
+        LOCK.release()
 
 
 def restart(game, expected, send, online, updates):

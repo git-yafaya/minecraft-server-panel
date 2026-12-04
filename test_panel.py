@@ -98,6 +98,48 @@ class PanelTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 worlds.current_folder(game, 'world')
 
+    def test_save_live_rules_and_detect_stale_requests(self):
+        current = dict(mode='survival', difficulty='hard', keepInventory=True)
+        desired = dict(mode='adventure', difficulty='normal', keepInventory=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            for directory in ('world', 'logs', 'local'):
+                (game / directory).mkdir()
+            (game / 'world/level.dat').touch()
+            log = game / 'logs/latest.log'
+            log.touch()
+            props = game / 'server.properties'
+            props.write_text('level-name=world\nview-distance=16\nsimulation-distance=12\ngamemode=survival\ndifficulty=hard\n')
+            sample = game / 'local/panel-world-rules.json'
+            sample.write_text(panel.json.dumps(dict(world='world', **current)))
+            self.assertIsNone(worlds.live_rules(game, 'another'))
+            sent = []
+            def send(command):
+                sent.append(command)
+                if command == 'save-all flush':
+                    with log.open('a') as file:
+                        file.write('[net.minecraft.server.MinecraftServer/]: Saved the game\n')
+            def wait(check, seconds, message):
+                self.assertFalse(check())
+                import time
+                time.sleep(0.002)
+                sample.write_text(panel.json.dumps(dict(world='world', **desired)))
+                self.assertTrue(check())
+            with patch('worlds.wait_for', side_effect=wait):
+                with self.assertRaises(ValueError):
+                    worlds.save_rules(game, 'world', desired, desired, send)
+                worlds.save_rules(game, 'world', desired, current, send)
+            self.assertEqual(sent, ['defaultgamemode adventure', 'difficulty normal',
+                                    'gamerule keepInventory false', 'save-all flush'])
+            self.assertIn('gamemode=adventure', props.read_text())
+            self.assertIn('difficulty=normal', props.read_text())
+            for bad in (dict(desired, mode='creative @a'), dict(desired, difficulty='unknown'),
+                        dict(desired, keepInventory='false')):
+                with self.assertRaises(ValueError):
+                    worlds.checked_rules(bad)
+            panel.os.utime(sample, (1, 1))
+            self.assertIsNone(worlds.live_rules(game, 'world'))
+
     def test_distance_validation(self):
         self.assertEqual(worlds.distance_properties(3, 32), {'view-distance': '3', 'simulation-distance': '32'})
         for invalid in (None, '16', 16.5, True, 2, 33):

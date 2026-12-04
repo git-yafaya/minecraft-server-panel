@@ -63,8 +63,10 @@ aside{display:grid;gap:15px}.card{background:var(--paper);padding:17px 18px}.cou
 .player-network { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #players .item { flex-wrap: wrap; }
 
-#distances { border: 0; padding: 0; margin: 0; min-width: 0; }
-#distances legend { padding: 0; font-weight: 600; }
+#distances, #rules { border: 0; padding: 0; margin: 0; min-width: 0; }
+#distances legend, #rules legend { padding: 0; font-weight: 600; }
 .distance-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 8px 0 12px; }
-.distance-fields input { display: block; width: 100%; margin-top: 4px; padding: 6px 9px; background: var(--bg); color: var(--ink); }
-#saveDistances { padding: 6px 12px; }
+.distance-fields input, .distance-fields select { display: block; width: 100%; margin-top: 4px; padding: 6px 9px; background: var(--bg); color: var(--ink); }
+#saveDistances, #saveRules { padding: 6px 12px; }
+
+.keep-rule { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
