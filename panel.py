@@ -295,16 +295,24 @@ class Panel(BaseHTTPRequestHandler):
         if url.path in ASSETS:
             filename, mime = ASSETS[url.path]
             return self.response(200, (HERE / filename).read_bytes(), mime)
-        if url.path == "/api/disconnect":
+        if url.path in ("/api/disconnect", "/api/player-history"):
             query = parse_qs(url.query, keep_blank_values=True)
-            stamps, names = query.get("at", []), query.get("name", [])
-            if (len(stamps) != 1 or not re.fullmatch(r"[0-9]{1,13}", stamps[0])
-                    or len(names) != 1 or not re.fullmatch(r"[\w.-]{1,16}", names[0])):
-                return self.response(400, {"error": "无效的掉线时间或玩家名"})
+            names = query.get("name", [])
+            if len(names) != 1 or not re.fullmatch(r"[\w.-]{1,16}", names[0]):
+                return self.response(400, {"error": "无效的玩家名"})
             try:
-                result = monitor.disconnect_detail(HISTORY_DB, int(stamps[0]), names[0])
+                if url.path == "/api/player-history":
+                    minutes = query.get("minutes", ["15"])
+                    if minutes not in (["15"], ["60"]):
+                        return self.response(400, {"error": "请选择 15 分钟或 1 小时"})
+                    result = monitor.player_history(HISTORY_DB, names[0], int(minutes[0]))
+                else:
+                    stamps = query.get("at", [])
+                    if len(stamps) != 1 or not re.fullmatch(r"[0-9]{1,13}", stamps[0]):
+                        return self.response(400, {"error": "无效的掉线时间"})
+                    result = monitor.disconnect_detail(HISTORY_DB, int(stamps[0]), names[0])
             except (OSError, sqlite3.Error):
-                return self.response(503, {"error": "暂时无法读取掉线采样"})
+                return self.response(503, {"error": "暂时无法读取玩家采样"})
             if result is None:
                 return self.response(404, {"error": "这条掉线记录已过期或不存在"})
             return self.response(200, result)

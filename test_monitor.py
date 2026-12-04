@@ -102,6 +102,40 @@ class MonitorTests(unittest.TestCase):
             for table in ('player_samples', 'player_joins'):
                 self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], 0)
 
+    def test_live_player_window_follows_reconnects_and_links_only_coincident_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp, closing(sqlite3.connect(Path(tmp) / 'history.db')) as db:
+            path, end, name = Path(tmp) / 'history.db', self.at, '小王'
+            monitor.setup(db)
+            def observe(stamp, route, ms):
+                monitor.record(db, stamp, {'tps':19, 'networkAt':stamp, 'network':{name:{'ms':ms, 'route':route}}}, [])
+            monitor.record(db, end - 3_400_000, {}, [], [(end - 3_400_000, name, None)])
+            observe(end - 3_200_000, '枣庄', 95)
+            observe(end - 12_000, '枣庄', 83)
+            alerts = [(end - 3_600_001, 2200, 44), (end - 1_800_000, 2650, 53), (end - 1000, 3100, 62)]
+            monitor.record(db, end, {}, alerts)
+            short = monitor.player_history(path, name, 15, now=end)
+            long = monitor.player_history(path, name, 60, now=end)
+            self.assertEqual((short['end'], short['closedAt'], len(short['player'])), (end, None, 1))
+            self.assertEqual([r['ms'] for r in long['player']], [95, 83])
+            self.assertEqual([w['at'] for w in short['warnings']], [end - 1000])
+            self.assertEqual([w['at'] for w in long['warnings']], [end - 1000, end - 1_800_000])
+            monitor.record(db, end + 30_000, {}, [(end + 2000, 4000, 80)], [(end, name, 'Timed out')])
+            stopped = monitor.player_history(path, name, 15, now=end + 30_000)
+            self.assertEqual((stopped['closedAt'], stopped['end'], stopped['warnings']), (end, end, short['warnings']))
+            self.assertEqual(monitor.disconnect_detail(path, end, name, now=end + 30_000)['warnings'], short['warnings'])
+            monitor.record(db, end + 31_000, {}, [], [(end + 31_000, name, None)])
+            fresh = monitor.player_history(path, name, 60, now=end + 32_000)
+            self.assertEqual((fresh['closedAt'], fresh['player']), (None, []))
+            observe(end + 35_000, '成都', 45)
+            reconnect = monitor.player_history(path, name, 60, now=end + 36_000)
+            self.assertEqual(reconnect['player'], [{'at':end+35_000, 'route':'成都', 'ms':45}])
+            db.execute('DELETE FROM player_joins WHERE at=?', (end+31_000,))
+            db.commit()
+            self.assertIsNone(monitor.player_history(path, name, 60, now=end+36_000)['closedAt'])
+            self.assertEqual(monitor.player_history(path, '新玩家', 15, now=end)['player'], [])
+            with self.assertRaises(ValueError):
+                monitor.player_history(path, name, 24, now=end)
+
     def test_retention_missing_samples_windows_and_deduplication(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'history.db'

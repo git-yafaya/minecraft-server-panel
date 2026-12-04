@@ -104,7 +104,7 @@ function drawDisconnects() {
 }
 
 function drawActivity() {
-  if (byId('workspace').dataset.view !== 'access') return;
+  if (byId('activityCard').hidden) return;
   const drops = byId('activityDisconnects').checked;
   byId('playerActivity').hidden = drops;
   byId('disconnectList').hidden = !drops;
@@ -131,6 +131,24 @@ for (const radio of document.querySelectorAll('[name=activityView]')) radio.onch
   drawActivity();
 };
 
+function playerHistoryHash(name, minutes = '15') {
+  const params = new URLSearchParams({player:name});
+  if (minutes === '60') params.set('minutes', minutes);
+  return '#access?' + params;
+}
+
+function syncPlayerHistoryLinks() {
+  const open = !byId('networkHistory').hidden;
+  const minutes = open ? document.querySelector('[name=networkWindow]:checked').value : '15';
+  const selected = open ? new URLSearchParams(location.hash.split('?')[1]).get('player') : null;
+  for (const row of byId('players').querySelectorAll('tr[data-player]')) {
+    const link = row.querySelector('.latency-link');
+    link.href = playerHistoryHash(row.dataset.player, minutes);
+    if (row.dataset.player === selected) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
 function updateRoster(game, names) {
   const rows = names.map(name => {
     const row = make('tr');
@@ -143,7 +161,9 @@ function updateRoster(game, names) {
     button.onclick = () => openPlayerTools(name);
     player.append(button);
     const latency = make('td', '', 'latency');
-    latency.title = '玩家与游戏服之间的 KeepAlive 往返延迟';
+    const historyLink = make('a', undefined, 'latency-link');
+    historyLink.title = '查看玩家延迟、入口和同期 TPS';
+    latency.append(historyLink);
     row.append(player, make('td'), latency);
     return row;
   });
@@ -160,6 +180,7 @@ function updateRoster(game, names) {
     rows.push(row);
   }
   byId('players').replaceChildren(...rows);
+  syncPlayerHistoryLinks();
   const target = byId('targetPlayer'), selected = target.value;
   target.replaceChildren(new Option('目标玩家…', ''), ...names.map(n => new Option(n, n)));
   if (names.includes(selected)) target.value = selected;
@@ -177,9 +198,12 @@ function drawPlayers(game) {
   }
   // 延迟刷新时保留玩家按钮，避免中断键盘操作。
   for (const row of byId('players').querySelectorAll('tr[data-player]')) {
-    const link = game.network?.[row.dataset.player];
+    const name = row.dataset.player, link = game.network?.[name];
     row.cells[1].textContent = link?.route || '未知';
-    row.cells[2].textContent = Number.isInteger(link?.ms) ? link.ms + ' ms' : '待测';
+    const reading = Number.isInteger(link?.ms) ? link.ms + ' ms' : '待测';
+    const historyLink = row.cells[2].firstElementChild;
+    historyLink.textContent = reading;
+    historyLink.setAttribute('aria-label', name + ' 延迟' + reading + '，查看网络记录');
   }
 }
 
@@ -198,7 +222,7 @@ function drawPerformance(performance) {
 
 async function poll() {
   try {
-    const wantDisconnects = byId('workspace').dataset.view === 'access' && byId('activityDisconnects').checked;
+    const wantDisconnects = !byId('activityCard').hidden && byId('activityDisconnects').checked;
     const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantDisconnects ? '&disconnects=1' : ''));
     if (!response.ok) throw new Error();
     const {game, ops, ranks, log, world, disconnects} = await response.json();
@@ -599,13 +623,24 @@ function showView() {
   for (const section of document.querySelectorAll('[data-views]')) {
     section.hidden = !section.dataset.views.split(' ').includes(view);
   }
+  const params = new URLSearchParams(location.hash.split('?')[1]);
+  const player = view === 'access' && params.get('player');
+  byId('workspace').classList.toggle('network-view', Boolean(player));
+  byId('networkHistory').hidden = !player;
+  if (player) {
+    byId('activityCard').hidden = byId('adminCard').hidden = true;
+    byId('networkTitle').textContent = player + ' 的网络记录';
+    document.querySelector('[name=networkWindow][value="' + (params.get('minutes') === '60' ? '60' : '15') + '"]').checked = true;
+  }
+  syncPlayerHistoryLinks();
   if (view === 'console') drawLog();
-  if (view === 'access') {
-    const activity = new URLSearchParams(location.hash.split('?')[1]).get('activity');
+  if (view === 'access' && !player) {
+    const activity = params.get('activity');
     byId(activity === 'disconnects' ? 'activityDisconnects' : 'activitySessions').checked = true;
     drawActivity();
   }
   window.updateMonitorView?.();
+  window.updatePlayerHistory?.();
 }
 window.addEventListener('hashchange', () => {
   if (playerDialog.open) playerDialog.close();

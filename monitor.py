@@ -180,10 +180,28 @@ def recent_disconnects(path, *, now=None):
         return {"total": total, "events": [dict(row) for row in rows]}
 
 
+def connection_history(db, name, end, duration, now, *, closed):
+    start = end - duration
+    cutoff = max(start, now - DAY)
+    # 同名重连时只展示本次连接。掉线记录本身是窗口终点，不能用它裁掉整个窗口。
+    joined = db.execute("SELECT max(at) FROM player_joins WHERE name=? AND at BETWEEN ? AND ?",
+                        (name, cutoff, end)).fetchone()[0]
+    left = db.execute("SELECT max(at) FROM disconnects WHERE name=? AND at BETWEEN ? AND ?",
+                      (name, cutoff, end - 1 if closed else end)).fetchone()[0]
+    session_start = max(cutoff, joined or cutoff, left + 1 if left is not None else cutoff)
+    player = db.execute("SELECT at, ms, route FROM player_samples WHERE name=? AND at BETWEEN ? AND ? ORDER BY at",
+                        (name, session_start, end))
+    # 旧记录沿用面板采样时间；新记录使用游戏服的时间，并保留稍后才入库的掉线前读数。
+    tps = db.execute("""SELECT DISTINCT coalesce(tpsAt, samples.at) AS at, tps FROM samples
+                        WHERE samples.at >= ? AND coalesce(tpsAt, samples.at) BETWEEN ? AND ? ORDER BY 1""",
+                     (cutoff, cutoff, end))
+    warnings = db.execute("SELECT at, behindMs, ticks FROM warnings WHERE at BETWEEN ? AND ? ORDER BY at DESC", (cutoff, end))
+    return {"start": start, "end": end, "interval": INTERVAL, "closedAt": end if closed else None,
+            "player": [dict(row) for row in player], "server": [dict(row) for row in tps], "warnings": [dict(row) for row in warnings]}
+
+
 def disconnect_detail(path, at, name, *, now=None):
     now = time.time_ns() // 1_000_000 if now is None else now
-    start = at - DISCONNECT_WINDOW
-    cutoff = max(start, now - DAY)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
@@ -191,20 +209,26 @@ def disconnect_detail(path, at, name, *, now=None):
                            (at, name, now - DAY, now)).fetchone()
         if event is None:
             return None
-        # 快速重连或游戏服重启时，同名玩家的上一次连接不能混入本次诊断。
-        joined = db.execute("SELECT max(at) FROM player_joins WHERE name=? AND at BETWEEN ? AND ?",
-                            (name, cutoff, at)).fetchone()[0]
+        return connection_history(db, name, at, DISCONNECT_WINDOW, now, closed=True)
+
+
+def player_history(path, name, minutes, *, now=None):
+    if minutes not in (15, 60):
+        raise ValueError("请选择 15 分钟或 1 小时")
+    now = time.time_ns() // 1_000_000 if now is None else now
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
         left = db.execute("SELECT max(at) FROM disconnects WHERE name=? AND at BETWEEN ? AND ?",
-                          (name, cutoff, at - 1)).fetchone()[0]
-        session_start = max(cutoff, joined or cutoff, left + 1 if left is not None else cutoff)
-        player = db.execute("SELECT at, ms, route FROM player_samples WHERE name=? AND at BETWEEN ? AND ? ORDER BY at",
-                            (name, session_start, at))
-        # 旧记录沿用面板采样时间；新记录使用游戏服的时间，并保留稍后才入库的掉线前读数。
-        tps = db.execute("""SELECT DISTINCT coalesce(tpsAt, samples.at) AS at, tps FROM samples
-                            WHERE samples.at >= ? AND coalesce(tpsAt, samples.at) BETWEEN ? AND ? ORDER BY 1""",
-                         (cutoff, cutoff, at))
-        return {"start": start, "end": at, "interval": INTERVAL, "player": [dict(row) for row in player],
-                "server": [dict(row) for row in tps]}
+                          (name, now - DAY, now)).fetchone()[0]
+        if left is not None:
+            # 玩家下线后定格在断开时刻；后续登录或在线采样都能确认新连接。
+            resumed = db.execute("""SELECT EXISTS(SELECT 1 FROM player_joins WHERE name=:name AND at>:left AND at<=:now)
+                                    OR EXISTS(SELECT 1 FROM player_samples WHERE name=:name AND at>:left AND at<=:now)""",
+                                 {"name": name, "left": left, "now": now}).fetchone()[0]
+            if not resumed:
+                return connection_history(db, name, left, minutes * 60_000, now, closed=True)
+        return connection_history(db, name, now, minutes * 60_000, now, closed=False)
 
 
 def history(path, minutes, *, now=None):

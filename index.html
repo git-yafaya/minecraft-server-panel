@@ -178,7 +178,19 @@
         <tbody id="players"></tbody>
       </table>
     </section>
-    <section class="card activity" data-views="access" aria-labelledby="activity-title" hidden>
+    <section class="card" id="networkHistory" aria-labelledby="networkTitle" hidden>
+      <div class="cardhead"><h2 id="networkTitle" tabindex="-1">玩家网络记录</h2><a href="#access">返回玩家列表</a></div>
+      <div class="network-controls">
+        <div class="segments" role="radiogroup" aria-label="玩家网络记录时段">
+          <label><input type="radio" name="networkWindow" value="15" checked><span>15 分钟</span></label>
+          <label><input type="radio" name="networkWindow" value="60"><span>1 小时</span></label>
+        </div>
+        <button type="button" id="networkRefresh">刷新</button>
+      </div>
+      <p class="hint" id="networkStatus" role="status"></p>
+      <div id="networkChart" class="drop-comparison" hidden></div>
+    </section>
+    <section class="card activity" id="activityCard" data-views="access" aria-labelledby="activity-title" hidden>
       <div class="cardhead"><h2 id="activity-title">玩家记录</h2>
         <div class="segments" role="radiogroup" aria-label="玩家记录类型">
           <label><input type="radio" name="activityView" value="sessions" id="activitySessions" checked><span>进出服</span></label>
@@ -188,7 +200,7 @@
       <ul id="playerActivity"><li class="empty">等待读取日志…</li></ul>
       <ul id="disconnectList" aria-label="最近 24 小时掉线记录" hidden></ul>
     </section>
-    <section class="card admins" data-views="access" aria-labelledby="ops-title" hidden>
+    <section class="card admins" id="adminCard" data-views="access" aria-labelledby="ops-title" hidden>
       <div class="cardhead"><h2 id="ops-title">管理员</h2><span class="count" id="opCount">—</span></div>
       <p class="hint" id="rankStatus" role="status">正在连接 FTB Ranks…</p>
       <div id="ops" class="items"></div>

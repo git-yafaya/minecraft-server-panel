@@ -289,6 +289,10 @@ footer { padding-top: 15px; font-size: .74rem; }
 .roster tbody th { font-weight: 600; overflow-wrap: anywhere; }
 .roster tbody td { color: var(--muted); }
 .roster .latency { font: .79rem/1.5 var(--mono); white-space: nowrap; }
+.latency-link, #networkHistory a, .network-warnings a { color: var(--accent); text-underline-offset: 3px; }
+.latency-link { display: inline-block; padding: 4px 0; text-decoration-style: dotted; }
+.latency-link:hover, .latency-link:focus-visible { text-decoration-style: solid; }
+.latency-link[aria-current=page] { font-weight: 700; text-decoration-style: solid; }
 .player-link {
   min-height: 28px; max-width: 100%; padding: 2px 0; text-align: left; overflow-wrap: anywhere;
   border: 0; color: var(--accent); background: transparent; font: inherit; font-weight: 600;
@@ -322,13 +326,25 @@ footer { padding-top: 15px; font-size: .74rem; }
 .drop-graph svg { display: block; width: 100%; height: 44px; border-block: 1px solid var(--border); cursor: crosshair; }
 .drop-line { stroke: var(--series); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .drop-cursor { stroke: var(--muted); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.network-mark { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 4 2; vector-effect: non-scaling-stroke; }
+.network-hit { stroke: transparent; stroke-width: 9; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.network-warnings { display: grid; justify-items: start; gap: 4px; max-height: 10rem; overflow: auto; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.network-warnings strong { font-size: .75rem; }
+#disconnectList .network-warnings a { margin: 0; }
+#networkHistory { grid-area: network; min-width: 0; }
+#networkHistory .cardhead, .network-controls { display: flex; gap: 8px 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+#networkHistory .cardhead a { font-size: .8rem; }
+.network-controls { margin-top: 12px; }
+#networkStatus { margin-block: 6px; }
+#workspace[data-view=access].network-view { grid-template-columns: minmax(0, 1.6fr) minmax(260px, .8fr); grid-template-areas: "network people"; grid-template-rows: auto; }
+#networkChart .drop-graph svg { height: clamp(60px, 11vh, 100px); }
 .drop-times { margin: 3px 0 0 2.5rem; }
 .drop-missing { padding-block: 4px; }
 .drop-scrubber { display: block; margin-top: 8px; }
 .drop-note { margin-top: 5px; font-size: .72rem; }
 .drop-scrubber input { display: block; width: calc(100% - 2.5rem); margin: 3px 0 0 2.5rem; accent-color: var(--accent); }
 @media (min-width: 861px) {
-  #workspace[data-view=access]:has(#activityDisconnects:checked) { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  #workspace[data-view=access]:not(.network-view):has(#activityDisconnects:checked) { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 }
 #disconnectList:has(details[open]) { max-height: clamp(25rem, 62vh, 37rem); }
 #playerActivity { margin: 0; padding: 0; list-style: none; }
@@ -409,6 +425,7 @@ footer { padding-top: 15px; font-size: .74rem; }
   #workspace[data-view=console], #workspace[data-view=access], .settings-grid { grid-template-columns: minmax(0, 1fr); }
   #workspace[data-view=console] { grid-template-areas: "console" "routes" "people"; }
   #workspace[data-view=access] { grid-template-areas: "people" "admins" "activity"; grid-template-rows: auto; }
+  #workspace[data-view=access].network-view { grid-template-columns: minmax(0, 1fr); grid-template-areas: "network" "people"; }
   .card:not(.overview) { padding: 15px; }
   .lines { height: clamp(200px, 38dvh, 360px); }
   .console-head, .tools, .command, .shortcuts { padding-inline: 11px; }

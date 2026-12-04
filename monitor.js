@@ -14,7 +14,7 @@ function nearestSample(rows, at) {
   return rows.reduce((best, row, i) => Math.abs(row.at - at) < Math.abs(rows[best].at - at) ? i : best, 0);
 }
 
-function makeDropSeries(box, rows, key, data, selectTime) {
+function makeNetworkSeries(box, rows, key, data, selectTime) {
   const latency = key === 'ms';
   const label = latency ? '玩家延迟' : '服务器 TPS';
   const section = make('div', undefined, 'drop-series ' + key);
@@ -52,7 +52,17 @@ function makeDropSeries(box, rows, key, data, selectTime) {
   }
   const cursor = svg('line', {y1:0, y2:42, class:'drop-cursor'});
   plot.append(svg('path', {d:path, class:'drop-line'}), cursor);
+  for (const warning of data.warnings || []) {
+    const stamp = x(warning.at);
+    const marker = svg('a', {href:'#performance?at=' + warning.at, tabindex:'-1', 'aria-hidden':'true'});
+    const title = svg('title', {});
+    title.textContent = trendClock.format(warning.at) + ' · 查看卡顿日志';
+    marker.append(title, svg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-mark'}),
+      svg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-hit'}));
+    plot.append(marker);
+  }
   plot.onclick = event => {
+    if (event.target.closest('a')) return;
     const bounds = plot.getBoundingClientRect();
     selectTime(data.start + (event.clientX - bounds.left) / bounds.width * (data.end - data.start));
   };
@@ -67,11 +77,12 @@ function makeDropSeries(box, rows, key, data, selectTime) {
   };
 }
 
-function drawDisconnectChart(box, data) {
+function drawNetworkChart(box, data) {
   const route = data.player.findLast(row => row.route);
+  const closed = data.closedAt !== null;
   const header = make('div', undefined, 'drop-chart-head');
-  header.append(make('strong', '掉线前 ' + (data.end - data.start) / 60000 + ' 分钟'), make('span', route
-    ? route.route + '入口 · 掉线前 ' + Math.ceil((data.end - route.at) / 1000) + ' 秒确认'
+  header.append(make('strong', (closed ? '掉线前 ' : '最近 ') + (data.end - data.start) / 60000 + ' 分钟'), make('span', route
+    ? route.route + '入口 · ' + (closed ? '掉线前 ' + Math.ceil((data.end - route.at) / 1000) + ' 秒确认' : trendClock.format(route.at) + ' 确认')
     : data.player.length ? '入口未识别' : '入口未记录', 'drop-route'));
   box.replaceChildren(header);
   const range = make('input'), time = make('span'), label = make('label', undefined, 'drop-scrubber');
@@ -85,17 +96,28 @@ function drawDisconnectChart(box, data) {
     range.setAttribute('aria-valuetext', [time.textContent, ...readers.map(read => read(selected))].join('，'));
   }
   for (const [rows, key] of [[data.player, 'ms'], [data.server, 'tps']]) {
-    const read = makeDropSeries(box, rows, key, data, selectTime);
+    const read = makeNetworkSeries(box, rows, key, data, selectTime);
     if (read) readers.push(read);
   }
-  if (!readers.length) return;
-  const ends = make('div', undefined, 'drop-times');
-  ends.append(make('span', trendClock.format(data.start)), make('span', trendClock.format(data.end) + ' 掉线'));
-  label.append(time, range);
-  box.append(ends, label, make('p', '每 ' + data.interval + ' 秒记录已有读数，缺测处留白。', 'drop-note'));
-  range.oninput = () => selectTime(data.start + Number(range.value));
-  const last = data.player.findLast(row => Number.isFinite(row.ms)) || data.server.findLast(row => Number.isFinite(row.tps));
-  selectTime(last.at);
+  if (readers.length) {
+    const ends = make('div', undefined, 'drop-times');
+    ends.append(make('span', trendClock.format(data.start)), make('span', trendClock.format(data.end) + (closed ? ' 掉线' : '')));
+    label.append(time, range);
+    box.append(ends, label, make('p', '每 ' + data.interval + ' 秒记录已有读数，缺测处留白。', 'drop-note'));
+    range.oninput = () => selectTime(data.start + Number(range.value));
+    const last = data.player.findLast(row => Number.isFinite(row.ms)) || data.server.findLast(row => Number.isFinite(row.tps));
+    selectTime(last.at);
+  }
+  if (data.warnings) {
+    const warnings = make('div', undefined, 'network-warnings');
+    warnings.append(make('strong', '同期全服卡顿 · ' + data.warnings.length + ' 次'));
+    for (const event of data.warnings) {
+      const link = make('a', trendClock.format(event.at) + ' · 落后 ' + (event.behindMs / 1000).toFixed(2) + ' 秒 · 查看日志');
+      link.href = '#performance?at=' + event.at;
+      warnings.append(link);
+    }
+    box.append(warnings);
+  }
 }
 
 async function loadDisconnectChart(box, at, name) {
@@ -110,13 +132,75 @@ async function loadDisconnectChart(box, at, name) {
       return;
     }
     if (!response.ok) throw new Error();
-    drawDisconnectChart(box, await response.json());
+    drawNetworkChart(box, await response.json());
     box.dataset.state = 'ready';
   } catch {
     delete box.dataset.state;
     box.textContent = '暂时无法读取采样，收起后再点开可重试。';
   }
 }
+
+const networkChart = byId('networkChart'), networkStatus = byId('networkStatus'), networkRefresh = byId('networkRefresh');
+let networkUrl = '', networkTimer, networkRequest, networkPaused = false;
+
+async function updatePlayerHistory() {
+  clearTimeout(networkTimer);
+  networkRequest?.abort();
+  networkRequest = null;
+  if (byId('networkHistory').hidden) { networkUrl = ''; return; }
+  const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
+  const minutes = document.querySelector('[name=networkWindow]:checked').value;
+  const url = '/api/player-history?' + new URLSearchParams({name, minutes});
+  if (url !== networkUrl) {
+    const title = byId('networkTitle');
+    if (networkUrl === '' || title.dataset.player !== name) title.focus({preventScroll:true});
+    title.dataset.player = name;
+    networkUrl = url;
+    networkPaused = false;
+    networkChart.hidden = true;
+    networkStatus.textContent = '正在读取玩家采样…';
+  }
+  if (networkPaused) return;
+  networkRefresh.textContent = '刷新';
+  const request = new AbortController();
+  networkRequest = request;
+  try {
+    const response = await fetch(url, {signal:request.signal});
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (request.signal.aborted) return;
+    drawNetworkChart(networkChart, data);
+    networkChart.hidden = false;
+    const last = data.player.at(-1);
+    if (data.closedAt !== null) {
+      networkStatus.textContent = trendDate.format(data.closedAt) + ' 已断开，重连后自动切换。';
+    } else if (!last || data.end - last.at > data.interval * 2000) {
+      networkStatus.textContent = (last ? '末次玩家采样于 ' + trendClock.format(last.at) + '。' : '') + '等待新的玩家采样…';
+    } else {
+      networkStatus.textContent = '每 ' + data.interval + ' 秒自动更新。';
+    }
+  } catch {
+    if (!request.signal.aborted) networkStatus.textContent = '暂时无法读取玩家记录，15 秒后重试。';
+  } finally {
+    if (!request.signal.aborted) networkTimer = setTimeout(updatePlayerHistory, 15000);
+  }
+}
+
+function pauseNetworkChart() {
+  if (networkPaused || networkChart.hidden) return;
+  networkPaused = true;
+  clearTimeout(networkTimer);
+  networkRequest?.abort();
+  networkRefresh.textContent = '跟随最新';
+  networkStatus.textContent = '曲线已暂停在当前窗口，后台继续采样。';
+}
+networkChart.addEventListener('focusin', pauseNetworkChart);
+networkChart.addEventListener('pointerdown', pauseNetworkChart);
+networkRefresh.onclick = () => { networkPaused = false; updatePlayerHistory(); };
+for (const radio of document.querySelectorAll('[name=networkWindow]')) radio.onchange = () => {
+  const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
+  location.hash = playerHistoryHash(name, radio.value);
+};
 
 function drawTrend() {
   const {width, height} = chart.getBoundingClientRect();
@@ -344,3 +428,4 @@ chart.onpointerdown = event => {
 new ResizeObserver(drawTrend).observe(chart);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTrend);
 updateMonitorView();
+updatePlayerHistory();
