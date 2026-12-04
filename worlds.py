@@ -128,8 +128,10 @@ def world_sample(game, name, *, newer_than=0):
             if modified <= newer_than or not 0 <= time.time_ns() - modified < 15_000_000_000:
                 return None
             sample = json.load(file)
+            if os.fstat(file.fileno()).st_mtime_ns != modified:
+                return None
         if isinstance(sample, dict) and sample.get("world") == name:
-            result = {"rules": checked_rules(sample)}
+            result = {"rules": checked_rules(sample), "sampledAt": modified // 1_000_000}
             if type(sample.get("savedAllowFlight")) is bool:
                 result["savedAllowFlight"] = sample["savedAllowFlight"]
             for metric in ("tps", "mspt"):

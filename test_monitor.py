@@ -48,9 +48,9 @@ class MonitorTests(unittest.TestCase):
             archived = log.with_name('2026-12-05-1.log.gz')
             with gzip.open(archived, 'wt') as file:
                 file.write(line)
-            indexed, backfill = monitor.archived_disconnects(log, {}, self.at)
+            indexed, backfill = monitor.archived_connections(log, {}, self.at)
             self.assertEqual(backfill, drops[:1])
-            self.assertEqual(monitor.archived_disconnects(log, indexed, self.at), (indexed, []))
+            self.assertEqual(monitor.archived_connections(log, indexed, self.at), (indexed, []))
             with closing(sqlite3.connect(path)) as db:
                 monitor.setup(db)
                 older = [(self.at - i * 1000, 'Alex', 'Disconnected') for i in range(1, 40)]
@@ -61,6 +61,46 @@ class MonitorTests(unittest.TestCase):
                 self.assertEqual(history['events'][0]['reason'], drops[0][2])
                 monitor.record(db, self.at + monitor.DAY + 1, {}, [])
                 self.assertEqual(db.execute('SELECT count(*) FROM disconnects').fetchone()[0], 0)
+
+    def test_disconnect_chart_uses_only_this_session_and_preserves_independent_tps(self):
+        login = ("[0512月2026 01:52:13.624] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: "
+                 "小王[/127.0.0.1:50100] logged in with entity id 12 at (0.0, 64.0, 1.0)\n")
+        self.assertEqual(monitor.connection_event(login.encode()), (self.at, '小王', None))
+        self.assertIsNone(monitor.connection_event(login.replace(']: 小王', ']: <Chat> 小王').encode()))
+        with tempfile.TemporaryDirectory() as tmp, closing(sqlite3.connect(Path(tmp) / 'history.db')) as db:
+            path, end = Path(tmp) / 'history.db', self.at + 60_000
+            db.execute("CREATE TABLE samples (at INTEGER PRIMARY KEY, tps REAL, mspt REAL, rssMiB REAL)")
+            db.execute("INSERT INTO samples VALUES (?, 12.5, NULL, NULL)", (self.at - 4444,))
+            monitor.setup(db)
+            def take(offset, ms, route):
+                stamp = self.at + offset
+                network = {'小王': {'ms':ms, 'route':route}, 'Alex': {'ms':900, 'route':'成都'}}
+                monitor.record(db, stamp + 2000, {'networkAt':stamp, 'network':network, 'tps':19, 'tpsAt':stamp+1}, [])
+            take(-45_000, 999, '枣庄')
+            monitor.record(db, self.at, {}, [], [(self.at - 30_000, '小王', 'Timed out'), (self.at, '小王', None)])
+            take(-15_000, 888, '成都')
+            take(15_000, None, '成都')
+            take(30_000, 43, '成都')
+            take(30_000, 44, '枣庄')
+            take(45_000, 58, None)
+            take(61_000, 777, '枣庄')
+            monitor.record(db, end + 2000, {'tpsAt':end - 500, 'tps':18.75}, [])
+            monitor.record(db, end + 5000, {}, [], [(end, '小王', 'Timed out'), (end, 'NoData', 'Disconnected')])
+            data = monitor.disconnect_detail(path, end, '小王', now=end + 5000)
+            self.assertEqual((data['start'], data['end']), (end - 300_000, end))
+            self.assertEqual([(r['at']-self.at, r['ms'], r['route']) for r in data['player']],
+                             [(15_000, None, '成都'), (30_000, 43, '成都'), (45_000, 58, None)])
+            self.assertTrue(any(r['at'] < self.at and r['tps'] == 19 for r in data['server']))
+            self.assertIn({'at':self.at - 4444, 'tps':12.5}, data['server'])
+            self.assertIn({'at':end - 500, 'tps':18.75}, data['server'])
+            self.assertIn({'at':self.at + 30_001, 'tps':19}, data['server'])
+            self.assertTrue(all(r['at'] <= end for r in data['server']))
+            self.assertEqual(monitor.disconnect_detail(path, end, 'NoData', now=end+5000)['player'], [])
+            self.assertIsNone(monitor.disconnect_detail(path, end, 'Alex', now=end+5000))
+            self.assertIsNone(monitor.disconnect_detail(path, end, '小王', now=end+monitor.DAY+1))
+            monitor.record(db, end + monitor.DAY + 80_000, {}, [])
+            for table in ('player_samples', 'player_joins'):
+                self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], 0)
 
     def test_retention_missing_samples_windows_and_deduplication(self):
         with tempfile.TemporaryDirectory() as tmp:

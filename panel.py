@@ -139,14 +139,33 @@ def relay_ports():
 @lru_cache(maxsize=1)
 def network_sample(path, mtime_ns):
     # 每份采样只查一次活动连接；半写入的文件会在下一次面板轮询时重试。
-    rows = json.loads(path.read_text())
+    with path.open() as file:
+        rows = json.load(file)
+        if os.fstat(file.fileno()).st_mtime_ns != mtime_ns:
+            raise ValueError("玩家采样已更新")
     if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("name"), str) for row in rows):
         raise ValueError("玩家采样格式异常")
     try:
         routes = relay_ports() if rows else {}
     except (OSError, subprocess.TimeoutExpired):
         routes = {}
-    return {row["name"]: {"ms": row.get("ms"), "route": routes.get(row.get("port"))} for row in rows}
+    players = {}
+    for row in rows:
+        ms, port = row.get("ms"), row.get("port")
+        players[row["name"]] = {"ms": ms if type(ms) is int and 0 < ms <= 2**31 - 1 else None,
+                               "route": routes.get(port) if type(port) is int else None}
+    return players
+
+
+def fresh_network():
+    path = GAME / "local/panel-player-network.json"
+    try:
+        stamp = path.stat().st_mtime_ns
+        if 0 <= time.time_ns() - stamp < 15_000_000_000:
+            return stamp // 1_000_000, network_sample(path, stamp)
+    except (ValueError, OSError):
+        pass
+    return None, {}
 
 
 @lru_cache(maxsize=1)
@@ -176,22 +195,21 @@ def measure_history():
         folder = GAME / name
         online = game_status()["online"]
         sample = worlds.world_sample(GAME, name) if online else None
-        return performance_reading(folder, sample, online or (folder / "session.lock").is_file())
+        metrics = performance_reading(folder, sample, online or (folder / "session.lock").is_file())
+        if metrics["tps"] is not None:
+            metrics["tpsAt"] = sample["sampledAt"]
     except (OSError, KeyError, ValueError):
-        return {}
+        metrics = {}
+    metrics["networkAt"], metrics["network"] = fresh_network()
+    return metrics
 
 
 def panel_game_status():
     game = game_status()
     if game["online"]:
-        path = GAME / "local/panel-player-network.json"
-        try:
-            modified = path.stat().st_mtime_ns
-            if 0 <= time.time_ns() - modified < 15_000_000_000:
-                players = network_sample(path, modified)
-                game.update(names=list(players), count=len(players), network=players)
-        except (ValueError, OSError):
-            pass
+        stamp, players = fresh_network()
+        if stamp is not None:
+            game.update(names=list(players), count=len(players), network=players)
     return game
 
 
@@ -277,6 +295,19 @@ class Panel(BaseHTTPRequestHandler):
         if url.path in ASSETS:
             filename, mime = ASSETS[url.path]
             return self.response(200, (HERE / filename).read_bytes(), mime)
+        if url.path == "/api/disconnect":
+            query = parse_qs(url.query, keep_blank_values=True)
+            stamps, names = query.get("at", []), query.get("name", [])
+            if (len(stamps) != 1 or not re.fullmatch(r"[0-9]{1,13}", stamps[0])
+                    or len(names) != 1 or not re.fullmatch(r"[\w.-]{1,16}", names[0])):
+                return self.response(400, {"error": "无效的掉线时间或玩家名"})
+            try:
+                result = monitor.disconnect_detail(HISTORY_DB, int(stamps[0]), names[0])
+            except (OSError, sqlite3.Error):
+                return self.response(503, {"error": "暂时无法读取掉线采样"})
+            if result is None:
+                return self.response(404, {"error": "这条掉线记录已过期或不存在"})
+            return self.response(200, result)
         if url.path == "/api/performance/warning":
             values = parse_qs(url.query, keep_blank_values=True).get("at", [])
             if len(values) != 1 or not re.fullmatch(r"[0-9]{1,13}", values[0]):

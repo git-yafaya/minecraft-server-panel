@@ -69,17 +69,18 @@ const dropLabels = new Map([[flightDisconnect, '悬空过久'], ['Timed out', '�
 
 function drawDisconnects() {
   const history = lastDisconnects;
-  byId('activityHint').textContent = history ? '近 24 小时共 ' + history.total + ' 次，显示最近 ' + history.events.length + ' 条。点记录查看原文。'
+  byId('activityHint').textContent = history ? '近 24 小时共 ' + history.total + ' 次，显示最近 ' + history.events.length + ' 条。点记录查看原因和曲线。'
     : history === null ? '暂时无法读取掉线历史，稍后自动重试' : '正在读取掉线历史…';
   const key = JSON.stringify(history);
   if (key === disconnectKey) return;
   disconnectKey = key;
   const list = byId('disconnectList');
-  const open = new Set(Array.from(list.querySelectorAll('details[open]'), el => el.dataset.event));
+  const existing = new Map(Array.from(list.children, item => [item.dataset.event, item]));
   const items = (history?.events || []).map(({at, name, reason}) => {
+    const eventKey = at + '/' + name;
+    if (existing.has(eventKey)) return existing.get(eventKey);
     const item = make('li'), details = make('details'), summary = make('summary');
-    details.dataset.event = at + '/' + name;
-    details.open = open.has(details.dataset.event);
+    item.dataset.event = eventKey;
     const time = make('time', dropClock.format(at));
     time.dateTime = new Date(at).toISOString();
     summary.append(time, make('strong', name), make('span', dropLabels.get(reason) || '其他原因'));
@@ -88,11 +89,18 @@ function drawDisconnects() {
       const link = make('a', '查看模组飞行设置');
       link.href = '#world'; details.append(link);
     }
+    const comparison = make('div', undefined, 'drop-comparison');
+    details.append(comparison);
+    details.ontoggle = () => { if (details.open) loadDisconnectChart(comparison, at, name); };
     item.append(details);
     return item;
   });
   if (history && !items.length) items.push(make('li', '近 24 小时没有掉线记录', 'empty'));
-  list.replaceChildren(...items);
+  // 新掉线记录插到前面时，保留已展开曲线的游标和键盘焦点。
+  items.forEach((item, index) => {
+    if (list.children[index] !== item) list.insertBefore(item, list.children[index] || null);
+  });
+  while (list.children.length > items.length) list.lastElementChild.remove();
 }
 
 function drawActivity() {

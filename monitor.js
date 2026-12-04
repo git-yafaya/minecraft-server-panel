@@ -14,6 +14,110 @@ function nearestSample(rows, at) {
   return rows.reduce((best, row, i) => Math.abs(row.at - at) < Math.abs(rows[best].at - at) ? i : best, 0);
 }
 
+function makeDropSeries(box, rows, key, data, selectTime) {
+  const latency = key === 'ms';
+  const label = latency ? '玩家延迟' : '服务器 TPS';
+  const section = make('div', undefined, 'drop-series ' + key);
+  const head = make('div', undefined, 'drop-series-head'), value = make('span');
+  head.append(make('strong', label), value);
+  section.append(head);
+  box.append(section);
+  const valid = rows.filter(row => Number.isFinite(row[key]));
+  if (!valid.length) {
+    section.append(make('p', latency ? '这次连接没有延迟读数' : '这个时段没有 TPS 读数', 'drop-missing'));
+    return null;
+  }
+  const peak = Math.max(...valid.map(row => row[key]));
+  const limit = latency ? Math.max(25, Math.ceil(peak / 25) * 25) : Math.max(20, Math.ceil(peak));
+  const graph = make('div', undefined, 'drop-graph'), axis = make('div', undefined, 'drop-y');
+  axis.append(make('span', limit), make('span', '0'));
+  const svg = (tag, attrs) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [attr, val] of Object.entries(attrs)) el.setAttribute(attr, val);
+    return el;
+  };
+  const plot = svg('svg', {viewBox:'0 0 300 42', preserveAspectRatio:'none', role:'img',
+    'aria-label':label + '曲线，范围 0 至 ' + limit + (latency ? ' 毫秒' : ' TPS')});
+  const x = at => 300 * (at - data.start) / (data.end - data.start);
+  const y = reading => 40 - 38 * reading / limit;
+  let path = '', previous;
+  for (const row of rows) {
+    if (Number.isFinite(row[key])) {
+      const connect = previous && Number.isFinite(previous[key]) && row.at - previous.at <= data.interval * 1500;
+      const pos = x(row.at) + ' ' + y(row[key]);
+      // 单个样本也绘成点，间断处不跨线。
+      path += (connect ? 'L' : 'M') + pos + 'l0 .01';
+    }
+    previous = row;
+  }
+  const cursor = svg('line', {y1:0, y2:42, class:'drop-cursor'});
+  plot.append(svg('path', {d:path, class:'drop-line'}), cursor);
+  plot.onclick = event => {
+    const bounds = plot.getBoundingClientRect();
+    selectTime(data.start + (event.clientX - bounds.left) / bounds.width * (data.end - data.start));
+  };
+  graph.append(axis, plot); section.append(graph);
+  return at => {
+    cursor.setAttribute('x1', x(at)); cursor.setAttribute('x2', x(at));
+    const row = rows[nearestSample(rows, at)];
+    value.textContent = Math.abs(row.at - at) <= data.interval * 500 && Number.isFinite(row[key])
+      ? (latency ? row.ms + ' ms' : row.tps.toFixed(1) + ' TPS') + ' · ' + trendClock.format(row.at)
+      : '附近无读数';
+    return label + ' ' + value.textContent;
+  };
+}
+
+function drawDisconnectChart(box, data) {
+  const route = data.player.findLast(row => row.route);
+  const header = make('div', undefined, 'drop-chart-head');
+  header.append(make('strong', '掉线前 ' + (data.end - data.start) / 60000 + ' 分钟'), make('span', route
+    ? route.route + '入口 · 掉线前 ' + Math.ceil((data.end - route.at) / 1000) + ' 秒确认'
+    : data.player.length ? '入口未识别' : '入口未记录', 'drop-route'));
+  box.replaceChildren(header);
+  const range = make('input'), time = make('span'), label = make('label', undefined, 'drop-scrubber');
+  range.type = 'range'; range.min = 0; range.max = data.end - data.start; range.step = 1000;
+  range.setAttribute('aria-label', '对照采样时刻');
+  const readers = [];
+  function selectTime(at) {
+    range.value = Math.round((at - data.start) / 1000) * 1000;
+    const selected = data.start + Number(range.value);
+    time.textContent = '对照时刻 ' + trendClock.format(selected);
+    range.setAttribute('aria-valuetext', [time.textContent, ...readers.map(read => read(selected))].join('，'));
+  }
+  for (const [rows, key] of [[data.player, 'ms'], [data.server, 'tps']]) {
+    const read = makeDropSeries(box, rows, key, data, selectTime);
+    if (read) readers.push(read);
+  }
+  if (!readers.length) return;
+  const ends = make('div', undefined, 'drop-times');
+  ends.append(make('span', trendClock.format(data.start)), make('span', trendClock.format(data.end) + ' 掉线'));
+  label.append(time, range);
+  box.append(ends, label, make('p', '每 ' + data.interval + ' 秒记录已有读数，缺测处留白。', 'drop-note'));
+  range.oninput = () => selectTime(data.start + Number(range.value));
+  const last = data.player.findLast(row => Number.isFinite(row.ms)) || data.server.findLast(row => Number.isFinite(row.tps));
+  selectTime(last.at);
+}
+
+async function loadDisconnectChart(box, at, name) {
+  if (box.dataset.state) return;
+  box.dataset.state = 'loading';
+  box.textContent = '正在读取掉线前的采样…';
+  try {
+    const response = await fetch('/api/disconnect?' + new URLSearchParams({at, name}));
+    if (response.status === 404) {
+      box.dataset.state = 'expired';
+      box.textContent = '这条掉线记录已过期或不存在';
+      return;
+    }
+    if (!response.ok) throw new Error();
+    drawDisconnectChart(box, await response.json());
+    box.dataset.state = 'ready';
+  } catch {
+    delete box.dataset.state;
+    box.textContent = '暂时无法读取采样，收起后再点开可重试。';
+  }
+}
+
 function drawTrend() {
   const {width, height} = chart.getBoundingClientRect();
   if (!width || !height) return;

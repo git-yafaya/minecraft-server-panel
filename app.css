@@ -309,6 +309,28 @@ footer { padding-top: 15px; font-size: .74rem; }
 #disconnectList strong, .disconnect-raw { overflow-wrap: anywhere; }
 .disconnect-raw { margin: 2px 0 7px; color: var(--muted); font: .79rem/1.55 var(--mono); }
 #disconnectList a { display: inline-block; margin-bottom: 8px; color: var(--accent); font-size: .82rem; }
+.drop-comparison { margin: 2px 0 12px; padding: 10px; border-radius: 8px; background: var(--bg); color: var(--muted); font-size: .8rem; }
+.drop-chart-head, .drop-series-head, .drop-times { display: flex; align-items: baseline; justify-content: space-between; gap: 3px 8px; flex-wrap: wrap; }
+.drop-chart-head strong { color: var(--ink); }
+.drop-route, .drop-times, .drop-scrubber { font-size: .72rem; }
+.drop-series { margin-top: 10px; --series: var(--accent); }
+.drop-series.tps { --series: light-dark(#476499, #acc6f4); }
+.drop-series-head strong { color: var(--series); }
+.drop-series-head span, .drop-y, .drop-times, .drop-scrubber { font-variant-numeric: tabular-nums; }
+.drop-graph { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: stretch; margin-top: 4px; }
+.drop-y { display: flex; flex-direction: column; justify-content: space-between; padding-right: 6px; text-align: right; font-size: .65rem; }
+.drop-graph svg { display: block; width: 100%; height: 44px; border-block: 1px solid var(--border); cursor: crosshair; }
+.drop-line { stroke: var(--series); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.drop-cursor { stroke: var(--muted); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.drop-times { margin: 3px 0 0 2.5rem; }
+.drop-missing { padding-block: 4px; }
+.drop-scrubber { display: block; margin-top: 8px; }
+.drop-note { margin-top: 5px; font-size: .72rem; }
+.drop-scrubber input { display: block; width: calc(100% - 2.5rem); margin: 3px 0 0 2.5rem; accent-color: var(--accent); }
+@media (min-width: 861px) {
+  #workspace[data-view=access]:has(#activityDisconnects:checked) { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+}
+#disconnectList:has(details[open]) { max-height: clamp(25rem, 62vh, 37rem); }
 #playerActivity { margin: 0; padding: 0; list-style: none; }
 #playerActivity li:not(.empty) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--border); font-size: .84rem; }
 #playerActivity time { color: var(--muted); font: .75rem/1.5 var(--mono); }

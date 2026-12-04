@@ -12,7 +12,7 @@ Use the top navigation to switch between the console, performance history, playe
 
 **Command favorites** are stored in the current browser. Type a command, open 指令收藏 and choose 收藏当前输入. Click a saved command to fill the console draft, then press 发送 to execute. 移除 deletes a favorite.
 
-**Disconnect reasons.** Under 玩家与权限, open 掉线原因 in player activity. The panel reads server-reported disconnects from current and rotated game logs, keeps them locally for 24 hours, and shows the total and latest 30 records. Expand a record to see its original reason. Floating kicks link to the flight setting.
+**Disconnect reasons.** Under 玩家与权限, open 掉线原因 in player activity. The panel keeps server-reported disconnects locally for 24 hours and shows the total and latest 30 records. Expand an event for its original reason, the last confirmed Chengdu or Zaozhuang relay for that connection, and the player's KeepAlive latency alongside server TPS for the five minutes before disconnect. Click a chart or move the shared slider to compare readings by timestamp. The background sampler records available readings every 15 seconds, leaves gaps for missing data, and separates reconnects. Floating kicks link to the flight setting.
 
 **Modded flight.** Enable 模组飞行兼容 in world rules and save to allow sustained hovering online. Survival flight abilities still come from gameplay. The current world retains the choice, and `allow-flight` in `server.properties` sets the startup default. A flight-only change saves world metadata and checks both the live flag and the persisted setting.
 
