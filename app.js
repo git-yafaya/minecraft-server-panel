@@ -163,10 +163,28 @@ byId('opForm').onsubmit = async event => {
     if (field.value.trim() === name) field.value = '';
   }
 };
-byId('copy').onclick = async () => {
-  try { await navigator.clipboard.writeText(byId('address').textContent); notice('游戏地址已复制'); }
-  catch { notice('可选中游戏地址后复制', true); }
-};
+for (const row of document.querySelectorAll('.address')) {
+  const button = row.querySelector('button');
+  const address = row.querySelector('code');
+  const city = row.querySelector('strong').textContent;
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(address.textContent);
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(address);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (!document.execCommand('copy')) {
+        notice(city + '地址已选中，可按 ⌘C 或 Ctrl+C 复制', true);
+        return;
+      }
+      selection.removeAllRanges();
+    }
+    notice('已复制' + city + '入口 · ' + address.textContent);
+  };
+}
 search.oninput = level.onchange = drawLog;
 follow.onchange = () => { if (follow.checked) lines.scrollTop = lines.scrollHeight; };
 poll();

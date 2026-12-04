@@ -2,7 +2,7 @@
 
 [简体中文](README.md)
 
-On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:8765. The service listens on loopback and uses the Python 3 standard library.
+On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:8765. The service listens on loopback and uses the Python 3 standard library. The Chengdu (Tencent Cloud) and Zaozhuang (SakuraFrp) game addresses each have a Copy button for use in Minecraft.
 
 Search or filter the latest 400 log lines, send Minecraft console commands, and grant or revoke operator privileges. The panel polls about every 1.5 seconds. Command output appears in the game log. In offline mode, someone using an operator's name can receive that operator's privileges.
 
