@@ -15,10 +15,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 )
@@ -65,6 +65,16 @@ func varint(r io.ByteReader) (int, error) {
 	}
 	return 0, errors.New("状态包格式异常")
 }
+func statusHandshake(host string, port uint16) []byte {
+	body := binary.AppendUvarint([]byte{0, 0xff, 5}, uint64(len(host)))
+	body = append(body, host...)
+	body = binary.BigEndian.AppendUint16(body, port)
+	body = append(body, 1)
+	packet := binary.AppendUvarint(nil, uint64(len(body)))
+	packet = append(packet, body...)
+	return append(packet, 1, 0)
+}
+
 func queryGame(address string, ping bool) (statusReply, float64, error) {
 	var data statusReply
 	host, rawPort, e := net.SplitHostPort(address)
@@ -87,18 +97,15 @@ func queryGame(address string, ping bool) (statusReply, float64, error) {
 	if e = conn.SetDeadline(time.Now().Add(timeout)); e != nil {
 		return data, 0, e
 	}
-	body := []byte{0, 0xff, 5, byte(len(host))}
-	body = append(body, host...)
-	body = binary.BigEndian.AppendUint16(body, uint16(port))
-	body = append(body, 1)
-	packet := append([]byte{byte(len(body))}, body...)
-	packet = append(packet, 1, 0)
-	if _, e = conn.Write(packet); e != nil {
+	if _, e = conn.Write(statusHandshake(host, uint16(port))); e != nil {
 		return data, 0, e
 	}
 	r := bufio.NewReader(conn)
 	length, e := varint(r)
-	if e != nil || length <= 0 || length > 1<<20 {
+	if e != nil {
+		return data, 0, e
+	}
+	if length <= 0 || length > 1<<20 {
 		return data, 0, errors.New("状态包大小异常")
 	}
 	raw := make([]byte, length)
@@ -266,6 +273,8 @@ func (r *routeProbe) check(force bool) object {
 	} else {
 		var ne net.Error
 		switch {
+		case errors.Is(e, io.EOF), errors.Is(e, io.ErrUnexpectedEOF), errors.Is(e, syscall.ECONNRESET):
+			value["error"] = "连接已关闭，未收到完整的游戏服回包"
 		case errors.As(e, &ne) && ne.Timeout():
 			value["error"] = "连接或回包超时"
 		case errors.As(e, &ne):
@@ -306,42 +315,6 @@ func validPID(pid string) bool {
 	n, e := strconv.Atoi(pid)
 	return e == nil && n > 0 && strconv.Itoa(n) == pid
 }
-func relayPorts() map[int]string {
-	out, _ := run("", time.Second, "/usr/sbin/lsof", "-nP", "-a", "-c", "frpc", "-iTCP:25565", "-sTCP:ESTABLISHED", "-Fpn")
-	owners := relayOwners(out)
-	routes := map[int]string{}
-	if len(owners) == 0 {
-		return routes
-	}
-	pids := []string{}
-	for _, pid := range owners {
-		pids = append(pids, pid)
-	}
-	slices.Sort(pids)
-	out, _ = run("", time.Second, "/bin/ps", "-ww", "-p", strings.Join(slices.Compact(pids), ","), "-o", "pid=,comm=")
-	home, _ := os.UserHomeDir()
-	for line := range strings.SplitSeq(out, "\n") {
-		pid, path, ok := strings.Cut(strings.TrimSpace(line), " ")
-		if !ok {
-			continue
-		}
-		path = strings.TrimSpace(path)
-		city := ""
-		if path == filepath.Join(home, "Library/Application Support/frp-mc/frpc") {
-			city = "成都"
-		} else if strings.HasSuffix(path, "/SakuraLauncher.app/Contents/MacOS/natfrp-service.app/Contents/MacOS/frpc") {
-			city = "枣庄"
-		}
-		if city != "" {
-			for port, p := range owners {
-				if p == pid {
-					routes[port] = city
-				}
-			}
-		}
-	}
-	return routes
-}
 func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 	p.networkMu.Lock()
 	defer p.networkMu.Unlock()
@@ -351,7 +324,11 @@ func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 		return 0, nil, nil
 	}
 	stamp := st.ModTime().UnixNano()
-	if stamp == p.networkStamp {
+	settings, configErr := p.entrySettings()
+	if configErr != nil {
+		settings.Revision = -1
+	}
+	if stamp == p.networkStamp && settings.Revision == p.networkRevision {
 		return stamp / 1e6, p.network, p.networkNames
 	}
 	var rows []object
@@ -361,8 +338,9 @@ func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 	}
 	ports := map[int]string{}
 	if len(rows) > 0 {
-		ports = relayPorts()
+		ports = p.localRelays(true).ports
 	}
+	labels := settings.relayNames()
 	players := map[string]linkSample{}
 	names := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -375,8 +353,8 @@ func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 			sample.MS = &n
 		}
 		if port, ok := integer(row["port"]); ok {
-			if city, yes := ports[port]; yes {
-				sample.Route = &city
+			if name := labels[ports[port]]; name != "" {
+				sample.Route = &name
 			}
 		}
 		if _, present := players[name]; !present {
@@ -384,7 +362,7 @@ func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 		}
 		players[name] = sample
 	}
-	p.network, p.networkStamp, p.networkNames = players, t.UnixNano(), names
+	p.network, p.networkStamp, p.networkNames, p.networkRevision = players, t.UnixNano(), names, settings.Revision
 	return t.UnixMilli(), players, names
 }
 func (p *panel) resident(folder string) *float64 {

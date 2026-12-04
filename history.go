@@ -34,7 +34,9 @@ func openHistory(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS disconnects(at INTEGER,name TEXT,reason TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS player_joins(at INTEGER,name TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS player_samples(at INTEGER,name TEXT,ms INTEGER,route TEXT,PRIMARY KEY(at,name));
- CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);`)
+ CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS entry_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, settings TEXT);
+ INSERT OR IGNORE INTO entry_settings(id,revision) VALUES(1,0);`)
 	if e == nil {
 		var count int
 		e = db.QueryRow("SELECT count(*) FROM pragma_table_info('samples') WHERE name='tpsAt'").Scan(&count)

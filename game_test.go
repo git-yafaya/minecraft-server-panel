@@ -35,6 +35,9 @@ func TestMinecraftStatusAndPublicPing(t *testing.T) {
 			if _, e = io.CopyN(io.Discard, r, int64(size)+2); e != nil {
 				return
 			}
+			if title == "" {
+				return
+			}
 			body, _ := json.Marshal(object{"description": object{"text": title}, "players": object{"online": 1, "max": 20}, "version": object{"name": "1.21.1"}})
 			frame := append([]byte{0, byte(len(body))}, body...)
 			if len(frame) >= 128 {
@@ -61,6 +64,10 @@ func TestMinecraftStatusAndPublicPing(t *testing.T) {
 	a.addr = "127.0.0.1:1"
 	if r := a.check(false); r["online"] != true {
 		t.Fatal("cache lost")
+	}
+	closed := &routeProbe{addr: serveOnce("", false)}
+	if r := closed.check(true); r["online"] != false || r["error"] != "连接已关闭，未收到完整的游戏服回包" {
+		t.Fatal(r)
 	}
 	for _, conf := range []struct {
 		text string

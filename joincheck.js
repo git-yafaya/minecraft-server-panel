@@ -128,6 +128,17 @@ function compareClient(server, log, jars) {
 
 function startJoinCheck() {
   const el = id => document.getElementById(id), base = JSON.parse(el('baseline').textContent);
+  if (base.entries?.length) {
+    el('entryHeading').textContent = base.entryTitle;
+    for (const {name, provider, address, note} of base.entries) {
+      const item = document.createElement('li'), code = document.createElement('code');
+      code.textContent = address;
+      item.append([name, provider].filter(Boolean).join(' · ') + '　', code);
+      if (note) { const hint = document.createElement('small'); hint.textContent = note; item.append(hint); }
+      el('entryAddresses').append(item);
+    }
+    el('publicEntries').hidden = false;
+  }
   const server = base.mods;
   el('baselineInfo').textContent = '服务端 Minecraft ' + server.minecraft.version + ' · NeoForge ' + server.neoforge.version +
     ' · 清单导出于 ' + new Date(base.exported).toLocaleString('zh-CN');

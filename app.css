@@ -279,6 +279,22 @@ footer { padding-top: 15px; font-size: .74rem; }
 .reading::before { margin: 0 6px 1px 0; }
 .reading[data-state=up] { color: var(--good); }
 .reading[data-state=down] { color: var(--danger); }
+#routes-title, .address > span, .entry-note, .local-frp strong, #entryNotice { overflow-wrap: anywhere; }
+.routes > .cardhead > button { flex: none; }
+#entryList > .hint { margin: 12px 0; }
+.address .entry-note { grid-column: 1 / -1; color: var(--muted); font-size: .81rem; }
+.local-frp { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--border); }
+.local-frp h3 { font-size: .92rem; font-weight: 650; margin: 0; }
+.local-frp button { min-height: 28px; padding: 2px 8px; font-size: .75rem; }
+#frpClients { list-style: none; padding: 0; margin: 5px 0; }
+#frpClients li { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: 1px 7px; padding: 4px 0; }
+#frpClients strong { font-size: .84rem; }
+#frpClients small, #frpChecked { font-size: .73rem; color: var(--muted); font-weight: 400; }
+.frp-detail { grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
+.frp-state { font-size: .76rem; color: var(--muted); }
+.frp-state::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 100%; margin: 0 5px 1px 0; background: currentColor; }
+.frp-state[data-state=connected] { color: var(--good); }
+.frp-state[data-state=stopped] { color: var(--danger); }
 .probe-note { padding-top: 9px; border-top: 1px solid var(--border); font-size: .74rem; }
 .roster { margin-top: 12px; width: 100%; border-collapse: collapse; text-align: left; font-size: .85rem; }
 .roster th, .roster td { padding: 8px 5px; }
@@ -399,8 +415,8 @@ footer { padding-top: 15px; font-size: .74rem; }
 .protections .keep-rule { margin: 9px 0 2px; }
 .protections .hint { font-size: .78rem; }
 #heapHint { margin-bottom: 12px; }
-#rankDialog, #playerDialog { width: min(34rem, 94vw); max-height: 90dvh; overflow: auto; padding: 20px; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
-#rankDialog::backdrop, #playerDialog::backdrop { background: #071b1580; }
+#rankDialog, #playerDialog, #entryDialog { width: min(34rem, 94vw); max-height: 90dvh; overflow: auto; padding: 20px; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
+#rankDialog::backdrop, #playerDialog::backdrop, #entryDialog::backdrop { background: #071b1580; }
 #playerDialog { width: min(27rem, 94vw); }
 #playerLogs { margin: 12px 0 16px; }
 #playerDialog label { display: block; font-size: .875rem; font-weight: 550; }
@@ -455,4 +471,26 @@ footer { padding-top: 15px; font-size: .74rem; }
   .address button { min-height: 44px; }
   #powerActions button, .command button, .inputrow button, #ops button,
   .world-summary button, .settings-form button { min-height: 38px; }
+}
+
+#entryDialog { width: min(39rem, 95vw); padding: 0; overflow: hidden; }
+#entryForm { display: flex; flex-direction: column; max-height: 88dvh; }
+.entry-editor-head, .entry-editor-foot { flex: none; padding: 13px 20px; }
+.entry-editor-head { border-bottom: 1px solid var(--border); }
+.entry-editor-body { padding: 16px 20px; overflow: auto; overscroll-behavior: contain; }
+.entry-editor-body label { display: grid; align-content: start; gap: 4px; font-size: .81rem; font-weight: 550; color: var(--muted); }
+.entry-section-copy, .entry-inputs { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px 12px; }
+.entry-section-copy { grid-template-columns: minmax(7rem,1fr) minmax(0,2fr); margin-bottom: 10px; }
+.entry-editor-body input, .entry-editor-body select { width: 100%; min-height: 35px; padding: 5px 9px; font-size: .86rem; }
+.entry-wide { grid-column: 1 / -1; }
+.entry-fields { position: relative; min-width: 0; margin: 14px 0; padding: 20px 12px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.entry-fields legend { max-width: calc(100% - 4rem); padding: 0 4px; overflow-wrap: anywhere; font-size: .89rem; color: var(--ink); }
+.remove-entry { position: absolute; top: -14px; right: 10px; min-height: 24px; padding: 1px 8px; color: var(--danger); font-size: .75rem; }
+.entry-editor-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border); }
+.entry-editor-foot .hint { flex: 1; }
+#saveEntries { flex: none; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#saveEntries:hover { filter: brightness(.93); }
+@media (max-width: 520px) {
+  .entry-editor-head, .entry-editor-foot, .entry-editor-body { padding-inline: 12px; }
+  .entry-section-copy, .entry-inputs { grid-template-columns: minmax(0,1fr); }
 }

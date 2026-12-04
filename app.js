@@ -1,5 +1,6 @@
 'use strict';
 const byId = id => document.getElementById(id);
+const entryLabel = name => name.endsWith('入口') ? name : name + '入口';
 const lines = byId('lines');
 const follow = byId('follow');
 const search = byId('search');
@@ -643,55 +644,6 @@ byId('opForm').onsubmit = async event => {
     if (field.value.trim() === name) field.value = '';
   }
 };
-for (const row of document.querySelectorAll('.address')) {
-  const button = row.querySelector('button');
-  const address = row.querySelector('code');
-  const city = row.querySelector('strong').textContent;
-  const probe = row.querySelector('.probe'), reading = row.querySelector('.reading');
-  let timer;
-  async function measure(force) {
-    if (probe.disabled) return;
-    clearTimeout(timer);
-    probe.disabled = true;
-    reading.textContent = '正在检测…';
-    reading.dataset.state = '';
-    try {
-      const response = await fetch('/api/probe', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({route: row.dataset.route, force})
-      });
-      if (!response.ok) throw new Error();
-      const result = await response.json();
-      const checked = new Date(result.checked).toLocaleTimeString('zh-CN', {hour12:false});
-      reading.dataset.state = result.online ? 'up' : 'down';
-      reading.textContent = (result.online ? '可达 · ' + result.ms + ' ms' : '不通 · ' + result.error) + ' · ' + checked;
-    } catch {
-      reading.textContent = '检测未完成 · 无法获取面板结果';
-    } finally {
-      probe.disabled = false;
-      timer = setTimeout(() => measure(false), 60000);
-    }
-  }
-  probe.onclick = () => measure(true);
-  measure(false);
-  button.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(address.textContent);
-    } catch {
-      const range = document.createRange();
-      range.selectNodeContents(address);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      if (!document.execCommand('copy')) {
-        notice(city + '地址已选中，可按 ⌘C 或 Ctrl+C 复制', true);
-        return;
-      }
-      selection.removeAllRanges();
-    }
-    notice('已复制' + city + '入口 · ' + address.textContent);
-  };
-}
 search.oninput = level.onchange = drawLog;
 follow.onchange = () => { if (follow.checked) lines.scrollTop = lines.scrollHeight; };
 const viewLinks = [...document.querySelectorAll('.view-nav a')];

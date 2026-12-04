@@ -26,9 +26,9 @@ import (
 	"time"
 )
 
-//go:embed index.html app.css app.js console_tools.js rank_editor.js monitor.js joincheck.html joincheck.js
+//go:embed index.html app.css app.js routes.js console_tools.js rank_editor.js monitor.js joincheck.html joincheck.js
 var assets embed.FS
-var static = map[string]string{"/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
+var static = map[string]string{"/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/routes.js": "routes.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
 var modLine = regexp.MustCompile(`^\s+(.+?)\s+(\S+)\s+\(([a-z][a-z0-9_]+)\)\s*$`)
 
 func (p *panel) joinCheck() ([]byte, error) {
@@ -59,7 +59,15 @@ func (p *panel) joinCheck() ([]byte, error) {
 	if !done {
 		return nil, errors.New("当前日志还没有一次完整的 NeoForge 开服记录，请在正常开服完成后导出")
 	}
-	b, e := json.Marshal(object{"mods": mods, "exported": time.Now().Format(time.RFC3339)})
+	settings, e := p.entrySettings()
+	if e != nil {
+		return nil, e
+	}
+	publicEntries := make([]object, 0, len(settings.Entries))
+	for _, entry := range settings.Entries {
+		publicEntries = append(publicEntries, object{"name": entry.Name, "address": entry.Address, "provider": entry.Provider, "note": entry.Note})
+	}
+	b, e := json.Marshal(object{"mods": mods, "exported": time.Now().Format(time.RFC3339), "entryTitle": settings.Title, "entries": publicEntries})
 	if e != nil {
 		return nil, e
 	}
@@ -74,7 +82,7 @@ func (p *panel) joinCheck() ([]byte, error) {
 	return bytes.Replace(bytes.Replace(page, []byte("/* JOINCHECK_SCRIPT */"), script, 1), []byte("<!-- SERVER_MODS -->"), b, 1), nil
 }
 func newPanel(game string, db *sql.DB, port int, c gameControl) *panel {
-	return &panel{game: game, db: db, port: port, control: c, hostMiB: hostMemoryMiB(), operation: make(chan struct{}, 1), routes: map[string]*routeProbe{"chengdu": {addr: "132.232.207.124:25565"}, "zaozhuang": {addr: "frp-art.com:28032"}}}
+	return &panel{game: game, db: db, port: port, control: c, hostMiB: hostMemoryMiB(), operation: make(chan struct{}, 1), routes: map[string]*routeProbe{}}
 }
 func (p *panel) state(q url.Values) (object, error) {
 	config, e := p.settings()
@@ -241,7 +249,7 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 				fail(403, "仅允许本机面板发起操作")
 				return
 			}
-			if (path != "/api/action" && path != "/api/probe") || r.URL.RawQuery != "" {
+			if (path != "/api/action" && path != "/api/probe" && path != "/api/routes") || r.URL.RawQuery != "" {
 				fail(404, "接口不存在")
 				return
 			}
@@ -261,12 +269,25 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 				return
 			}
 			if path == "/api/probe" {
-				route := p.routes[str(b["route"])]
-				if route == nil {
-					fail(400, "未知游戏入口")
+				result, e := p.probeEntry(str(b["route"]), b["force"] == true)
+				if e != nil {
+					fail(checkInput(e), e.Error())
 					return
 				}
-				respond(200, route.check(b["force"] == true))
+				respond(200, result)
+				return
+			}
+			if path == "/api/routes" {
+				settings, e := p.saveEntries(b)
+				if errors.Is(e, errEntryConflict) {
+					fail(http.StatusConflict, e.Error())
+					return
+				}
+				if e != nil {
+					fail(checkInput(e), e.Error())
+					return
+				}
+				respond(200, settings)
 				return
 			}
 			status, msg, e := p.action(lifetime, b)
@@ -296,6 +317,15 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 				kind = "text/css"
 			}
 			send(200, kind, b)
+			return
+		}
+		if path == "/api/routes" {
+			settings, e := p.entrySettings()
+			if e != nil {
+				fail(503, "暂时无法读取联机入口设置")
+				return
+			}
+			respond(200, object{"settings": settings, "frp": p.localRelays(r.URL.Query().Get("refresh") == "1")})
 			return
 		}
 		if path == "/api/join-check.html" {

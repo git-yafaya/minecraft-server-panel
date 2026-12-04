@@ -9,6 +9,7 @@
   <script defer src="/console_tools.js"></script>
   <script defer src="/rank_editor.js"></script>
   <script defer src="/app.js"></script>
+  <script defer src="/routes.js"></script>
   <script defer src="/monitor.js"></script>
 </head>
 <body>
@@ -163,22 +164,14 @@
     </section>
 
     <section class="card routes" data-views="console" aria-labelledby="routes-title">
-      <h2 id="routes-title">联机入口</h2>
-      <div class="address" data-route="chengdu">
-        <span><strong>成都</strong> · 腾讯云</span>
-        <code>132.232.207.124:25565</code>
-        <button type="button" aria-label="复制成都入口地址">复制</button>
-        <button type="button" class="probe" aria-label="测速成都入口">测速</button>
-        <small class="reading" role="status">等待检测</small>
-      </div>
-      <div class="address" data-route="zaozhuang">
-        <span><strong>枣庄</strong> · 樱花</span>
-        <code>frp-art.com:28032</code>
-        <button type="button" aria-label="复制枣庄入口地址">复制</button>
-        <button type="button" class="probe" aria-label="测速枣庄入口">测速</button>
-        <small class="reading" role="status">等待检测</small>
-      </div>
-      <p class="hint probe-note">Mac mini 经公网入口往返 · 每分钟更新</p>
+      <div class="cardhead"><h2 id="routes-title">联机入口</h2>
+        <button type="button" id="editEntries" aria-haspopup="dialog" disabled>编辑入口</button></div>
+      <div id="entryList"><p class="hint">正在读取联机入口…</p></div>
+      <p class="hint probe-note" id="entryNotice" hidden></p>
+      <section class="local-frp" aria-labelledby="frpTitle">
+        <div class="cardhead"><h3 id="frpTitle">本机 frp</h3><button id="refreshFrp" type="button">刷新状态</button></div>
+        <ul id="frpClients"></ul><p class="hint" id="frpChecked">正在读取客户端状态…</p>
+      </section>
       <div class="join-export"><button type="button" id="exportJoinCheck">导出朋友进服自检页</button><small class="hint">把 HTML 文件发给朋友，双击即可离线检查。</small></div>
     </section>
     <section class="card people" data-views="console access" aria-labelledby="players-title">
@@ -306,5 +299,34 @@
     <p class="hint" id="rankFeedback" role="status"></p>
     <div class="rank-footer"><span id="rankCount"></span><button type="submit" id="rankSave" disabled>保存授权</button></div>
   </form></dialog>
+<dialog id="entryDialog" aria-labelledby="entryDialogTitle">
+  <form id="entryForm">
+    <div class="cardhead entry-editor-head"><h2 id="entryDialogTitle">编辑联机入口</h2>
+      <button type="button" id="closeEntries" aria-label="关闭入口编辑">关闭</button></div>
+    <div class="entry-editor-body">
+      <div class="entry-section-copy">
+        <label>区域标题<input id="editEntryTitle" required maxlength="48"></label>
+        <label>面板说明<input id="editEntryNote" maxlength="240" placeholder="可选，在入口列表下方显示"></label>
+      </div>
+      <p class="hint">隧道地址变更后，在这里同步。名称、标签、地址和进服说明会随朋友自检页导出。关联的客户端用于识别玩家入口。</p>
+      <div id="entryDrafts"></div>
+      <button type="button" id="addEntry">添加入口</button>
+    </div>
+    <div class="entry-editor-foot"><p class="hint" id="entryFeedback" role="status"></p>
+      <button type="button" id="reloadEntries" hidden>载入最新设置</button><button type="submit" id="saveEntries">保存设置</button></div>
+  </form>
+</dialog>
+<template id="entryTemplate">
+  <fieldset class="entry-fields">
+    <legend></legend><button type="button" class="remove-entry">移除</button>
+    <div class="entry-inputs">
+      <label>入口名称<input name="name" required maxlength="40"></label>
+      <label>线路标签<input name="provider" maxlength="48" placeholder="如 腾讯云"></label>
+      <label class="entry-wide">游戏地址<input name="address" required maxlength="260" spellcheck="false" autocapitalize="none" placeholder="mc.example.com:25565"></label>
+      <label>本机客户端<select name="relay"><option value="">不关联</option><option value="tencent">自建 frpc</option><option value="sakura">樱花 frpc</option></select></label>
+      <label class="entry-wide">进服说明<input name="note" maxlength="240" placeholder="可选，如 推荐华东玩家使用"></label>
+    </div>
+  </fieldset>
+</template>
 <output id="notice" role="status"></output>
 </body></html>

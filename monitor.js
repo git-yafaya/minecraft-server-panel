@@ -82,7 +82,7 @@ function drawNetworkChart(box, data) {
   const closed = data.closedAt !== null;
   const header = make('div', undefined, 'drop-chart-head');
   header.append(make('strong', (closed ? '掉线前 ' : '最近 ') + (data.end - data.start) / 60000 + ' 分钟'), make('span', route
-    ? route.route + '入口 · ' + (closed ? '掉线前 ' + Math.ceil((data.end - route.at) / 1000) + ' 秒确认' : trendClock.format(route.at) + ' 确认')
+    ? entryLabel(route.route) + ' · ' + (closed ? '掉线前 ' + Math.ceil((data.end - route.at) / 1000) + ' 秒确认' : trendClock.format(route.at) + ' 确认')
     : data.player.length ? '入口未识别' : '入口未记录', 'drop-route'));
   box.replaceChildren(header);
   const range = make('input'), time = make('span'), label = make('label', undefined, 'drop-scrubber');

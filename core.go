@@ -24,26 +24,30 @@ import (
 type object = map[string]any
 
 type panel struct {
-	game         string
-	db           *sql.DB
-	control      gameControl
-	port         int
-	hostMiB      int
-	operation    chan struct{}
-	progressMu   sync.RWMutex
-	progress     string
-	plan         maintenancePlan
-	networkMu    sync.Mutex
-	networkStamp int64
-	networkNames []string
-	network      map[string]linkSample
-	rssMu        sync.Mutex
-	rssFolder    string
-	rssAt        time.Time
-	rss          *float64
-	routes       map[string]*routeProbe
-	pointsMu     sync.Mutex
-	points       map[string]cachedPoint
+	game            string
+	db              *sql.DB
+	control         gameControl
+	port            int
+	hostMiB         int
+	operation       chan struct{}
+	progressMu      sync.RWMutex
+	progress        string
+	plan            maintenancePlan
+	networkMu       sync.Mutex
+	networkStamp    int64
+	networkRevision int64
+	networkNames    []string
+	network         map[string]linkSample
+	rssMu           sync.Mutex
+	rssFolder       string
+	rssAt           time.Time
+	rss             *float64
+	routesMu        sync.Mutex
+	routes          map[string]*routeProbe
+	relayMu         sync.Mutex
+	relays          relaySnapshot
+	pointsMu        sync.Mutex
+	points          map[string]cachedPoint
 }
 
 type inputError struct{ message string }
