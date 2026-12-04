@@ -44,8 +44,45 @@ button { padding: 5px 12px; min-height: 33px; font-size: .85rem; font-weight: 55
 button:not(:disabled):hover { background: var(--soft); border-color: var(--muted); }
 button:disabled { opacity: .43; cursor: not-allowed; }
 input, select { min-width: 0; }
-select { color-scheme: light dark; }
-:focus-visible:not(select) { outline: 2px solid var(--focus); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+/* 按钮和弹出的列表共用所在区域的配色。 */
+.console select {
+  --paper: var(--term-field); --ink: var(--term-text); --border: var(--term-line);
+  --muted: var(--term-muted); --soft: #304a3c; --accent: var(--mint); --focus: var(--mint);
+}
+select {
+  min-height: 34px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--paper); color: var(--ink); font: inherit; font-size: .85rem; font-weight: 500;
+  cursor: pointer;
+}
+select:enabled:hover { border-color: var(--muted); }
+select:disabled { opacity: .5; cursor: not-allowed; }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select, select::picker(select) { appearance: base-select; }
+  select { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; }
+  select:open { border-color: var(--accent); }
+  select::picker-icon {
+    content: ""; flex: none; width: 7px; height: 7px; margin: -3px 2px 0 0;
+    border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
+  select:open::picker-icon { transform: rotate(225deg); margin-block-start: 3px; }
+  select::picker(select) {
+    margin-block: 4px; padding: 4px; max-block-size: min(19rem, 45dvh); max-inline-size: calc(100vw - 16px);
+    overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 9px;
+    background: var(--paper); color: var(--ink); box-shadow: 0 6px 22px #071b1533;
+  }
+  select optgroup { color: var(--muted); font-size: .75rem; font-weight: 600; }
+  select optgroup + optgroup { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+  select option {
+    display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 5px 9px;
+    border-radius: 5px; color: var(--ink); font-size: .85rem; font-weight: 450; cursor: pointer;
+  }
+  select option:checked { color: var(--accent); background: var(--soft); font-weight: 650; }
+  select option::checkmark { content: "✓"; order: 1; margin-inline-start: auto; color: var(--accent); }
+  select option:is(:hover, :focus-visible) { background: var(--soft); }
+  select option:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
+}
 .hint, .empty, footer, #version, #sync { color: var(--muted); font-size: .82rem; }
 .hint { line-height: 1.55; }
 .card { min-width: 0; padding: 19px 20px; background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
@@ -211,8 +248,8 @@ footer { padding-top: 15px; font-size: .74rem; }
 .settings-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .settings-form legend { margin-bottom: 9px; padding: 0; }
 .distance-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 13px 0; }
-.distance-fields input, .distance-fields select { display: block; width: 100%; margin-top: 4px; }
-.distance-fields input { min-height: 35px; padding: 5px 8px; }
+.distance-fields input, .distance-fields select { width: 100%; margin-top: 4px; }
+.distance-fields input { display: block; min-height: 35px; padding: 5px 8px; }
 .keep-rule { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .87rem; }
 .keep-rule strong { font-weight: 550; }
 .protections { margin: 12px 0; padding: 11px 0; border-block: 1px solid var(--border); }
