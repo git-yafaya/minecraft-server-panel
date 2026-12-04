@@ -179,9 +179,14 @@
       </table>
     </section>
     <section class="card activity" data-views="access" aria-labelledby="activity-title" hidden>
-      <h2 id="activity-title">最近进出服</h2>
-      <p class="hint">取最近 400 行日志中的最新 10 条记录</p>
+      <div class="cardhead"><h2 id="activity-title">玩家记录</h2>
+        <div class="segments" role="radiogroup" aria-label="玩家记录类型">
+          <label><input type="radio" name="activityView" value="sessions" id="activitySessions" checked><span>进出服</span></label>
+          <label><input type="radio" name="activityView" value="disconnects" id="activityDisconnects"><span>掉线原因</span></label>
+        </div></div>
+      <p class="hint" id="activityHint">取最近 400 行日志中的最新 10 条记录</p>
       <ul id="playerActivity"><li class="empty">等待读取日志…</li></ul>
+      <ul id="disconnectList" aria-label="最近 24 小时掉线记录" hidden></ul>
     </section>
     <section class="card admins" data-views="access" aria-labelledby="ops-title" hidden>
       <div class="cardhead"><h2 id="ops-title">管理员</h2><span class="count" id="opCount">—</span></div>
@@ -212,6 +217,10 @@
             <div class="keep-rule"><strong id="keepLabel">死亡不掉落</strong><div class="segments" role="radiogroup" aria-labelledby="keepLabel">
                 <label><input type="radio" id="ruleKeep" name="keepInventory" value="true"><span>开启</span></label>
                 <label><input type="radio" id="ruleDrop" name="keepInventory" value="false"><span>关闭</span></label></div></div>
+            <div class="keep-rule flight-rule"><strong id="flightLabel">模组飞行兼容</strong><div class="segments" role="radiogroup" aria-labelledby="flightLabel">
+                <label><input type="radio" name="allowFlight" value="true"><span>开启</span></label>
+                <label><input type="radio" name="allowFlight" value="false"><span>关闭</span></label></div></div>
+            <p class="hint">开启后允许持续悬空。生存玩家的飞行能力仍由装备或技能提供。</p>
             <details class="protections" open><summary>保护与环境</summary>
               <div class="keep-rule"><strong id="protectExplosionBlocksLabel">爆炸方块保护</strong>
                 <div class="segments" role="radiogroup" aria-labelledby="protectExplosionBlocksLabel">

@@ -302,7 +302,8 @@ class Panel(BaseHTTPRequestHandler):
         if url.path == "/api/state":
             try:
                 operators = json.loads((GAME / "ops.json").read_text())
-                cursor = parse_qs(url.query).get("cursor", [""])[0]
+                query = parse_qs(url.query)
+                cursor = query.get("cursor", [""])[0]
                 world = worlds.settings(GAME)
                 game = panel_game_status()
                 game["processActive"] = game["online"] or worlds.session_live() or bool(worlds.holder(GAME / world["name"]))
@@ -315,11 +316,16 @@ class Panel(BaseHTTPRequestHandler):
                 world["hostMiB"] = jvm.HOST_MIB
                 permissions = ranks.status(GAME, world["name"], game["online"])
                 permissions["profiles"] = ranks.profiles(GAME, operators, permissions["members"])
-                return self.response(200, {"game": game, "ops": operators, "ranks": permissions,
-                                          "world": {**world, "rules": sample["rules"] if sample else None,
-                                                    "busy": worlds.LOCK.locked(),
-                                                    "progress": worlds.progress},
-                                          "log": log_update(GAME / "logs/latest.log", cursor)})
+                state = {"game": game, "ops": operators, "ranks": permissions,
+                         "world": {**world, "rules": sample["rules"] if sample else None,
+                                   "busy": worlds.LOCK.locked(), "progress": worlds.progress},
+                         "log": log_update(GAME / "logs/latest.log", cursor)}
+                if query.get("disconnects") == ["1"]:
+                    try:
+                        state["disconnects"] = monitor.recent_disconnects(HISTORY_DB)
+                    except (sqlite3.Error, OSError):
+                        state["disconnects"] = None
+                return self.response(200, state)
             except (ValueError, OSError):
                 return self.response(503, {"error": "暂时无法读取游戏数据"})
         self.response(404, {"error": "页面不存在"})

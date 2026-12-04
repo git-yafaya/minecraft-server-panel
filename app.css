@@ -296,6 +296,19 @@ footer { padding-top: 15px; font-size: .74rem; }
 }
 .player-link:hover:not(:disabled) { background: transparent; text-decoration-color: currentColor; }
 .activity .hint { margin: 5px 0 8px; }
+.activity .cardhead { flex-wrap: wrap; }
+#disconnectList { max-height: 25rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
+#disconnectList li:not(.empty) { border-top: 1px solid var(--border); }
+#disconnectList summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 12px;
+  align-items: center; gap: 7px; padding: 7px 2px; font-size: .83rem; cursor: pointer; }
+#disconnectList summary::-webkit-details-marker { display: none; }
+#disconnectList summary::after { content: ""; width: 6px; height: 6px; border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+#disconnectList details[open] summary::after { transform: rotate(45deg); }
+#disconnectList time { color: var(--muted); font: .74rem/1.5 var(--mono); }
+#disconnectList strong, .disconnect-raw { overflow-wrap: anywhere; }
+.disconnect-raw { margin: 2px 0 7px; color: var(--muted); font: .79rem/1.55 var(--mono); }
+#disconnectList a { display: inline-block; margin-bottom: 8px; color: var(--accent); font-size: .82rem; }
 #playerActivity { margin: 0; padding: 0; list-style: none; }
 #playerActivity li:not(.empty) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--border); font-size: .84rem; }
 #playerActivity time { color: var(--muted); font: .75rem/1.5 var(--mono); }
@@ -325,6 +338,7 @@ footer { padding-top: 15px; font-size: .74rem; }
 .distance-fields input { display: block; min-height: 35px; padding: 5px 8px; }
 .keep-rule { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .87rem; }
 .keep-rule strong { font-weight: 550; }
+.flight-rule { margin-block: 10px 4px; }
 .protections { margin: 12px 0; padding: 11px 0; border-block: 1px solid var(--border); }
 .protections summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
 .protections .keep-rule { margin: 9px 0 2px; }

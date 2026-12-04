@@ -23,12 +23,16 @@ def settings(game):
 
 def change_properties(game, updates):
     path = game / "server.properties"
-    text = path.read_text()
+    original = path.read_text()
+    text = original
     for key, value in updates.items():
         text, count = re.subn(r"^" + re.escape(key) + r"=.*$", lambda _: key + "=" + value, text, flags=re.M)
-        if count != 1:
+        if count == 0 and key == "allow-flight":
+            text += ("" if text.endswith("\n") else "\n") + f"{key}={value}\n"
+        elif count != 1:
             raise ValueError("配置项缺失或重复：" + key)
-    write_text_atomic(path, text)
+    if text != original:
+        write_text_atomic(path, text)
 
 
 def write_text_atomic(path, text):
@@ -109,7 +113,7 @@ def checked_rules(value):
     if type(value.get("keepInventory")) is not bool:
         raise ValueError("请选择死亡不掉落的开关状态")
     rules = {key: value[key] for key in ("mode", "difficulty", "keepInventory")}
-    for key in ("protectExplosionBlocks", "doFireTick", "mobGriefing"):
+    for key in ("protectExplosionBlocks", "doFireTick", "mobGriefing", "allowFlight"):
         if key in value:
             if type(value[key]) is not bool:
                 raise ValueError("保护选项必须是开关值")
@@ -126,6 +130,8 @@ def world_sample(game, name, *, newer_than=0):
             sample = json.load(file)
         if isinstance(sample, dict) and sample.get("world") == name:
             result = {"rules": checked_rules(sample)}
+            if type(sample.get("savedAllowFlight")) is bool:
+                result["savedAllowFlight"] = sample["savedAllowFlight"]
             for metric in ("tps", "mspt"):
                 number = sample.get(metric)
                 if type(number) in (float, int) and math.isfinite(number) and number >= 0:
@@ -157,25 +163,38 @@ def save_rules(game, name, requested, previous, send):
         for key in ("doFireTick", "mobGriefing"):
             if key in rules:
                 commands[key] = f"gamerule {key} " + str(rules[key]).lower()
-        if "protectExplosionBlocks" in rules:
-            value = "1b" if rules["protectExplosionBlocks"] else "0b"
-            commands["protectExplosionBlocks"] = "data modify storage mc_panel:settings protectExplosionBlocks set value " + value
+        for key in ("protectExplosionBlocks", "allowFlight"):
+            if key in rules:
+                value = "1b" if rules[key] else "0b"
+                commands[key] = f"data modify storage mc_panel:settings {key} set value {value}"
         expected = {**current, **rules}
-        with (game / "logs/latest.log").open(errors="replace") as log:
-            log.seek(0, 2)
-            for key, command in commands.items():
-                if rules[key] != current[key]:
+        changed = {key: cmd for key, cmd in commands.items() if rules[key] != current[key]}
+        if "allowFlight" in rules and changed.keys() <= {"allowFlight"}:
+            since = time.time_ns() if changed else 0
+            if changed:
+                send(changed["allowFlight"])
+            def flight_saved():
+                sample = world_sample(game, name, newer_than=since)
+                return sample and sample["rules"] == expected and sample.get("savedAllowFlight") is rules["allowFlight"]
+            wait_for(flight_saved, 30, "未确认飞行设置已生效并落盘，请查看面板当前值和服务端日志")
+        elif changed:
+            with (game / "logs/latest.log").open(errors="replace") as log:
+                log.seek(0, 2)
+                for command in changed.values():
                     send(command)
-            send("save-all flush")
-            sent_at = time.time_ns()
-            saved = False
-            def confirmed():
-                nonlocal saved
-                saved = saved or any("[net.minecraft.server.MinecraftServer/]: Saved the game" in line
-                                     for line in log.readlines())
-                return saved and live_rules(game, name, newer_than=sent_at) == expected
-            wait_for(confirmed, 45, "未确认全部规则生效并落盘，请核对面板当前值和控制台日志")
-        change_properties(game, {"gamemode": rules["mode"], "difficulty": rules["difficulty"]})
+                send("save-all flush")
+                sent_at = time.time_ns()
+                saved = False
+                def confirmed():
+                    nonlocal saved
+                    saved = saved or any("[net.minecraft.server.MinecraftServer/]: Saved the game" in line
+                                         for line in log.readlines())
+                    return saved and live_rules(game, name, newer_than=sent_at) == expected
+                wait_for(confirmed, 45, "未确认全部规则生效并落盘，请核对面板当前值和控制台日志")
+        defaults = {"gamemode": rules["mode"], "difficulty": rules["difficulty"]}
+        if "allowFlight" in rules:
+            defaults["allow-flight"] = str(rules["allowFlight"]).lower()
+        change_properties(game, defaults)
     finally:
         LOCK.release()
 

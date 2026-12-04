@@ -8,6 +8,7 @@ const command = byId('command');
 const history = [];
 let draft = '', historyIndex = 0, cursor = '', entries = [];
 let noticeTimer, playerKey, activityKey, operatorKey, lastSeverity = '';
+let lastDisconnects, disconnectKey;
 const make = (tag, text, className) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -61,8 +62,46 @@ byId('exportLog').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 };
 
+const dropClock = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+const flightDisconnect = 'Flying is not enabled on this server';
+const dropLabels = new Map([[flightDisconnect, '悬空过久'], ['Timed out', '连接超时'],
+  ['Disconnected', '连接已关闭'], ['Server closed', '服务器已关闭']]);
+
+function drawDisconnects() {
+  const history = lastDisconnects;
+  byId('activityHint').textContent = history ? '近 24 小时共 ' + history.total + ' 次，显示最近 ' + history.events.length + ' 条。点记录查看原文。'
+    : history === null ? '暂时无法读取掉线历史，稍后自动重试' : '正在读取掉线历史…';
+  const key = JSON.stringify(history);
+  if (key === disconnectKey) return;
+  disconnectKey = key;
+  const list = byId('disconnectList');
+  const open = new Set(Array.from(list.querySelectorAll('details[open]'), el => el.dataset.event));
+  const items = (history?.events || []).map(({at, name, reason}) => {
+    const item = make('li'), details = make('details'), summary = make('summary');
+    details.dataset.event = at + '/' + name;
+    details.open = open.has(details.dataset.event);
+    const time = make('time', dropClock.format(at));
+    time.dateTime = new Date(at).toISOString();
+    summary.append(time, make('strong', name), make('span', dropLabels.get(reason) || '其他原因'));
+    details.append(summary, make('p', reason, 'disconnect-raw'));
+    if (reason === flightDisconnect) {
+      const link = make('a', '查看模组飞行设置');
+      link.href = '#world'; details.append(link);
+    }
+    item.append(details);
+    return item;
+  });
+  if (history && !items.length) items.push(make('li', '近 24 小时没有掉线记录', 'empty'));
+  list.replaceChildren(...items);
+}
+
 function drawActivity() {
   if (byId('workspace').dataset.view !== 'access') return;
+  const drops = byId('activityDisconnects').checked;
+  byId('playerActivity').hidden = drops;
+  byId('disconnectList').hidden = !drops;
+  if (drops) { drawDisconnects(); return; }
+  byId('activityHint').textContent = '取最近 400 行日志中的最新 10 条记录';
   const recent = entries.filter(row => row.activity).slice(-10).reverse();
   const key = JSON.stringify([Boolean(entries.length), ...recent.map(row => row.raw)]);
   if (key === activityKey) return;
@@ -78,6 +117,11 @@ function drawActivity() {
   if (!items.length) items.push(make('li', entries.length ? '这段日志里没有进出服记录' : '等待读取日志…', 'empty'));
   byId('playerActivity').replaceChildren(...items);
 }
+
+for (const radio of document.querySelectorAll('[name=activityView]')) radio.onchange = () => {
+  window.history.replaceState(null, '', byId('activityDisconnects').checked ? '#access?activity=disconnects' : '#access');
+  drawActivity();
+};
 
 function updateRoster(game, names) {
   const rows = names.map(name => {
@@ -146,9 +190,11 @@ function drawPerformance(performance) {
 
 async function poll() {
   try {
-    const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor));
+    const wantDisconnects = byId('workspace').dataset.view === 'access' && byId('activityDisconnects').checked;
+    const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantDisconnects ? '&disconnects=1' : ''));
     if (!response.ok) throw new Error();
-    const {game, ops, ranks, log, world} = await response.json();
+    const {game, ops, ranks, log, world, disconnects} = await response.json();
+    if (wantDisconnects) lastDisconnects = disconnects ?? null;
     const state = game.processActive ? '游戏服等待响应' : '服务器已停服';
     byId('status').textContent = game.online ? '服务器在线' : state;
     for (const button of powerButtons) {
@@ -190,10 +236,12 @@ async function poll() {
       if (log.reset) { entries = []; lastSeverity = ''; }
       entries = entries.concat(log.lines.map(appendLog)).slice(-400);
       drawLog();
-      drawActivity();
     }
+    drawActivity();
     cursor = log.cursor;
   } catch {
+    lastDisconnects = null;
+    drawActivity();
     byId('status').textContent = '面板连接中断';
     byId('status').classList.remove('up');
     byId('sync').textContent = '等待重连';
@@ -228,7 +276,7 @@ async function submit(body, button, feedback) {
   finally { button.disabled = false; }
 }
 
-const ruleSwitches = ['keepInventory', 'protectExplosionBlocks', 'doFireTick', 'mobGriefing'];
+const ruleSwitches = ['keepInventory', 'allowFlight', 'protectExplosionBlocks', 'doFireTick', 'mobGriefing'];
 let lastRules, rulesWorld, savingRules = false;
 function drawRules(world, online) {
   const rules = world.rules;
@@ -544,7 +592,11 @@ function showView() {
     section.hidden = !section.dataset.views.split(' ').includes(view);
   }
   if (view === 'console') drawLog();
-  if (view === 'access') drawActivity();
+  if (view === 'access') {
+    const activity = new URLSearchParams(location.hash.split('?')[1]).get('activity');
+    byId(activity === 'disconnects' ? 'activityDisconnects' : 'activitySessions').checked = true;
+    drawActivity();
+  }
   window.updateMonitorView?.();
 }
 window.addEventListener('hashchange', () => {

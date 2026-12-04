@@ -17,19 +17,50 @@ class MonitorTests(unittest.TestCase):
     def test_log_cursor_rotation_partial_writes_and_false_positives(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'latest.log'
-            self.assertEqual(monitor.warning_rows(path, None), (None, []))
+            self.assertEqual(monitor.log_rows(path, None), (None, [], []))
             path.write_text(self.line.replace('thread/WARN', 'thread/INFO') +
                             self.line.replace("]: Can't", "]: <Alex> Can't") + self.line[:-8])
-            cursor, events = monitor.warning_rows(path, None)
+            cursor, events, _ = monitor.log_rows(path, None)
             self.assertEqual(events, [])
             with path.open('a') as log:
                 log.write(self.line[-8:])
-            end, events = monitor.warning_rows(path, cursor)
+            end, events, _ = monitor.log_rows(path, cursor)
             self.assertEqual(events, [(self.at, 2201, 44)])
-            self.assertEqual(monitor.warning_rows(path, end), (end, []))
+            self.assertEqual(monitor.log_rows(path, end), (end, [], []))
             path.rename(path.with_suffix('.old'))
             path.write_text(self.line)
-            self.assertEqual(monitor.warning_rows(path, end)[1], events)
+            self.assertEqual(monitor.log_rows(path, end)[1], events)
+
+    def test_disconnects_include_complete_server_events_and_deduplicate_rotated_logs(self):
+        line = ("[0512月2026 01:52:13.624] [Server thread/INFO] [net.minecraft.server.network.ServerGamePacketListenerImpl/]: "
+                "Alex lost connection: Flying is not enabled on this server\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            log, path = Path(tmp) / 'latest.log', Path(tmp) / 'history.db'
+            log.write_text(line.replace('Server thread/INFO', 'Worker thread/INFO') +
+                           line.replace('ServerGamePacketListenerImpl', 'MinecraftServer') +
+                           line.replace(']: Alex', ']: <Chat> Alex') + line[:-1])
+            cursor, _, drops = monitor.log_rows(log, None)
+            self.assertEqual(drops, [])
+            with log.open('a') as file:
+                file.write('\n' + line.replace('Alex lost', '小王 lost').replace('Flying is not enabled on this server', 'Timed out'))
+            _, _, drops = monitor.log_rows(log, cursor)
+            self.assertEqual(drops, [(self.at, 'Alex', 'Flying is not enabled on this server'), (self.at, '小王', 'Timed out')])
+            archived = log.with_name('2026-12-05-1.log.gz')
+            with gzip.open(archived, 'wt') as file:
+                file.write(line)
+            indexed, backfill = monitor.archived_disconnects(log, {}, self.at)
+            self.assertEqual(backfill, drops[:1])
+            self.assertEqual(monitor.archived_disconnects(log, indexed, self.at), (indexed, []))
+            with closing(sqlite3.connect(path)) as db:
+                monitor.setup(db)
+                older = [(self.at - i * 1000, 'Alex', 'Disconnected') for i in range(1, 40)]
+                monitor.record(db, self.at, {}, [], drops + backfill + older + [(self.at - monitor.DAY - 1, 'Old', 'Timed out')])
+                history = monitor.recent_disconnects(path, now=self.at)
+                self.assertEqual(history['total'], 41)
+                self.assertEqual(len(history['events']), 30)
+                self.assertEqual(history['events'][0]['reason'], drops[0][2])
+                monitor.record(db, self.at + monitor.DAY + 1, {}, [])
+                self.assertEqual(db.execute('SELECT count(*) FROM disconnects').fetchone()[0], 0)
 
     def test_retention_missing_samples_windows_and_deduplication(self):
         with tempfile.TemporaryDirectory() as tmp:

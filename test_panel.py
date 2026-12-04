@@ -124,9 +124,9 @@ class PanelTests(unittest.TestCase):
 
     def test_save_live_rules_and_detect_stale_requests(self):
         current = dict(mode='survival', difficulty='hard', keepInventory=True,
-                       doFireTick=True, mobGriefing=True, protectExplosionBlocks=False)
+                       doFireTick=True, mobGriefing=True, protectExplosionBlocks=False, allowFlight=False)
         desired = dict(mode='adventure', difficulty='normal', keepInventory=False,
-                       doFireTick=False, mobGriefing=False, protectExplosionBlocks=True)
+                       doFireTick=False, mobGriefing=False, protectExplosionBlocks=True, allowFlight=True)
         with tempfile.TemporaryDirectory() as tmp:
             game = Path(tmp)
             for directory in ('world', 'logs', 'local'):
@@ -159,15 +159,45 @@ class PanelTests(unittest.TestCase):
                                     'gamerule keepInventory false', 'gamerule doFireTick false',
                                     'gamerule mobGriefing false',
                                     'data modify storage mc_panel:settings protectExplosionBlocks set value 1b',
+                                    'data modify storage mc_panel:settings allowFlight set value 1b',
                                     'save-all flush'])
             self.assertIn('gamemode=adventure', props.read_text())
             self.assertIn('difficulty=normal', props.read_text())
+            self.assertIn('allow-flight=true\n', props.read_text())
             for bad in (dict(desired, mode='creative @a'), dict(desired, difficulty='unknown'),
-                        dict(desired, keepInventory='false'), dict(desired, protectExplosionBlocks=1)):
+                        dict(desired, keepInventory='false'), dict(desired, protectExplosionBlocks=1),
+                        dict(desired, allowFlight='false')):
                 with self.assertRaises(ValueError):
                     worlds.checked_rules(bad)
             panel.os.utime(sample, (1, 1))
             self.assertIsNone(worlds.live_rules(game, 'world'))
+
+    def test_flight_only_save_waits_for_live_and_persisted_value_without_chunk_flush(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            (game / 'world').mkdir()
+            (game / 'world/level.dat').touch()
+            (game / 'local').mkdir()
+            props = game / 'server.properties'
+            props.write_text('level-name=world\nview-distance=16\nsimulation-distance=12\ngamemode=survival\ndifficulty=hard\nallow-flight=false\n')
+            sample = game / 'local/panel-world-rules.json'
+            current = dict(mode='survival', difficulty='hard', keepInventory=True, allowFlight=False)
+            desired = dict(current, allowFlight=True)
+            def write(rules, saved):
+                sample.write_text(panel.json.dumps(dict(world='world', savedAllowFlight=saved, **rules)))
+            write(current, False)
+            sent = []
+            def wait(check, seconds, message):
+                write(desired, False)
+                self.assertFalse(check())
+                write(desired, True)
+                self.assertTrue(check())
+            with patch('worlds.wait_for', side_effect=wait):
+                worlds.save_rules(game, 'world', desired, current, sent.append)
+            self.assertEqual(sent, ['data modify storage mc_panel:settings allowFlight set value 1b'])
+            self.assertIn('allow-flight=true\n', props.read_text())
+            worlds.save_rules(game, 'world', desired, desired, sent.append)
+            self.assertEqual(len(sent), 1)
 
     def test_heap_file_edits_only_the_active_flags(self):
         original = '# -Xmx8G\n-Xms4G\n  -Xmx12G # max\n-XX:+UseG1GC\n'

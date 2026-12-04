@@ -12,6 +12,10 @@ Use the top navigation to switch between the console, performance history, playe
 
 **Command favorites** are stored in the current browser. Type a command, open 指令收藏 and choose 收藏当前输入. Click a saved command to fill the console draft, then press 发送 to execute. 移除 deletes a favorite.
 
+**Disconnect reasons.** Under 玩家与权限, open 掉线原因 in player activity. The panel reads server-reported disconnects from current and rotated game logs, keeps them locally for 24 hours, and shows the total and latest 30 records. Expand a record to see its original reason. Floating kicks link to the flight setting.
+
+**Modded flight.** Enable 模组飞行兼容 in world rules and save to allow sustained hovering online. Survival flight abilities still come from gameplay. The current world retains the choice, and `allow-flight` in `server.properties` sets the startup default. A flight-only change saves world metadata and checks both the live flag and the persisted setting.
+
 Server controls start the current world while the game is offline, stop it cleanly, or restart it with its existing settings. The panel stays available when the game is stopped. Segmented controls select log scrolling and keepInventory. Use Save rules to apply the latter.
 
 The performance readout samples Java process resident memory (RSS), actual server ticks per second and mean tick processing time about every five seconds. Unavailable readings show a dash. Edit the initial and maximum Java heap in GiB under startup settings, then save and restart the same world, or save and start it when offline. The panel updates the standalone `-Xms` and `-Xmx` lines in `user_jvm_args.txt` (M/G units) alongside the configured distances. Other JVM arguments are preserved.
@@ -26,7 +30,7 @@ Start the game with the macOS launcher in the adjacent `[1.21.1]新生异土服�
 
 The shortcuts query players, tick performance, difficulty, inventory retention, game time, world age and the allowlist. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Player presets also support position and level queries and allowlist edits. Enter a name or choose an online player. Edit it and press Send to run it.
 
-Run `python3 -m unittest -q` and `node --test test_console_tools.cjs` for tests or `python3 panel.py` to start the panel in the foreground.
+Run `python3 -m unittest -q` and `node --test test_*.cjs` for tests or `python3 panel.py` to start the panel in the foreground.
 
 The player list shows the game server's KeepAlive latency and identifies each relay from its active loopback connection. New logins can show a pending latency, and unmatched routes show as unknown. To redeploy the collector, copy `player_network.js` into the game's `kubejs/server_scripts/panel_player_network.js` and run `kubejs reload server-scripts` in the console. KubeJS updates `local/panel-player-network.json` and `local/panel-world-rules.json` about every five seconds. After 15 seconds without a fresh sample the panel falls back to the server list.
 
