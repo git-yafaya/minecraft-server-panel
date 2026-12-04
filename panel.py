@@ -266,11 +266,15 @@ class Panel(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("需要 JSON 对象")
                 return self.response(200, probe_route(body.get("route"), body.get("force") is True))
+            if isinstance(body, dict) and body.get("action") == "save-distances":
+                updates = worlds.distance_properties(body.get("view"), body.get("simulation"))
+                worlds.start(GAME, body.get("current"), send_command, lambda: game_status()["online"], updates)
+                return self.response(202, {"message": "已开始保存并重启当前存档"})
             if isinstance(body, dict) and body.get("action") == "new-world":
                 worlds.start(GAME, body.get("current"), send_command, lambda: game_status()["online"])
                 return self.response(202, {"message": "已开始切换存档"})
             if worlds.LOCK.locked():
-                raise RuntimeError("正在切换存档，请稍后发送命令")
+                raise RuntimeError("正在执行存档操作，请稍后发送命令")
             command = command_for(body)
             send_command(command)
             self.response(200, {"message": "已发送 /" + command})

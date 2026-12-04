@@ -6,7 +6,7 @@ On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:87
 
 Search or filter the latest 400 log lines, send Minecraft console commands, and grant or revoke operator privileges. The panel polls about every 1.5 seconds. Command output appears in the game log. In offline mode, someone using an operator's name can receive that operator's privileges.
 
-The world card shows the current folder, view distance and simulation distance. Confirming a new world stops the game and disconnects players. The panel starts a timestamped world using the existing server settings, enables keepInventory, waits for its first save, then moves the previous world to the Mac Trash. Progress and errors appear in the card.
+The world card shows the current folder, view distance and simulation distance. Enter distances from 3 to 32 and choose Save and restart to reload the current world. Players disconnect briefly during the restart. Confirming a new world stops the game and disconnects players. The panel starts a timestamped world using the existing server settings, enables keepInventory, waits for its first save, then moves the previous world to the Mac Trash. Progress and errors appear in the card.
 
 Start the game with the macOS launcher in the adjacent `[1.21.1]新生异土服务端` directory. It uses the `tno-mc` screen session. Closing the browser leaves both services running. Stop just the panel with `screen -S tno-panel -X quit`.
 

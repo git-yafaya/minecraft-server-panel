@@ -98,6 +98,39 @@ class PanelTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 worlds.current_folder(game, 'world')
 
+    def test_distance_validation(self):
+        self.assertEqual(worlds.distance_properties(3, 32), {'view-distance': '3', 'simulation-distance': '32'})
+        for invalid in (None, '16', 16.5, True, 2, 33):
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                worlds.distance_properties(16, invalid)
+
+    def test_distance_restart_reopens_same_world_and_recovers_failed_launch(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('worlds.stop_world') as stop, \
+                patch('worlds.launch_world') as launch, patch('worlds.session_live', return_value=False), \
+                patch('worlds.holder', return_value=''):
+            game = Path(tmp)
+            folder = game / 'existing'
+            folder.mkdir()
+            (folder / 'level.dat').write_bytes(b'world data')
+            (game / 'server.properties').write_text(
+                'level-name=existing\nview-distance=16\nsimulation-distance=12\ndifficulty=hard\n')
+            online = lambda: True
+            sent = []
+            worlds.restart(game, 'existing', sent.append, online, worlds.distance_properties(18, 10))
+            launch.assert_called_once_with(game, folder, online)
+            stop.assert_called_once_with(game, folder, sent.append, online)
+            self.assertEqual(worlds.settings(game), {'name':'existing', 'view':'18', 'simulation':'10'})
+            launch.reset_mock()
+            launch.side_effect = [RuntimeError('启动失败'), None]
+            with self.assertRaisesRegex(RuntimeError, '原区块距离恢复'):
+                worlds.restart(game, 'existing', sent.append, online, worlds.distance_properties(22, 15))
+            self.assertEqual(worlds.settings(game), {'name':'existing', 'view':'18', 'simulation':'10'})
+            self.assertEqual(launch.call_count, 2)
+            self.assertTrue(all(call.args[1] == folder for call in launch.call_args_list))
+            self.assertEqual((folder / 'level.dat').read_bytes(), b'world data')
+            self.assertIn('difficulty=hard', (game / 'server.properties').read_text())
+            self.assertEqual(sent, [])
+
     def test_stop_timeout_keeps_world_and_settings(self):
         with tempfile.TemporaryDirectory() as tmp, patch('worlds.holder', return_value='42'), \
                 patch('worlds.session_live', return_value=True), \

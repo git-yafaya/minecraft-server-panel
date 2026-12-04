@@ -103,6 +103,13 @@ async function poll() {
     byId('sync').textContent = '同步于 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
     const reset = byId('newWorld');
     reset.disabled = pendingWorld || world.busy || !game.online;
+    byId('distances').disabled = reset.disabled;
+    const loaded = JSON.stringify([world.name, world.view, world.simulation]);
+    if (loaded !== byId('distanceForm').dataset.loaded) {
+      byId('viewDistance').value = world.view;
+      byId('simulationDistance').value = world.simulation;
+      byId('distanceForm').dataset.loaded = loaded;
+    }
     reset.dataset.current = world.name;
     byId('worldInfo').textContent = world.name + ' · 视距 ' + world.view + ' · 模拟距离 ' + world.simulation;
     byId('worldProgress').textContent = world.progress;
@@ -119,6 +126,7 @@ async function poll() {
     byId('status').classList.remove('up');
     byId('sync').textContent = '等待重连';
     byId('newWorld').disabled = true;
+    byId('distances').disabled = true;
   } finally {
     setTimeout(poll, 1500);
   }
@@ -149,6 +157,22 @@ byId('newWorld').onclick = async event => {
   } finally {
     pendingWorld = false;
     button.disabled = true;
+  }
+};
+
+byId('distanceForm').onsubmit = async event => {
+  event.preventDefault();
+  const current = byId('newWorld').dataset.current;
+  const view = byId('viewDistance').valueAsNumber;
+  const simulation = byId('simulationDistance').valueAsNumber;
+  if (!confirm('保存视距 ' + view + '、模拟距离 ' + simulation + ' 并重启当前存档 ' + current + '？在线玩家会暂时断开。')) return;
+  pendingWorld = true;
+  byId('newWorld').disabled = true;
+  try {
+    await submit({action:'save-distances', current, view, simulation}, byId('saveDistances'));
+  } finally {
+    pendingWorld = false;
+    byId('distances').disabled = true;
   }
 };
 
