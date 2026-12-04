@@ -36,16 +36,16 @@ body { margin: 0; color: var(--ink); background: var(--bg); }
 h1, h2, p, dl, dd { margin: 0; }
 h1 { font-size: 1.35rem; line-height: 1.25; letter-spacing: -.035em; }
 h2, legend { font-size: 1.08rem; font-weight: 650; line-height: 1.4; }
-button, select, input { font: inherit; }
-button, select, input:not([type=radio]):not([type=checkbox]) {
+button, input { font: inherit; }
+button, input:not([type=radio]):not([type=checkbox]) {
   border: 1px solid var(--border); border-radius: 7px; color: var(--ink); background: var(--paper);
 }
 button { padding: 5px 12px; min-height: 33px; font-size: .85rem; font-weight: 550; cursor: pointer; }
 button:not(:disabled):hover { background: var(--soft); border-color: var(--muted); }
 button:disabled { opacity: .43; cursor: not-allowed; }
 input, select { min-width: 0; }
-select { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+select { color-scheme: light dark; }
+:focus-visible:not(select) { outline: 2px solid var(--focus); outline-offset: 3px; }
 .hint, .empty, footer, #version, #sync { color: var(--muted); font-size: .82rem; }
 .hint { line-height: 1.55; }
 .card { min-width: 0; padding: 19px 20px; background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
@@ -131,7 +131,7 @@ footer { padding-top: 15px; font-size: .74rem; }
   color: var(--term-text); font-size: .85rem; outline: none;
 }
 .console input::placeholder { color: var(--term-muted); }
-.console select, .console .shortcuts button, #exportLog {
+.console .shortcuts button, #exportLog {
   min-height: 32px; padding: 4px 8px; border: 1px solid var(--term-line); border-radius: 6px;
   color: var(--term-text); background: var(--term-field); font-size: .8rem;
 }
@@ -211,7 +211,8 @@ footer { padding-top: 15px; font-size: .74rem; }
 .settings-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .settings-form legend { margin-bottom: 9px; padding: 0; }
 .distance-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 13px 0; }
-.distance-fields input, .distance-fields select { display: block; width: 100%; min-height: 35px; margin-top: 4px; padding: 5px 8px; }
+.distance-fields input, .distance-fields select { display: block; width: 100%; margin-top: 4px; }
+.distance-fields input { min-height: 35px; padding: 5px 8px; }
 .keep-rule { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .87rem; }
 .keep-rule strong { font-weight: 550; }
 .protections { margin: 12px 0; padding: 11px 0; border-block: 1px solid var(--border); }
@@ -225,7 +226,7 @@ footer { padding-top: 15px; font-size: .74rem; }
 #playerLogs { margin: 12px 0 16px; }
 #playerDialog label { display: block; font-size: .875rem; font-weight: 550; }
 .player-command { display: flex; flex-wrap: wrap; gap: 6px; margin: 5px 0; }
-.player-command select { flex: 1 1 9rem; padding: 5px; }
+.player-command select { flex: 1 1 9rem; }
 #preparePlayer { background: var(--accent); color: var(--on-accent); }
 #rankForm { display: grid; gap: .65rem; }
 #rankForm label[for=rankSearch] { margin-top: .3rem; }
