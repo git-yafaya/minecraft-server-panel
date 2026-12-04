@@ -2,6 +2,10 @@
 
 [简体中文](README.md)
 
+Under **世界设置 → 存档恢复点**, back up the world while online or offline. Online backups use `save-all flush`, which can cause a short hitch. The panel copies the whole world on the same disk, retries if it changes during the copy, and verifies the ZIP before listing it in `存档恢复点/` beside the game directory. Select a point and confirm to restore. The panel validates the archive and saves a separate copy of the current progress before switching. Online restores stop and reopen the game. Offline restores leave it stopped.
+
+Under **控制台 → 联机入口**, export the standalone join-check HTML and send the file to players. They can open it offline and choose their instance's `logs/latest.log` or `mods` folder. The page compares game, loader, and mod versions against the server's last successful startup, with separate lists for handshake failures and one-sided mods. Logs include bundled mods. Folder checks read top-level JAR metadata. Export a fresh file after starting an updated pack.
+
 On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:8765. The service listens on loopback and uses the Python 3 standard library. The Chengdu (Tencent Cloud) and Zaozhuang (SakuraFrp) game addresses each have a Copy button for use in Minecraft. Each route is checked on opening the panel and every minute thereafter. Use its speed-test button to refresh individually. The panel verifies the server name and reports the Minecraft Ping/Pong round-trip time from the Mac through the public relay, with a timestamp.
 
 Use the top navigation to switch between the console, performance history, players and permissions, and world settings. The console groups logs with relay addresses and the online roster. Switching views preserves command drafts and unsaved settings.

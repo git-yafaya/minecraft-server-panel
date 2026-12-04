@@ -12,6 +12,8 @@ import time
 import unicodedata
 
 import worlds
+import backups
+import joincheck
 import jvm
 import monitor
 import ranks
@@ -274,12 +276,14 @@ def send_command(command):
 
 
 class Panel(BaseHTTPRequestHandler):
-    def response(self, status, value, mime="application/json"):
+    def response(self, status, value, mime="application/json", *, attachment=None):
         data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        if attachment:
+            self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
         self.end_headers()
@@ -292,6 +296,12 @@ class Panel(BaseHTTPRequestHandler):
         if not self.local_request():
             return self.response(403, {"error": "仅允许本机访问"})
         url = urlsplit(self.path)
+        if url.path == "/api/join-check.html":
+            try:
+                page = joincheck.export_page(GAME)
+            except (OSError, ValueError) as err:
+                return self.response(503, {"error": str(err)})
+            return self.response(200, page, "text/html", attachment="minecraft-join-check.html")
         if url.path in ASSETS:
             filename, mime = ASSETS[url.path]
             return self.response(200, (HERE / filename).read_bytes(), mime)
@@ -364,6 +374,11 @@ class Panel(BaseHTTPRequestHandler):
                         state["disconnects"] = monitor.recent_disconnects(HISTORY_DB)
                     except (sqlite3.Error, OSError):
                         state["disconnects"] = None
+                if query.get("backups") == ["1"]:
+                    try:
+                        state["backups"] = backups.listing(GAME)
+                    except OSError:
+                        state["backups"] = None
                 return self.response(200, state)
             except (ValueError, OSError):
                 return self.response(503, {"error": "暂时无法读取游戏数据"})
@@ -408,6 +423,17 @@ class Panel(BaseHTTPRequestHandler):
             if isinstance(body, dict) and body.get("action") == "new-world":
                 worlds.start(GAME, body.get("current"), worlds.reset, send_command, lambda: game_status()["online"])
                 return self.response(202, {"message": "已开始切换存档"})
+            if isinstance(body, dict) and body.get("action") in ("backup-world", "restore-world"):
+                common = (send_command, lambda: game_status()["online"])
+                if body["action"] == "backup-world":
+                    worlds.start(GAME, body.get("current"), backups.backup, *common)
+                    return self.response(202, {"message": "已开始备份当前存档"})
+                ident = body.get("point")
+                backups.point_path(GAME, ident)
+                if type(body.get("wasOnline")) is not bool:
+                    raise ValueError("请刷新后确认开服状态")
+                worlds.start(GAME, body.get("current"), backups.restore, *common, ident, body["wasOnline"])
+                return self.response(202, {"message": "正在校验所选恢复点"})
             if worlds.LOCK.locked():
                 raise RuntimeError("正在执行存档操作，请稍后发送命令")
             command = command_for(body)

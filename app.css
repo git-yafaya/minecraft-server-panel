@@ -368,6 +368,13 @@ footer { padding-top: 15px; font-size: .74rem; }
 .world-summary { margin-bottom: var(--gap); }
 .world-summary .hint { margin-top: 3px; overflow-wrap: anywhere; }
 .world-summary button { flex: none; }
+.recovery { margin-bottom: var(--gap); }
+.recovery .hint { margin-top: 7px; }
+.recovery-controls, .join-export { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; }
+.recovery-controls { margin-top: 12px; }
+.recovery-controls label { font-size: .875rem; font-weight: 550; }
+.recovery-controls select { max-width: 100%; }
+.join-export { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
 .settings-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .settings-form legend { margin-bottom: 9px; padding: 0; }

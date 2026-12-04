@@ -170,6 +170,7 @@
         <small class="reading" role="status">等待检测</small>
       </div>
       <p class="hint probe-note">Mac mini 经公网入口往返 · 每分钟更新</p>
+      <div class="join-export"><button type="button" id="exportJoinCheck">导出朋友进服自检页</button><small class="hint">把 HTML 文件发给朋友，双击即可离线检查。</small></div>
     </section>
     <section class="card people" data-views="console access" aria-labelledby="players-title">
       <div class="cardhead"><h2 id="players-title">在线玩家</h2><span class="count" id="playerCount">—</span></div>
@@ -219,6 +220,14 @@
       <div class="card world-summary"><div><h2 id="world-title">当前存档</h2><p id="worldInfo" class="hint">读取存档设置中…</p></div>
         <button type="button" id="newWorld" disabled>开启新档…</button>
       </div>
+      <section class="card recovery" aria-labelledby="recoveryTitle">
+        <div class="cardhead"><h2 id="recoveryTitle">存档恢复点</h2><button type="button" id="backupWorld" disabled>立即备份</button></div>
+        <p class="hint" id="recoveryStatus" role="status">正在读取恢复点…</p>
+        <div class="recovery-controls"><label for="recoveryPoint">选择恢复点</label>
+          <select id="recoveryPoint" disabled><option value="">暂无恢复点</option></select>
+          <button type="button" id="restoreWorld" disabled>恢复所选存档…</button>
+        </div><p class="hint">在线备份会保存玩家和区块，可能短暂卡顿。恢复前会为当前进度另存一份。</p>
+      </section>
       <div class="settings-grid">
         <form id="ruleForm" class="card settings-form"><fieldset id="rules" disabled><legend>游戏规则</legend>
             <p class="hint" id="ruleStatus">等待读取当前规则…</p>

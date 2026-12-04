@@ -223,9 +223,10 @@ function drawPerformance(performance) {
 async function poll() {
   try {
     const wantDisconnects = !byId('activityCard').hidden && byId('activityDisconnects').checked;
-    const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantDisconnects ? '&disconnects=1' : ''));
+    const wantBackups = byId('workspace').dataset.view === 'world';
+    const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantDisconnects ? '&disconnects=1' : '') + (wantBackups ? '&backups=1' : ''));
     if (!response.ok) throw new Error();
-    const {game, ops, ranks, log, world, disconnects} = await response.json();
+    const {game, ops, ranks, log, world, disconnects, backups} = await response.json();
     if (wantDisconnects) lastDisconnects = disconnects ?? null;
     const state = game.processActive ? '游戏服等待响应' : '服务器已停服';
     byId('status').textContent = game.online ? '服务器在线' : state;
@@ -262,6 +263,7 @@ async function poll() {
     reset.dataset.current = world.name;
     byId('worldInfo').textContent = world.name + ' · 视距 ' + world.view + ' · 模拟距离 ' + world.simulation;
     byId('worldProgress').textContent = world.progress;
+    if (wantBackups) drawBackups(backups, game, world);
     drawPlayers(game);
     drawOps(ops, ranks, world);
     if (log.reset || log.lines.length) {
@@ -280,6 +282,7 @@ async function poll() {
     drawPerformance(null);
     for (const button of powerButtons) button.disabled = true;
     byId('newWorld').disabled = true;
+    byId('backupWorld').disabled = byId('restoreWorld').disabled = true;
     byId('distances').disabled = true;
     byId('rules').disabled = true;
     byId('ruleStatus').textContent = '面板连接中断';
@@ -352,6 +355,59 @@ byId('ruleForm').onsubmit = async event => {
 };
 
 let pendingWorld = false;
+let lastBackupList, backupOnline = false;
+function drawBackups(data, game, world) {
+  const select = byId('recoveryPoint'), label = byId('recoveryStatus');
+  const points = data?.points || [];
+  const stamp = point => new Date(point.at).toLocaleString('zh-CN', {hour12:false});
+  if (JSON.stringify(points) !== lastBackupList) {
+    const selected = select.value;
+    lastBackupList = JSON.stringify(points);
+    select.replaceChildren();
+    for (const point of points) {
+      const size = (point.bytes / 1048576).toLocaleString('zh-CN', {maximumFractionDigits:1});
+      const kind = point.reason === 'before-restore' ? '恢复前' : '手动';
+      select.add(new Option(stamp(point) + ' · ' + point.world + ' · ' + size + ' MiB · ' + kind, point.id));
+    }
+    if (!points.length) select.add(new Option('暂无恢复点', ''));
+    if (points.some(point => point.id === selected)) select.value = selected;
+  }
+  label.textContent = !data ? '暂时无法读取恢复点列表。' : points.length ?
+    '共 ' + points.length + ' 个恢复点，最近一次备份于 ' + stamp(points[0]) + '。' : '还没有恢复点，可以从当前存档创建第一份。';
+  if (data?.damaged) label.textContent += ' 另有 ' + data.damaged + ' 份备份索引损坏。';
+  const busy = pendingWorld || world.busy || (game.processActive && !game.online);
+  backupOnline = game.online;
+  byId('backupWorld').disabled = busy;
+  select.disabled = byId('restoreWorld').disabled = busy || !points.length;
+}
+for (const id of ['backupWorld', 'restoreWorld']) byId(id).onclick = async event => {
+  const button = event.currentTarget, current = byId('newWorld').dataset.current;
+  if (button.disabled || pendingWorld || !current) return;
+  const body = {action:'backup-world', current};
+  if (id === 'restoreWorld') {
+    const select = byId('recoveryPoint');
+    if (!select.value || !confirm('将 ' + current + ' 恢复到 ' + select.selectedOptions[0].text + '？\n' +
+      (backupOnline ? '将保存并停服，在线玩家会断开。恢复完成后自动开服。' : '恢复完成后保持停服。') + '\n当前进度会另存为恢复点。')) return;
+    Object.assign(body, {action:'restore-world', point:select.value, wasOnline:backupOnline});
+  }
+  pendingWorld = true;
+  try { await submit(body, button, byId('recoveryStatus')); }
+  finally { pendingWorld = false; button.disabled = true; }
+};
+byId('exportJoinCheck').onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/join-check.html');
+    if (!response.ok) throw Error((await response.json()).error);
+    const url = URL.createObjectURL(await response.blob());
+    const link = make('a'); link.href = url; link.download = '新生异土-朋友进服自检.html';
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    notice('自检页已导出，可以把 HTML 文件发给朋友');
+  } catch (error) { notice(error.message || '导出失败，请再试一次', true); }
+  finally { button.disabled = false; }
+};
 const powerButtons = byId('powerActions').querySelectorAll('button');
 byId('powerActions').onclick = async event => {
   const button = event.target.closest('button[data-power]');
