@@ -47,32 +47,47 @@
           <label><input type="radio" name="scrollMode"><span>暂停滚动</span></label></div></div>
       <div class="tools">
         <label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label>
-        <select id="level" aria-label="日志级别"><option value="">全部级别</option><option>INFO</option><option>WARN</option><option>ERROR</option><option>DEBUG</option></select>
+        <select id="level" aria-label="日志级别">
+          <button type="button"><selectedcontent></selectedcontent></button>
+          <option value="">全部级别</option>
+          <option value="INFO"><span class="level-code">INFO</span></option>
+          <option value="WARN"><span class="level-code warn">WARN</span></option>
+          <option value="ERROR"><span class="level-code error">ERROR</span></option>
+          <option value="DEBUG"><span class="level-code debug">DEBUG</span></option>
+        </select>
         <button type="button" id="exportLog" title="下载当前筛选结果的原始日志" disabled>导出日志</button>
       </div>
       <div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
       <form id="commandForm" class="command">
         <label class="command-line"><span aria-hidden="true">›</span><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令…" aria-label="服务器命令" required></label>
         <select id="preset" aria-label="选择要填入输入框的指令">
-          <option value="">填入指令…</option>
-          <optgroup label="世界和存档">
-            <option value="save-all flush">立即保存世界</option>
-            <option value="time set night">切换夜晚</option>
-            <option value="weather rain">切换雨天</option>
-            <option value="gamerule doDaylightCycle false">暂停昼夜交替</option>
-            <option value="gamerule doDaylightCycle true">恢复昼夜交替</option>
-            <option value="time set day">切换白天</option>
-            <option value="weather clear">切换晴天</option>
-            <option value="gamerule keepInventory true">开启死亡不掉落</option>
-            <option value="gamerule keepInventory false">关闭死亡不掉落</option>
-          </optgroup>
-          <optgroup label="玩家">
-            <option value="say " data-hint="请输入公告内容">全服公告</option>
+          <option value="" selected hidden>填入指令</option>
+          <optgroup label="玩家查询">
+            <legend>玩家查询</legend>
             <option value="data get entity &lt;玩家&gt; Pos">查询玩家坐标</option>
             <option value="data get entity &lt;玩家&gt; Dimension">查询所在维度</option>
             <option value="data get entity &lt;玩家&gt; Health">查询生命值</option>
             <option value="data get entity &lt;玩家&gt; foodLevel">查询饱食度</option>
             <option value="experience query &lt;玩家&gt; levels">查询玩家等级</option>
+          </optgroup>
+          <optgroup label="时间与天气">
+            <legend>时间与天气</legend>
+            <option value="time set day">切换白天</option>
+            <option value="time set night">切换夜晚</option>
+            <option value="weather clear">切换晴天</option>
+            <option value="weather rain">切换雨天</option>
+            <option value="gamerule doDaylightCycle false">暂停昼夜交替</option>
+            <option value="gamerule doDaylightCycle true">恢复昼夜交替</option>
+          </optgroup>
+          <optgroup label="存档与规则">
+            <legend>存档与规则</legend>
+            <option value="save-all flush">立即保存世界</option>
+            <option value="gamerule keepInventory true">开启死亡不掉落</option>
+            <option value="gamerule keepInventory false">关闭死亡不掉落</option>
+          </optgroup>
+          <optgroup label="玩家管理">
+            <legend>玩家管理</legend>
+            <option value="say " data-hint="请输入公告内容">全服公告</option>
             <option value="gamemode survival &lt;玩家&gt;">将玩家切换为生存</option>
             <option value="gamemode spectator &lt;玩家&gt;">将玩家切换为旁观</option>
             <option value="gamemode creative &lt;玩家&gt;">将玩家切换为创造</option>

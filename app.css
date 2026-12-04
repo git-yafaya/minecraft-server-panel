@@ -18,6 +18,8 @@
   --term-text: #e2ece5;
   --term-muted: #acbfb0;
   --mint: #ace3b6;
+  --log-warn: #efc783;
+  --log-error: #ffa99c;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", monospace;
   --gap: clamp(14px, 1.65vw, 22px);
   font: 16px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -46,42 +48,77 @@ button:disabled { opacity: .43; cursor: not-allowed; }
 input, select { min-width: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
-/* 按钮和弹出的列表共用所在区域的配色。 */
+/* 控制台的浮层取终端配色，设置和玩家窗口沿用卡片配色。 */
 .console select {
   --paper: var(--term-field); --ink: var(--term-text); --border: var(--term-line);
-  --muted: var(--term-muted); --soft: #304a3c; --accent: var(--mint); --focus: var(--mint);
+  --muted: var(--term-muted); --accent: var(--mint); --on-accent: var(--term);
+  --focus: var(--mint); --menu-surface: color-mix(in srgb, var(--term-field) 76%, var(--term-bar));
 }
 select {
-  min-height: 34px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 7px;
-  background: var(--paper); color: var(--ink); font: inherit; font-size: .85rem; font-weight: 500;
-  cursor: pointer;
+  --menu-surface: var(--paper);
+  --menu-hover: color-mix(in srgb, var(--ink) 7%, var(--menu-surface));
+  --menu-selected: color-mix(in srgb, var(--accent) 14%, var(--menu-surface));
+  min-height: 35px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--paper); color: var(--ink); font: inherit; font-size: .85rem; font-weight: 500; cursor: pointer;
 }
-select:enabled:hover { border-color: var(--muted); }
+select:enabled:hover { border-color: color-mix(in srgb, var(--muted) 65%, var(--border)); }
 select:disabled { opacity: .5; cursor: not-allowed; }
+#level { width: 7rem; }
 @supports (appearance: base-select) and selector(::picker(select)) {
   select, select::picker(select) { appearance: base-select; }
-  select { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; }
-  select:open { border-color: var(--accent); }
+  select { display: inline-flex; align-items: center; gap: 8px; text-align: start; }
+  select:enabled:open { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent); }
   select::picker-icon {
-    content: ""; flex: none; width: 7px; height: 7px; margin: -3px 2px 0 0;
+    content: ""; flex: none; width: 6px; height: 6px; margin: -3px 2px 0 auto;
     border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
   }
-  select:open::picker-icon { transform: rotate(225deg); margin-block-start: 3px; }
+  select:open::picker-icon { transform: rotate(225deg); margin-block-start: 3px; border-color: var(--accent); }
   select::picker(select) {
-    margin-block: 4px; padding: 4px; max-block-size: min(19rem, 45dvh); max-inline-size: calc(100vw - 16px);
-    overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 9px;
-    background: var(--paper); color: var(--ink); box-shadow: 0 6px 22px #071b1533;
+    margin-block: 5px; padding: 5px; max-block-size: min(23rem, calc(50dvh - 2rem)); max-inline-size: calc(100vi - 24px);
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--muted) 52%, transparent) transparent;
+    border: 1px solid color-mix(in srgb, var(--muted) 27%, var(--border)); border-radius: 11px;
+    background: var(--menu-surface); color: var(--ink); box-shadow: 0 2px 5px #071b1514, 0 10px 26px #071b152b;
   }
-  select optgroup { color: var(--muted); font-size: .75rem; font-weight: 600; }
-  select optgroup + optgroup { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
   select option {
-    display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 5px 9px;
-    border-radius: 5px; color: var(--ink); font-size: .85rem; font-weight: 450; cursor: pointer;
+    display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px;
+    border-radius: 6px; color: var(--ink); font-family: inherit; font-size: .85rem;
+    font-style: normal; font-weight: 500; line-height: 1.4; cursor: pointer;
   }
-  select option:checked { color: var(--accent); background: var(--soft); font-weight: 650; }
-  select option::checkmark { content: "✓"; order: 1; margin-inline-start: auto; color: var(--accent); }
-  select option:is(:hover, :focus-visible) { background: var(--soft); }
+  select option:is(:hover, :focus-visible) { background: var(--menu-hover); }
+  select option:checked { color: var(--accent); background: var(--menu-selected); font-weight: 600; }
+  select option::checkmark {
+    content: "✓"; order: 1; margin-inline-start: auto; padding: 0; width: 15px; height: 15px; text-align: center;
+    border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 700 11px/15px system-ui;
+  }
   select option:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
+  #level::picker(select) { min-inline-size: 9rem; }
+  .level-code { display: inline-flex; align-items: center; gap: 8px; font: 550 .79rem/1.5 var(--mono); }
+  .level-code::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, var(--mint)); }
+  .level-code.warn { --dot: var(--log-warn); }
+  .level-code.error { --dot: var(--log-error); }
+  .level-code.debug { --dot: var(--term-muted); }
+  #preset::picker(select) { inline-size: min(19rem, calc(100vi - 24px)); }
+  #playerCommand::picker(select) { min-inline-size: min(19rem, calc(100vi - 24px)); }
+  #preset optgroup + optgroup { margin-top: 5px; border-top: 1px solid var(--border); }
+  #preset optgroup > legend {
+    padding: 7px 10px 4px; color: var(--muted); font: inherit; font-size: .72rem; font-weight: 600;
+  }
+  :is(#preset, #playerCommand) option {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding-block: 7px;
+  }
+  :is(#preset, #playerCommand) option::after {
+    content: "/" attr(value) / ""; grid-column: 1; grid-row: 2; color: var(--muted);
+    font: 400 .72rem/1.4 var(--mono); overflow-wrap: anywhere; white-space: normal;
+  }
+  :is(#preset, #playerCommand) option::checkmark { grid-column: 2; grid-row: 1 / 3; }
+  #targetPlayer option[value=""] { display: none; }
+  @media (min-width: 651px) {
+    #preset::picker(select) { position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+  }
+  @media (pointer: coarse) {
+    select, select option { min-height: 44px; }
+  }
 }
 .hint, .empty, footer, #version, #sync { color: var(--muted); font-size: .82rem; }
 .hint { line-height: 1.55; }
@@ -176,8 +213,8 @@ footer { padding-top: 15px; font-size: .74rem; }
 .entry { display: grid; grid-template-columns: 12ch 5ch minmax(0, 1fr); gap: 8px; padding: 3px 15px; border-bottom: 1px solid #ffffff08; }
 .entry time, .logempty { color: var(--term-muted); }
 .entry b { font-weight: 600; color: var(--mint); }
-.entry .warn { color: #efc783; }
-.entry .error { color: #ffa99c; }
+.entry .warn { color: var(--log-warn); }
+.entry .error { color: var(--log-error); }
 .entry .message { white-space: pre-wrap; overflow-wrap: anywhere; }
 .logempty { padding: 12px; }
 .command { flex-wrap: wrap; padding: 11px 15px; border-top: 1px solid var(--term-line); background: var(--term-bar); }
