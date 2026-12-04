@@ -97,11 +97,12 @@ main { padding-block: var(--gap) 14px; }
 #workspace { display: grid; align-items: start; gap: var(--gap); margin-top: var(--gap); }
 #workspace[data-view=console], #workspace[data-view=access] { grid-template-columns: minmax(0, 1fr) minmax(290px, 30%); }
 #workspace[data-view=console] { grid-template-areas: "console routes" "console people"; grid-template-rows: auto 1fr; }
-#workspace[data-view=access] { grid-template-areas: "admins people"; }
+#workspace[data-view=access] { grid-template-areas: "admins people" "admins activity"; grid-template-rows: auto 1fr; }
 #workspace[data-view=world] { grid-template-columns: minmax(0, 1fr); }
 .console { grid-area: console; }
 .routes { grid-area: routes; }
 .people { grid-area: people; }
+.activity { grid-area: activity; }
 .admins { grid-area: admins; }
 footer { padding-top: 15px; font-size: .74rem; }
 
@@ -110,6 +111,8 @@ footer { padding-top: 15px; font-size: .74rem; }
 .console-head, .tools, .command, .shortcuts { display: flex; align-items: center; gap: 8px; }
 .console-head { padding: 15px 17px 11px; justify-content: space-between; background: var(--term-bar); }
 .console-head h2 { color: var(--term-text); }
+.log-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
+#logCount { color: var(--term-muted); font: .74rem/1.5 var(--mono); }
 .segments { display: inline-flex; padding: 2px; gap: 2px; border-radius: 7px; background: var(--soft); color: var(--muted); }
 .segments label { position: relative; cursor: pointer; }
 .segments input { position: absolute; width: 1px; height: 1px; opacity: 0; }
@@ -128,7 +131,7 @@ footer { padding-top: 15px; font-size: .74rem; }
   color: var(--term-text); font-size: .85rem; outline: none;
 }
 .console input::placeholder { color: var(--term-muted); }
-.console select, .console .shortcuts button {
+.console select, .console .shortcuts button, #exportLog {
   min-height: 32px; padding: 4px 8px; border: 1px solid var(--term-line); border-radius: 6px;
   color: var(--term-text); background: var(--term-field); font-size: .8rem;
 }
@@ -176,6 +179,17 @@ footer { padding-top: 15px; font-size: .74rem; }
 .roster tbody th { font-weight: 600; overflow-wrap: anywhere; }
 .roster tbody td { color: var(--muted); }
 .roster .latency { font: .79rem/1.5 var(--mono); white-space: nowrap; }
+.player-link {
+  min-height: 28px; max-width: 100%; padding: 2px 0; text-align: left; overflow-wrap: anywhere;
+  border: 0; color: var(--accent); background: transparent; font: inherit; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border);
+}
+.player-link:hover:not(:disabled) { background: transparent; text-decoration-color: currentColor; }
+.activity .hint { margin: 5px 0 8px; }
+#playerActivity { margin: 0; padding: 0; list-style: none; }
+#playerActivity li:not(.empty) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--border); font-size: .84rem; }
+#playerActivity time { color: var(--muted); font: .75rem/1.5 var(--mono); }
+#playerActivity .player-link { justify-self: start; }
 .empty { padding: 10px 0; }
 .admins #rankStatus { margin-top: 7px; }
 #ops { margin-top: 12px; }
@@ -205,8 +219,14 @@ footer { padding-top: 15px; font-size: .74rem; }
 .protections .keep-rule { margin: 9px 0 2px; }
 .protections .hint { font-size: .78rem; }
 #heapHint { margin-bottom: 12px; }
-#rankDialog { width: min(34rem, 94vw); max-height: 90dvh; overflow: auto; padding: 20px; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
-#rankDialog::backdrop { background: #071b1580; }
+#rankDialog, #playerDialog { width: min(34rem, 94vw); max-height: 90dvh; overflow: auto; padding: 20px; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
+#rankDialog::backdrop, #playerDialog::backdrop { background: #071b1580; }
+#playerDialog { width: min(27rem, 94vw); }
+#playerLogs { margin: 12px 0 16px; }
+#playerDialog label { display: block; font-size: .875rem; font-weight: 550; }
+.player-command { display: flex; flex-wrap: wrap; gap: 6px; margin: 5px 0; }
+.player-command select { flex: 1 1 9rem; padding: 5px; }
+#preparePlayer { background: var(--accent); color: var(--on-accent); }
 #rankForm { display: grid; gap: .65rem; }
 #rankForm label[for=rankSearch] { margin-top: .3rem; }
 #rankSearch { width: 100%; padding: .45rem .65rem; }
@@ -240,7 +260,7 @@ footer { padding-top: 15px; font-size: .74rem; }
   #powerActions { margin: 0; }
   #workspace[data-view=console], #workspace[data-view=access], .settings-grid { grid-template-columns: minmax(0, 1fr); }
   #workspace[data-view=console] { grid-template-areas: "console" "routes" "people"; }
-  #workspace[data-view=access] { grid-template-areas: "people" "admins"; }
+  #workspace[data-view=access] { grid-template-areas: "people" "admins" "activity"; grid-template-rows: auto; }
   .card:not(.overview) { padding: 15px; }
   .lines { height: clamp(200px, 38dvh, 360px); }
   .console-head, .tools, .command, .shortcuts { padding-inline: 11px; }

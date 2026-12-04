@@ -29,6 +29,7 @@ ROUTES = {"chengdu": ("132.232.207.124", 25565), "zaozhuang": ("frp-art.com", 28
 ROUTE_LOCKS = {key: threading.Lock() for key in ROUTES}
 route_results = {}
 ASSETS = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
+          "/console_tools.js": ("console_tools.js", "text/javascript"),
           "/rank_editor.js": ("rank_editor.js", "text/javascript"), "/app.js": ("app.js", "text/javascript")}
 
 

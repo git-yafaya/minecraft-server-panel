@@ -7,7 +7,7 @@ const level = byId('level');
 const command = byId('command');
 const history = [];
 let draft = '', historyIndex = 0, cursor = '', entries = [];
-let noticeTimer, playerKey, pickerKey, operatorKey, lastSeverity = '';
+let noticeTimer, playerKey, activityKey, operatorKey, lastSeverity = '';
 const make = (tag, text, className) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -23,16 +23,16 @@ function notice(text, error = false) {
 }
 
 function appendLog(raw) {
-  const match = raw.match(/^\[[^\]]*?(\d\d:\d\d:\d\d(?:\.\d+)?)\] \[([^\]]+)\/(\w+)\](?: \[([^\]]*)\])?:?\s*(.*)$/);
-  if (match) lastSeverity = match[3];
-  return {raw, time: match?.[1] || '', severity: lastSeverity, message: match?.[5] ?? raw};
+  const row = parseConsoleLine(raw, lastSeverity);
+  lastSeverity = row.severity;
+  return row;
 }
 
 function drawLog() {
   if (byId('workspace').dataset.view !== 'console') return;
-  const query = search.value.trim().toLowerCase();
-  const shown = entries.filter(row => (!level.value || row.severity === level.value)
-    && (!query || row.raw.toLowerCase().includes(query)));
+  const shown = filteredConsoleLines(entries, level.value, search.value);
+  byId('logCount').textContent = (search.value.trim() || level.value ? shown.length + ' / ' : '') + entries.length + ' 行';
+  byId('exportLog').disabled = !shown.length;
   const fragment = document.createDocumentFragment();
   for (const row of shown) {
     const el = make('div', undefined, 'entry');
@@ -47,21 +47,52 @@ function drawLog() {
   lines.scrollTop = follow.checked ? lines.scrollHeight : oldScroll;
 }
 
-function drawPlayers(game) {
-  const key = JSON.stringify([game.online, game.count, game.limit, game.names, game.network]);
-  if (key === playerKey) return;
-  playerKey = key;
-  byId('playerCount').textContent = game.online ? game.count + ' / ' + game.limit : '—';
-  const names = [...game.names].sort();
+byId('exportLog').onclick = () => {
+  const shown = filteredConsoleLines(entries, level.value, search.value);
+  if (!shown.length) return;
+  const blob = new Blob([shown.map(row => row.raw).join('\n') + '\n'], {type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'mc-' + new Date().toISOString().replace(/:/g, '-') + '.log';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+
+function drawActivity() {
+  if (byId('workspace').dataset.view !== 'access') return;
+  const recent = entries.filter(row => row.activity).slice(-10).reverse();
+  const key = JSON.stringify([Boolean(entries.length), ...recent.map(row => row.raw)]);
+  if (key === activityKey) return;
+  activityKey = key;
+  const items = recent.map(({time, activity}) => {
+    const item = make('li'), player = make('button', activity.name, 'player-link');
+    player.type = 'button';
+    player.setAttribute('aria-label', '查看 ' + activity.name + ' 的相关日志');
+    player.onclick = () => showPlayerLogs(activity.name);
+    item.append(make('time', time.split('.')[0]), player, make('span', activity.action));
+    return item;
+  });
+  if (!items.length) items.push(make('li', entries.length ? '这段日志里没有进出服记录' : '等待读取日志…', 'empty'));
+  byId('playerActivity').replaceChildren(...items);
+}
+
+function updateRoster(game, names) {
   const rows = names.map(name => {
     const row = make('tr');
-    const player = make('th', name);
+    const player = make('th'), button = make('button', name, 'player-link');
     player.scope = 'row';
-    const link = game.network?.[name];
-    const ms = Number.isInteger(link?.ms) ? link.ms + ' ms' : '待测';
-    const latency = make('td', ms, 'latency');
+    row.dataset.player = name;
+    button.type = 'button';
+    button.setAttribute('aria-label', '打开 ' + name + ' 的玩家操作');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.onclick = () => openPlayerTools(name);
+    player.append(button);
+    const latency = make('td', '', 'latency');
     latency.title = '玩家与游戏服之间的 KeepAlive 往返延迟';
-    row.append(player, make('td', link?.route || '未知'), latency);
+    row.append(player, make('td'), latency);
     return row;
   });
   let message;
@@ -77,14 +108,27 @@ function drawPlayers(game) {
     rows.push(row);
   }
   byId('players').replaceChildren(...rows);
-  const namesKey = JSON.stringify(names);
-  if (namesKey === pickerKey) return;
-  pickerKey = namesKey;
   const target = byId('targetPlayer'), selected = target.value;
   target.replaceChildren(new Option('目标玩家…', ''), ...names.map(n => new Option(n, n)));
   if (names.includes(selected)) target.value = selected;
   target.disabled = !names.length;
   byId('names').replaceChildren(...names.map(n => make('option', n)));
+}
+
+function drawPlayers(game) {
+  const names = [...game.names].sort();
+  const key = JSON.stringify([game.online, game.count, game.limit, names]);
+  if (key !== playerKey) {
+    playerKey = key;
+    byId('playerCount').textContent = game.online ? game.count + ' / ' + game.limit : '—';
+    updateRoster(game, names);
+  }
+  // 延迟刷新时保留玩家按钮，避免中断键盘操作。
+  for (const row of byId('players').querySelectorAll('tr[data-player]')) {
+    const link = game.network?.[row.dataset.player];
+    row.cells[1].textContent = link?.route || '未知';
+    row.cells[2].textContent = Number.isInteger(link?.ms) ? link.ms + ' ms' : '待测';
+  }
 }
 
 function drawPerformance(performance) {
@@ -146,6 +190,7 @@ async function poll() {
       if (log.reset) { entries = []; lastSeverity = ''; }
       entries = entries.concat(log.lines.map(appendLog)).slice(-400);
       drawLog();
+      drawActivity();
     }
     cursor = log.cursor;
   } catch {
@@ -290,19 +335,61 @@ byId('preset').addEventListener('change', event => {
   const select = event.currentTarget;
   const option = select.selectedOptions[0];
   if (!option.value) return;
-  command.value = option.value;
+  select.selectedIndex = 0;
+  prepareCommand(option.value, option.dataset.hint);
+});
+
+function prepareCommand(value, hint) {
+  command.value = value;
   byId('targetPlayer').value = '';
   showPlayerPicker();
   historyIndex = history.length;
-  select.selectedIndex = 0;
   command.focus();
   command.setSelectionRange(command.value.length, command.value.length);
   const marker = command.value.indexOf('<玩家>');
   if (marker >= 0) {
     command.setSelectionRange(marker, marker + 4);
     notice('输入昵称，或从「目标玩家」选择');
-  } else if (option.dataset.hint) notice(option.dataset.hint);
-});
+  } else if (hint) notice(hint);
+}
+
+function inConsole(action) {
+  if (byId('workspace').dataset.view === 'console') { action(); return; }
+  window.addEventListener('hashchange', action, {once:true});
+  location.hash = 'console';
+}
+
+function showPlayerLogs(name) {
+  inConsole(() => {
+    search.value = name;
+    level.value = '';
+    drawLog();
+    search.focus();
+  });
+}
+
+const playerDialog = byId('playerDialog');
+const playerCommand = byId('playerCommand');
+for (const option of byId('preset').options) {
+  if (option.value.includes('<玩家>')) playerCommand.add(new Option(option.text, option.value));
+}
+function openPlayerTools(name) {
+  playerDialog.dataset.player = name;
+  byId('playerTitle').textContent = name;
+  playerCommand.selectedIndex = 0;
+  byId('preparePlayer').textContent = command.value.trim() ? '替换控制台草稿' : '填入控制台';
+  playerDialog.showModal();
+}
+byId('playerClose').onclick = () => playerDialog.close();
+byId('playerLogs').onclick = () => {
+  playerDialog.close();
+  showPlayerLogs(playerDialog.dataset.player);
+};
+byId('preparePlayer').onclick = () => {
+  const value = fillPlayerTarget(playerCommand.value, playerDialog.dataset.player);
+  playerDialog.close();
+  inConsole(() => prepareCommand(value));
+};
 
 function showPlayerPicker() {
   byId('targetPlayer').hidden = !command.value.includes('<玩家>');
@@ -310,7 +397,7 @@ function showPlayerPicker() {
 command.oninput = showPlayerPicker;
 byId('targetPlayer').onchange = event => {
   if (event.target.value && command.value.includes('<玩家>')) {
-    command.value = command.value.replace('<玩家>', () => event.target.value);
+    command.value = fillPlayerTarget(command.value, event.target.value);
     showPlayerPicker();
     command.focus();
   }
@@ -409,8 +496,10 @@ function showView() {
     section.hidden = !section.dataset.views.split(' ').includes(view);
   }
   if (view === 'console') drawLog();
+  if (view === 'access') drawActivity();
 }
 window.addEventListener('hashchange', () => {
+  if (playerDialog.open) playerDialog.close();
   showView();
   window.scrollTo(0, 0);
 });

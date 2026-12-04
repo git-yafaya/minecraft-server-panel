@@ -6,6 +6,7 @@
   <title>新生异土 · 服务器控制台</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/app.css">
+  <script defer src="/console_tools.js"></script>
   <script defer src="/rank_editor.js"></script>
   <script defer src="/app.js"></script>
 </head>
@@ -41,10 +42,14 @@
 
   <div id="workspace" data-view="console">
     <section class="console" data-views="console" aria-labelledby="logtitle">
-      <div class="console-head"><h2 id="logtitle">实时日志</h2><div class="segments" role="radiogroup" aria-label="日志滚动">
+      <div class="console-head"><div class="log-heading"><h2 id="logtitle">实时日志</h2><small id="logCount" title="当前显示行数">—</small></div><div class="segments" role="radiogroup" aria-label="日志滚动">
           <label><input type="radio" name="scrollMode" id="follow" checked><span>跟随最新</span></label>
           <label><input type="radio" name="scrollMode"><span>暂停滚动</span></label></div></div>
-      <div class="tools"><label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label><select id="level" aria-label="日志级别"><option value="">全部级别</option><option>INFO</option><option>WARN</option><option>ERROR</option><option>DEBUG</option></select></div>
+      <div class="tools">
+        <label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label>
+        <select id="level" aria-label="日志级别"><option value="">全部级别</option><option>INFO</option><option>WARN</option><option>ERROR</option><option>DEBUG</option></select>
+        <button type="button" id="exportLog" title="下载当前筛选结果的原始日志" disabled>导出日志</button>
+      </div>
       <div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
       <form id="commandForm" class="command">
         <label class="command-line"><span aria-hidden="true">›</span><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令…" aria-label="服务器命令" required></label>
@@ -63,11 +68,14 @@
           </optgroup>
           <optgroup label="玩家">
             <option value="say " data-hint="请输入公告内容">全服公告</option>
+            <option value="data get entity &lt;玩家&gt; Pos">查询玩家坐标</option>
+            <option value="data get entity &lt;玩家&gt; Dimension">查询所在维度</option>
+            <option value="data get entity &lt;玩家&gt; Health">查询生命值</option>
+            <option value="data get entity &lt;玩家&gt; foodLevel">查询饱食度</option>
+            <option value="experience query &lt;玩家&gt; levels">查询玩家等级</option>
             <option value="gamemode survival &lt;玩家&gt;">将玩家切换为生存</option>
             <option value="gamemode spectator &lt;玩家&gt;">将玩家切换为旁观</option>
             <option value="gamemode creative &lt;玩家&gt;">将玩家切换为创造</option>
-            <option value="data get entity &lt;玩家&gt; Pos">查询玩家坐标</option>
-            <option value="experience query &lt;玩家&gt; levels">查询玩家等级</option>
             <option value="whitelist add &lt;玩家&gt;">加入白名单</option>
             <option value="whitelist remove &lt;玩家&gt;">移出白名单</option>
           </optgroup>
@@ -111,6 +119,11 @@
         <thead><tr><th scope="col">玩家</th><th scope="col">入口</th><th scope="col">延迟</th></tr></thead>
         <tbody id="players"></tbody>
       </table>
+    </section>
+    <section class="card activity" data-views="access" aria-labelledby="activity-title" hidden>
+      <h2 id="activity-title">最近进出服</h2>
+      <p class="hint">取最近 400 行日志中的最新 10 条记录</p>
+      <ul id="playerActivity"><li class="empty">等待读取日志…</li></ul>
     </section>
     <section class="card admins" data-views="access" aria-labelledby="ops-title" hidden>
       <div class="cardhead"><h2 id="ops-title">管理员</h2><span class="count" id="opCount">—</span></div>
@@ -171,6 +184,16 @@
   </div>
   <footer>仅本机访问</footer>
 </main>
+<dialog id="playerDialog" aria-labelledby="playerTitle">
+  <div class="cardhead"><h2 id="playerTitle">玩家操作</h2><button type="button" id="playerClose" aria-label="关闭玩家操作">关闭</button></div>
+  <button type="button" id="playerLogs">查看该玩家的日志</button>
+  <label for="playerCommand">玩家指令</label>
+  <div class="player-command">
+    <select id="playerCommand"></select>
+    <button type="button" id="preparePlayer">填入控制台</button>
+  </div>
+  <p class="hint">在控制台点「发送」执行。</p>
+</dialog>
 <dialog id="rankDialog" aria-labelledby="rankTitle" aria-describedby="rankMode">
   <form id="rankForm"><div class="cardhead"><h2 id="rankTitle">指令权限</h2><button type="button" id="rankClose" aria-label="关闭指令权限">关闭</button></div>
     <p id="rankMode"></p><p class="hint">勾选一项会开放该指令及其子指令，普通玩家原有指令仍可用。/op 和 /ftbranks 等指令可进一步授予权限。</p>

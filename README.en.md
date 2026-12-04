@@ -12,7 +12,7 @@ The performance readout samples Java process resident memory (RSS), actual serve
 
 The environmental controls show the world's existing fire tick and mob griefing rules. Global explosion block protection starts off. When enabled, it clears block damage from standard NeoForge explosions while preserving entity damage. Save rules applies the choices live and persists them with the world. [KubeJS explosion event implementation](https://github.com/KubeJS-Mods/KubeJS/blob/2101/src/main/java/dev/latvian/mods/kubejs/level/ExplosionKubeEvent.java)
 
-Search or filter the latest 400 log lines, send Minecraft console commands, and grant or revoke operator privileges. The panel polls about every 1.5 seconds. Command output appears in the game log. In offline mode, someone using an operator's name can receive that operator's privileges.
+Search or filter the latest 400 log lines. Export logs downloads the rows matching both the search and severity filters as a UTF-8 `.log` file. Click a player name to find related log lines or prepare a console command for that player, including health, food level, dimension, and position. Press Send in the console to execute the draft. The players and permissions view shows the latest ten join or leave announcements in the same 400-line buffer. The panel polls about every 1.5 seconds. Command output appears in the game log. In offline mode, someone using an operator's name can receive that operator's privileges.
 
 The world card shows the current folder, view distance and simulation distance. The rule form displays the live default game mode, difficulty and keepInventory. Save rules applies the selection online and confirms the live values and world save. Enter distances from 3 to 32 and choose Save and restart to reload the current world. Players disconnect briefly during the restart. Confirming a new world stops the game and disconnects players. The panel starts a timestamped world using the existing server settings, enables keepInventory, waits for its first save, then moves the previous world to the Mac Trash. Progress and errors appear alongside the server controls.
 
@@ -20,7 +20,7 @@ Start the game with the macOS launcher in the adjacent `[1.21.1]新生异土服�
 
 The shortcuts query players, tick performance, difficulty, inventory retention, game time, world age and the allowlist. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Player presets also support position and level queries and allowlist edits. Enter a name or choose an online player. Edit it and press Send to run it.
 
-Run `python3 -m unittest -q` for tests or `python3 panel.py` to start the panel in the foreground.
+Run `python3 -m unittest -q` and `node --test test_console_tools.cjs` for tests or `python3 panel.py` to start the panel in the foreground.
 
 The player list shows the game server's KeepAlive latency and identifies each relay from its active loopback connection. New logins can show a pending latency, and unmatched routes show as unknown. To redeploy the collector, copy `player_network.js` into the game's `kubejs/server_scripts/panel_player_network.js` and run `kubejs reload server-scripts` in the console. KubeJS updates `local/panel-player-network.json` and `local/panel-world-rules.json` about every five seconds. After 15 seconds without a fresh sample the panel falls back to the server list.
 
