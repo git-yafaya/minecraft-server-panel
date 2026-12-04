@@ -136,7 +136,9 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 .site-head { position: sticky; top: 0; z-index: 2; background: var(--paper); border-bottom: 1px solid var(--border); }
 .bar, main { width: min(1360px, calc(100% - clamp(24px, 6vw, 88px))); margin-inline: auto; }
 .bar { min-height: 76px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
-.identity { display: flex; align-items: center; gap: 12px; }
+.identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.identity > div { min-width: 0; }
+.identity h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mark { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: #254e3b; color: #c4edca; font: 600 23px/1 var(--mono); }
 #version { margin-top: 2px; font-size: .76rem; }
 .view-nav { display: flex; height: 100%; gap: 20px; align-items: stretch; }

@@ -31,7 +31,7 @@ var assets embed.FS
 var static = map[string]string{"/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/routes.js": "routes.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
 var modLine = regexp.MustCompile(`^\s+(.+?)\s+(\S+)\s+\(([a-z][a-z0-9_]+)\)\s*$`)
 
-func (p *panel) joinCheck() ([]byte, error) {
+func (p *panel) joinCheck() ([]byte, string, error) {
 	mods := map[string]object{}
 	listing, done := false, false
 	e := scanLog(p.logPath(), func(s string) bool {
@@ -49,43 +49,62 @@ func (p *panel) joinCheck() ([]byte, error) {
 		if strings.HasPrefix(s, "[") {
 			listing = false
 			_, msg, ok := strings.Cut(s, "] ")
-			done = ok && strings.HasPrefix(msg, "[Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: Done (") && mods["minecraft"] != nil && mods["neoforge"] != nil
+			done = ok && strings.HasPrefix(msg, "[Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: Done (") && mods["minecraft"] != nil && (mods["neoforge"] != nil || mods["forge"] != nil)
 		}
 		return done
 	})
 	if e != nil {
-		return nil, e
+		return nil, "", e
 	}
 	if !done {
-		return nil, errors.New("当前日志还没有一次完整的 NeoForge 开服记录，请在正常开服完成后导出")
+		return nil, "", errors.New("当前日志缺少完整的 Forge 或 NeoForge 启动模组清单，请在正常开服完成后导出")
 	}
 	settings, e := p.entrySettings()
 	if e != nil {
-		return nil, e
+		return nil, "", e
 	}
 	publicEntries := make([]object, 0, len(settings.Entries))
 	for _, entry := range settings.Entries {
 		publicEntries = append(publicEntries, object{"name": entry.Name, "address": entry.Address, "provider": entry.Provider, "note": entry.Note})
 	}
-	b, e := json.Marshal(object{"mods": mods, "exported": time.Now().Format(time.RFC3339), "entryTitle": settings.Title, "entries": publicEntries})
+	props, e := p.serverProperties()
 	if e != nil {
-		return nil, e
+		return nil, "", e
+	}
+	loader := mods["neoforge"]
+	if loader == nil {
+		loader = mods["forge"]
+	}
+	// 自检页的版本须与同一份已加载模组清单一致，即使下一次开服的配置已更新。
+	build := serverBuild{str(mods["minecraft"]["version"]), str(loader["name"]), str(loader["version"])}
+	name := motdName(props["motd"])
+	if name == "" {
+		name = p.control.Status().PublicName
+	}
+	identity := build.identity(name)
+	b, e := json.Marshal(object{"identity": identity, "mods": mods, "exported": time.Now().Format(time.RFC3339), "entryTitle": settings.Title, "entries": publicEntries})
+	if e != nil {
+		return nil, "", e
 	}
 	page, e := assets.ReadFile("joincheck.html")
 	if e != nil {
-		return nil, e
+		return nil, "", e
 	}
 	script, e := assets.ReadFile("joincheck.js")
 	if e != nil {
-		return nil, e
+		return nil, "", e
 	}
-	return bytes.Replace(bytes.Replace(page, []byte("/* JOINCHECK_SCRIPT */"), script, 1), []byte("<!-- SERVER_MODS -->"), b, 1), nil
+	return bytes.Replace(bytes.Replace(page, []byte("/* JOINCHECK_SCRIPT */"), script, 1), []byte("<!-- SERVER_MODS -->"), b, 1), identity.checkFilename(), nil
 }
 func newPanel(game string, db *sql.DB, port int, c gameControl) *panel {
 	return &panel{game: game, db: db, port: port, control: c, hostMiB: hostMemoryMiB(), operation: make(chan struct{}, 1), routes: map[string]*routeProbe{}}
 }
 func (p *panel) state(q url.Values) (object, error) {
-	config, e := p.settings()
+	props, e := p.serverProperties()
+	if e != nil {
+		return nil, e
+	}
+	config, e := worldSettings(props)
 	if e != nil {
 		return nil, e
 	}
@@ -100,6 +119,14 @@ func (p *panel) state(q url.Values) (object, error) {
 	name := config["name"]
 	folder := filepath.Join(p.game, name)
 	g := p.control.Status()
+	serverName := motdName(props["motd"])
+	if serverName == "" {
+		serverName = g.PublicName
+	}
+	build := p.configuredBuild()
+	if build.minecraft == "" && g.Online {
+		build.minecraft = g.Version
+	}
 	game := object{"online": g.Online, "names": g.Names}
 	var reading worldReading
 	active := g.Online
@@ -139,7 +166,7 @@ func (p *panel) state(q url.Values) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	state := object{"world": world, "game": game, "log": logData, "ops": ops, "ranks": p.rankState(name, g.Online, ops), "maintenance": p.plan.snapshot()}
+	state := object{"identity": build.identity(serverName), "world": world, "game": game, "log": logData, "ops": ops, "ranks": p.rankState(name, g.Online, ops), "maintenance": p.plan.snapshot()}
 	if slices.Equal(q["disconnects"], []string{"1"}) {
 		v, _ := p.recentDisconnects(time.Now().UnixMilli())
 		state["disconnects"] = v
@@ -329,12 +356,12 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 			return
 		}
 		if path == "/api/join-check.html" {
-			b, e := p.joinCheck()
+			b, filename, e := p.joinCheck()
 			if e != nil {
 				fail(503, e.Error())
 				return
 			}
-			h.Set("Content-Disposition", `attachment; filename="minecraft-join-check.html"`)
+			h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 			send(200, "text/html", b)
 			return
 		}

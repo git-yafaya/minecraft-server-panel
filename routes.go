@@ -233,7 +233,15 @@ func (p *panel) probeEntry(id string, force bool) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	value := maps.Clone(probe.check(force))
+	name := p.control.Status().PublicName
+	if name == "" {
+		props, err := p.serverProperties()
+		if err != nil {
+			return nil, err
+		}
+		name = motdName(props["motd"])
+	}
+	value := maps.Clone(probe.check(force, name))
 	value["address"] = probe.addr
 	return value, nil
 }

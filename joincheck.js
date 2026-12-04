@@ -1,5 +1,7 @@
 'use strict';
 
+const coreVersions = [['minecraft','Minecraft','mcVersion'], ['neoforge','NeoForge','neoForgeVersion'], ['forge','Forge','forgeVersion']];
+
 function readClientLog(text) {
   const mods = new Map(), channels = new Map(), loader = new Map();
   let inList = false, complete = false;
@@ -8,10 +10,10 @@ function readClientLog(text) {
     if (inList) {
       const row = line.match(/^\s+(.+?)\s+(\S+)\s+\(([a-z][a-z0-9_]+)\)\s*$/);
       if (row) { mods.set(row[3], {name:row[1], version:row[2]}); continue; }
-      if (line.startsWith('[')) { inList = false; complete = mods.has('minecraft') && mods.has('neoforge'); }
+      if (line.startsWith('[')) { inList = false; complete = mods.has('minecraft') && (mods.has('neoforge') || mods.has('forge')); }
     }
     if (line.includes('ModLauncher running: args')) {
-      for (const [id, key] of [['minecraft','mcVersion'], ['neoforge','neoForgeVersion']]) {
+      for (const [id, , key] of coreVersions) {
         const match = line.match(new RegExp('--fml\\.' + key + '[,=\\s]+([\\w.+-]+)', 'i'));
         if (match) loader.set(id, match[1]);
       }
@@ -105,20 +107,29 @@ async function jarManifest(file) {
 function compareClient(server, log, jars) {
   const present = log.complete ? log.mods : new Map([...log.mods, ...jars]);
   const differences = [], serverOnly = [], clientOnly = [], unknown = [];
+  const core = new Set(coreVersions.map(([id]) => id));
   for (const [id, row] of present) {
-    if (id === 'minecraft' || id === 'neoforge') continue;
+    if (core.has(id)) continue;
     if (!Object.hasOwn(server, id)) { clientOnly.push(row.name + ' (' + id + ')'); continue; }
     if (!row.version) unknown.push(id);
     else if (row.version !== server[id].version) differences.push(id + '　客户端 ' + row.version + ' · 服务端 ' + server[id].version);
   }
   if (log.complete || jars.size) {
     for (const [id, row] of Object.entries(server)) {
-      if (!present.has(id) && id !== 'minecraft' && id !== 'neoforge') serverOnly.push(row.name + ' (' + id + ')');
+      if (!present.has(id) && !core.has(id)) serverOnly.push(row.name + ' (' + id + ')');
     }
   }
   const versions = [], coreMismatch = [];
-  for (const [id, label] of [['minecraft','Minecraft'], ['neoforge','NeoForge']]) {
+  for (const [id, label] of coreVersions.filter(([id]) => Object.hasOwn(server, id))) {
     const actual = log.mods.get(id)?.version || log.loader.get(id);
+    if (id !== 'minecraft' && !actual) {
+      const other = coreVersions.find(([key]) => key !== 'minecraft' && key !== id && (log.mods.has(key) || log.loader.has(key)));
+      if (other) {
+        versions.push('加载器　客户端 ' + other[1] + ' · 服务端 ' + label);
+        coreMismatch.push('加载器');
+        continue;
+      }
+    }
     versions.push(label + '　客户端 ' + (actual || '未读到') + ' · 服务端 ' + server[id].version);
     if (actual && actual !== server[id].version) coreMismatch.push(label);
   }
@@ -128,6 +139,8 @@ function compareClient(server, log, jars) {
 
 function startJoinCheck() {
   const el = id => document.getElementById(id), base = JSON.parse(el('baseline').textContent);
+  const title = base.identity.name + ' · 进服自检';
+  el('checkTitle').textContent = document.title = title;
   if (base.entries?.length) {
     el('entryHeading').textContent = base.entryTitle;
     for (const {name, provider, address, note} of base.entries) {
@@ -140,7 +153,7 @@ function startJoinCheck() {
     el('publicEntries').hidden = false;
   }
   const server = base.mods;
-  el('baselineInfo').textContent = '服务端 Minecraft ' + server.minecraft.version + ' · NeoForge ' + server.neoforge.version +
+  el('baselineInfo').textContent = base.identity.software +
     ' · 清单导出于 ' + new Date(base.exported).toLocaleString('zh-CN');
   let generation = 0, report = '';
   function group(label, rows, open) {
@@ -202,7 +215,7 @@ function startJoinCheck() {
       const help = document.createElement('p');
       help.textContent = '单端模组和内置组件可以不同。遇到通道错误时，请按通道名前的模组 ID 核对双方整合包。';
       el('result').append(help);
-      report = ['新生异土 · 进服自检', headline + scope, ...r.versions, ...r.channels, ...r.differences,
+      report = [title, headline + scope, ...r.versions, ...r.channels, ...r.differences,
         '仅客户端 ' + r.clientOnly.length + ' 项 · 仅服务端 ' + (log.complete ? r.serverOnly.length + ' 项' : '未核对')].join('\n');
       el('copy').hidden = false;
     } catch {

@@ -28,6 +28,7 @@ type gameStatus struct {
 	Count, Limit int
 	Names        []string
 	Version      string
+	PublicName   string
 }
 type gameControl interface {
 	Status() gameStatus
@@ -127,14 +128,6 @@ func queryGame(address string, ping bool) (statusReply, float64, error) {
 	if !ping {
 		return data, 0, nil
 	}
-	var desc any
-	if e = json.Unmarshal(data.Description, &desc); e != nil {
-		return data, 0, e
-	}
-	text, _ := json.Marshal(desc)
-	if !strings.Contains(string(text), "新生异土") {
-		return data, 0, errors.New("入口未返回新生异土的服名")
-	}
 	challenge := make([]byte, 10)
 	challenge[0], challenge[1] = 9, 1
 	if _, e = rand.Read(challenge[2:]); e != nil {
@@ -166,7 +159,7 @@ func (g *macGame) Status() gameStatus {
 	for _, row := range reply.Players.Sample {
 		names = append(names, row.Name)
 	}
-	return gameStatus{true, reply.Players.Online, reply.Players.Max, names, reply.Version.Name}
+	return gameStatus{Online: true, Count: reply.Players.Online, Limit: reply.Players.Max, Names: names, Version: reply.Version.Name, PublicName: statusName(reply.Description)}
 }
 func (g *macGame) Holder(folder string) (string, error) {
 	lock := filepath.Join(folder, "session.lock")
@@ -251,11 +244,12 @@ func consoleCommand(body object) (string, error) {
 type routeProbe struct {
 	mu     sync.Mutex
 	addr   string
+	name   string
 	at     time.Time
 	result object
 }
 
-func (r *routeProbe) check(force bool) object {
+func (r *routeProbe) check(force bool, expectedName string) object {
 	requested := time.Now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -263,10 +257,18 @@ func (r *routeProbe) check(force bool) object {
 	if force {
 		ttl = time.Second
 	}
-	if r.result != nil && requested.Sub(r.at) < ttl {
+	if r.result != nil && r.name == expectedName && requested.Sub(r.at) < ttl {
 		return r.result
 	}
-	_, ms, e := queryGame(r.addr, true)
+	reply, ms, e := queryGame(r.addr, true)
+	if e == nil {
+		switch {
+		case expectedName == "":
+			e = errors.New("本机缺少可供核对的服名")
+		case statusName(reply.Description) != expectedName:
+			e = errors.New("入口回报的服名与本机服务器不符")
+		}
+	}
 	value := object{"online": e == nil, "checked": time.Now().UnixMilli()}
 	if e == nil {
 		value["ms"] = ms
@@ -284,6 +286,7 @@ func (r *routeProbe) check(force bool) object {
 		}
 	}
 	r.at = time.Now()
+	r.name = expectedName
 	r.result = value
 	return value
 }

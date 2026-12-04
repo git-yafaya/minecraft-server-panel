@@ -2,6 +2,8 @@
 
 [简体中文](README.md)
 
+The header and browser tab use the first visible line of the `motd` in `server.properties`. For an announcement such as `新生异土 | Minecraft 1.21.1`, the header shows the name and versions on separate lines. The panel reads the game and loader versions from the argument file referenced by `run.sh`, including while the game is offline. Other launchers can supply version information through their startup logs. Route probes check the locally advertised name. Each friend self-check uses the name at export and versions from the last complete startup list.
+
 **世界设置 → 空服维护** queues one restart after 60 seconds with zero players. A join resets the countdown. The game checks for players again in the command that stops it. The plan can be cancelled while waiting and survives closing the browser. Exiting the panel process or switching game processes cancels the pending plan.
 
 **性能记录 → 卡顿诊断** starts Minecraft's built-in 10-second `perf start` capture. Its report shows average tick work, next-tick waiting time, maximum tick cycle length (including waits), and the most expensive leaf sections of the tick workload. The panel retains summaries for 24 hours and shows up to 12 in the chosen time window. A historical lag warning shows only captures that overlapped its delay. Minecraft keeps the original ZIP under `debug/profiling/`.

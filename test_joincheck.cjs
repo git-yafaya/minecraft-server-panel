@@ -36,6 +36,16 @@ test('partial logs and unrecognized versions never certify a matching client', (
   assert.deepEqual(result.serverOnly, ['Host add-on (host_addon)']);
 });
 
+test('reads the loader from the exported baseline and detects a different client loader', () => {
+  const forge = {minecraft:{name:'Minecraft', version:'1.20.1'}, forge:{name:'Forge', version:'47.3.0'}};
+  const log = readClientLog(' Mod List:\n  Minecraft 1.20.1 (minecraft)\n  Forge 47.3.0 (forge)\n[boot] ready');
+  assert.equal(log.complete, true);
+  assert.deepEqual(compareClient(forge, log, new Map()).coreMismatch, []);
+  const mismatch = compareClient(server, log, new Map());
+  assert.deepEqual(mismatch.coreMismatch, ['Minecraft', '加载器']);
+  assert.ok(mismatch.versions.includes('加载器　客户端 Forge · 服务端 NeoForge'));
+});
+
 test('reads renamed compressed top-level JAR with multiple mod IDs and manifest version', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'mc-joincheck-'));
   t.after(() => rmSync(dir, {recursive:true, force:true}));

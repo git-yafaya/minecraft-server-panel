@@ -227,7 +227,7 @@ async function poll() {
     const wantBackups = byId('workspace').dataset.view === 'world';
     const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantDisconnects ? '&disconnects=1' : '') + (wantBackups ? '&backups=1' : ''));
     if (!response.ok) throw new Error();
-    const {game, ops, ranks, log, world, disconnects, backups, maintenance} = await response.json();
+    const {identity, game, ops, ranks, log, world, disconnects, backups, maintenance} = await response.json();
     if (wantDisconnects) lastDisconnects = disconnects ?? null;
     const state = game.processActive ? '游戏服等待响应' : '服务器已停服';
     byId('status').textContent = game.online ? '服务器在线' : state;
@@ -236,7 +236,10 @@ async function poll() {
       button.disabled = pendingWorld || world.busy || unavailable;
     }
     byId('status').classList.toggle('up', game.online);
-    if (game.version) byId('version').textContent = 'Minecraft Java ' + game.version + ' · NeoForge';
+    const heading = byId('serverName');
+    heading.textContent = heading.title = identity.name;
+    byId('version').textContent = identity.software;
+    document.title = identity.name + ' · 服务器控制台';
     byId('sync').textContent = '同步于 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
     drawRules(world, game.online);
     drawPerformance(game.performance);
@@ -430,7 +433,9 @@ byId('exportJoinCheck').onclick = async event => {
     const response = await fetch('/api/join-check.html');
     if (!response.ok) throw Error((await response.json()).error);
     const url = URL.createObjectURL(await response.blob());
-    const link = make('a'); link.href = url; link.download = '新生异土-朋友进服自检.html';
+    const link = make('a'); link.href = url;
+    const filename = response.headers.get('Content-Disposition')?.match(/filename\*=utf-8''([^;]+)/i);
+    link.download = filename ? decodeURIComponent(filename[1]) : 'minecraft-join-check.html';
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     notice('自检页已导出，可以把 HTML 文件发给朋友');

@@ -13,23 +13,19 @@ import (
 	"time"
 )
 
-func (p *panel) settings() (map[string]string, error) {
-	b, e := os.ReadFile(filepath.Join(p.game, "server.properties"))
-	if e != nil {
-		return nil, e
-	}
-	props := map[string]string{}
-	for l := range strings.SplitSeq(string(b), "\n") {
-		k, v, ok := strings.Cut(strings.TrimSuffix(l, "\r"), "=")
-		if ok {
-			props[k] = v
-		}
-	}
+func worldSettings(props map[string]string) (map[string]string, error) {
 	world := map[string]string{"name": props["level-name"], "view": props["view-distance"], "simulation": props["simulation-distance"]}
 	if !worldName.MatchString(world["name"]) || world["view"] == "" || world["simulation"] == "" {
 		return nil, errors.New("存档配置不完整或目录名不受支持")
 	}
 	return world, nil
+}
+func (p *panel) settings() (map[string]string, error) {
+	props, err := p.serverProperties()
+	if err != nil {
+		return nil, err
+	}
+	return worldSettings(props)
 }
 func (p *panel) folder(expected string) (string, error) {
 	set, e := p.settings()

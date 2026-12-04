@@ -57,34 +57,51 @@ func TestMinecraftStatusAndPublicPing(t *testing.T) {
 		}()
 		return l.Addr().String()
 	}
-	a := &routeProbe{addr: serveOnce("新生异土", true)}
-	if r := a.check(true); r["online"] != true || r["ms"] == nil {
+	const name = "晨星"
+	a := &routeProbe{addr: serveOnce(name, true)}
+	if r := a.check(true, name); r["online"] != true || r["ms"] == nil {
 		t.Fatal(r)
 	}
 	a.addr = "127.0.0.1:1"
-	if r := a.check(false); r["online"] != true {
+	if r := a.check(false, name); r["online"] != true {
 		t.Fatal("cache lost")
 	}
+	if r := a.check(false, "改名后"); r["online"] != false {
+		t.Fatal("服名变更后沿用了旧测速结果")
+	}
 	closed := &routeProbe{addr: serveOnce("", false)}
-	if r := closed.check(true); r["online"] != false || r["error"] != "连接已关闭，未收到完整的游戏服回包" {
+	if r := closed.check(true, name); r["online"] != false || r["error"] != "连接已关闭，未收到完整的游戏服回包" {
 		t.Fatal(r)
 	}
 	for _, conf := range []struct {
 		text string
 		echo bool
-	}{{"其他游戏服", true}, {"新生异土", false}} {
-		_, _, e := queryGame(serveOnce(conf.text, conf.echo), true)
-		if e == nil {
+	}{{"其他游戏服", true}, {name, false}} {
+		probe := &routeProbe{addr: serveOnce(conf.text, conf.echo)}
+		if result := probe.check(true, name); result["online"] != false {
 			t.Fatal("unexpected successful ping", conf)
 		}
 	}
-	reply, _, e := queryGame(serveOnce("新生异土", true), false)
+	reply, _, e := queryGame(serveOnce(name, true), false)
 	must(t, e)
 	if reply.Players.Online != 1 {
 		t.Fatal(reply)
 	}
 	if _, e = varint(bytes.NewReader([]byte{255, 255, 255, 255, 255})); e == nil {
 		t.Fatal("invalid status framing")
+	}
+	p, _ := testPanel(t)
+	props := filepath.Join(p.game, "server.properties")
+	put(t, props, read(t, props)+"motd=§a"+name+" | Minecraft 1.21.1\n")
+	settings, e := p.entrySettings()
+	must(t, e)
+	settings.Entries[0].Address = serveOnce(name, true)
+	_, e = p.saveEntries(routeBody(t, settings))
+	must(t, e)
+	verified, e := p.probeEntry(settings.Entries[0].ID, true)
+	must(t, e)
+	if verified["online"] != true {
+		t.Fatal(verified)
 	}
 }
 func TestRosterFreshnessOrderAndCommands(t *testing.T) {
