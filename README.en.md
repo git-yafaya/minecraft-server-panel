@@ -2,12 +2,12 @@
 
 [简体中文](README.md)
 
-On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:8765. The service listens on loopback and uses the Python 3 standard library. The Chengdu (Tencent Cloud) and Zaozhuang (SakuraFrp) game addresses each have a Copy button for use in Minecraft.
+On the host Mac, double-click `启动面板.command` to open http://127.0.0.1:8765. The service listens on loopback and uses the Python 3 standard library. The Chengdu (Tencent Cloud) and Zaozhuang (SakuraFrp) game addresses each have a Copy button for use in Minecraft. Each route is checked on opening the panel and every minute thereafter. Use its speed-test button to refresh individually. The panel verifies the server name and reports the Minecraft Ping/Pong round-trip time from the Mac through the public relay, with a timestamp.
 
 Search or filter the latest 400 log lines, send Minecraft console commands, and grant or revoke operator privileges. The panel polls about every 1.5 seconds. Command output appears in the game log. In offline mode, someone using an operator's name can receive that operator's privileges.
 
 Start the game with the macOS launcher in the adjacent `[1.21.1]新生异土服务端` directory. It uses the `tno-mc` screen session. Closing the browser leaves both services running. Stop just the panel with `screen -S tno-panel -X quit`.
 
-The shortcuts query players, tick performance, difficulty, inventory retention and game time. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Edit it and press Send to run it.
+The shortcuts query players, tick performance, difficulty, inventory retention game time, world age and the allowlist. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Player presets also support position and level queries and allowlist edits. Enter a name or choose an online player. Edit it and press Send to run it.
 
 Run `python3 -m unittest -q` for tests or `python3 panel.py` to start the panel in the foreground.

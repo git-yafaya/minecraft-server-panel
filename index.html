@@ -6,16 +6,21 @@
 <main>
 <div class="intro"><div><h1>服务器控制台</h1><p id="version">Minecraft Java · NeoForge</p></div>
   <div class="endpoints" role="group" aria-label="游戏入口">
-    <div class="address">
+    <div class="address" data-route="chengdu">
       <span><strong>成都</strong> · 腾讯云</span>
       <code>132.232.207.124:25565</code>
       <button type="button" aria-label="复制成都入口地址">复制</button>
+      <button type="button" class="probe" aria-label="测速成都入口">测速</button>
+      <small class="reading" role="status">等待检测</small>
     </div>
-    <div class="address">
+    <div class="address" data-route="zaozhuang">
       <span><strong>枣庄</strong> · 樱花</span>
       <code>frp-art.com:28032</code>
       <button type="button" aria-label="复制枣庄入口地址">复制</button>
+      <button type="button" class="probe" aria-label="测速枣庄入口">测速</button>
+      <small class="reading" role="status">等待检测</small>
     </div>
+    <div class="probe-note">Mac mini 经公网入口往返 · 每分钟更新</div>
   </div>
 </div>
 <div class="columns"><section class="console" aria-labelledby="logtitle">
@@ -29,10 +34,16 @@
   <button type="button" data-query="difficulty" title="/difficulty">难度</button>
   <button type="button" data-query="gamerule keepInventory" title="/gamerule keepInventory">死亡不掉落</button>
   <button type="button" data-query="time query daytime" title="/time query daytime">游戏时间</button>
+  <button type="button" data-query="whitelist list" title="/whitelist list">白名单</button>
+  <button type="button" data-query="time query day" title="/time query day">世界天数</button>
   <select id="preset" aria-label="选择要填入输入框的指令">
     <option value="">填入指令…</option>
     <optgroup label="世界和存档">
       <option value="save-all flush">立即保存世界</option>
+      <option value="time set night">切换夜晚</option>
+      <option value="weather rain">切换雨天</option>
+      <option value="gamerule doDaylightCycle false">暂停昼夜交替</option>
+      <option value="gamerule doDaylightCycle true">恢复昼夜交替</option>
       <option value="time set day">切换白天</option>
       <option value="weather clear">切换晴天</option>
       <option value="gamerule keepInventory true">开启死亡不掉落</option>
@@ -40,10 +51,16 @@
     </optgroup>
     <optgroup label="玩家">
       <option value="say " data-hint="请输入公告内容">全服公告</option>
-      <option value="gamemode survival " data-hint="请输入目标玩家昵称">将玩家切换为生存</option>
-      <option value="gamemode spectator " data-hint="请输入目标玩家昵称">将玩家切换为旁观</option>
+      <option value="gamemode survival &lt;玩家&gt;">将玩家切换为生存</option>
+      <option value="gamemode spectator &lt;玩家&gt;">将玩家切换为旁观</option>
+      <option value="gamemode creative &lt;玩家&gt;">将玩家切换为创造</option>
+      <option value="data get entity &lt;玩家&gt; Pos">查询玩家坐标</option>
+      <option value="experience query &lt;玩家&gt; levels">查询玩家等级</option>
+      <option value="whitelist add &lt;玩家&gt;">加入白名单</option>
+      <option value="whitelist remove &lt;玩家&gt;">移出白名单</option>
     </optgroup>
   </select>
+  <select hidden id="targetPlayer" aria-label="指令目标玩家"><option value="">目标玩家…</option></select>
 </div>
 <form id="commandForm" class="command"><label for="command" aria-label="控制台命令">›</label><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令，如 list" aria-label="服务器命令" required><button>发送</button></form></section>
 <aside><section class="card"><div class="cardhead"><h2>在线玩家</h2><span class="count" id="playerCount">—</span></div><div id="players" class="items"></div></section>

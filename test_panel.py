@@ -1,3 +1,4 @@
+from io import BytesIO
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,36 @@ class PanelTests(unittest.TestCase):
                      dict(action='command', command='list\nstop'), dict(action='command', command=' / ')]:
             with self.assertRaises(ValueError):
                 panel.command_for(body)
+
+    @patch('panel.socket.create_connection')
+    @patch('panel.os.urandom', return_value=b'12345678')
+    def test_game_ping_checks_identity_and_echo(self, _, connect):
+        conn = connect.return_value.__enter__.return_value
+        for name, echo, valid in [('新生异土', b'12345678', True), ('其他服务器', b'12345678', False),
+                                  ('新生异土', b'87654321', False)]:
+            with self.subTest(name=name, echo=echo):
+                status = panel.json.dumps({'description': {'text': name}}).encode()
+                packet = bytes([len(status) + 2, 0, len(status)]) + status + b'\x09\x01' + echo
+                conn.makefile.return_value = BytesIO(packet)
+                if valid:
+                    self.assertGreaterEqual(panel.query_server('localhost', 25565, ping=True), 0)
+                    conn.sendall.assert_called_with(b'\x09\x0112345678')
+                else:
+                    with self.assertRaises(ValueError):
+                        panel.query_server('localhost', 25565, ping=True)
+
+    @patch.dict(panel.route_results, clear=True)
+    @patch('panel.query_server', side_effect=[TimeoutError(), 35.5, 40])
+    def test_independent_route_results_and_refresh(self, query):
+        with self.assertRaises(ValueError):
+            panel.probe_route('example.com', True)
+        self.assertFalse(panel.probe_route('chengdu', False)['online'])
+        self.assertEqual(panel.probe_route('zaozhuang', False)['ms'], 35.5)
+        timestamp, result = panel.route_results['chengdu']
+        panel.route_results['chengdu'] = timestamp - 10, result
+        self.assertFalse(panel.probe_route('chengdu', False)['online'])
+        self.assertEqual(panel.probe_route('chengdu', True)['ms'], 40)
+        self.assertEqual(query.call_count, 3)
 
     def test_log_append_partial_and_rotation(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -7,6 +7,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import unicodedata
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,9 @@ GAME = HERE.parent / "[1.21.1]新生异土服务端"
 PORT = 8765
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 COMMAND_LOCK = threading.Lock()
+ROUTES = {"chengdu": ("132.232.207.124", 25565), "zaozhuang": ("frp-art.com", 28032)}
+ROUTE_LOCKS = {key: threading.Lock() for key in ROUTES}
+route_results = {}
 ASSETS = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
           "/app.js": ("app.js", "text/javascript")}
 
@@ -35,21 +39,55 @@ def read_varint(stream):
     raise ValueError("服务器返回的状态包格式异常")
 
 
+def query_server(host, port, *, ping=False):
+    # 两个公网入口和本机地址都使用单字节长度的短主机名。
+    address = host.encode("ascii")
+    packet = b"\x00\xff\x05" + bytes([len(address)]) + address + struct.pack(">H", port) + b"\x01"
+    with socket.create_connection((host, port), timeout=4 if ping else 1.5) as conn, conn.makefile("rb") as stream:
+        conn.sendall(bytes([len(packet)]) + packet + b"\x01\x00")
+        size = read_varint(stream)
+        if not 0 < size <= 2**20:
+            raise ValueError("状态包大小异常")
+        reply = BytesIO(stream.read(size))
+        if read_varint(reply) != 0:
+            raise ValueError("无效状态响应")
+        data = json.loads(reply.read(read_varint(reply)))
+        if ping:
+            if not isinstance(data, dict) or "新生异土" not in json.dumps(data.get("description"), ensure_ascii=False):
+                raise ValueError("入口未返回新生异土的服名")
+            payload = b"\x01" + os.urandom(8)
+            start = time.monotonic()
+            conn.sendall(b"\x09" + payload)
+            if read_varint(stream) != 9 or stream.read(9) != payload:
+                raise ValueError("游戏服 Ping 回包异常")
+            return round((time.monotonic() - start) * 1000, 1)
+        return data
+
+
+def probe_route(key, force):
+    if not isinstance(key, str) or key not in ROUTES:
+        raise ValueError("未知游戏入口")
+    requested = time.monotonic()
+    with ROUTE_LOCKS[key]:
+        cached = route_results.get(key)
+        if cached and requested - cached[0] < (1 if force else 60):
+            return cached[1]
+        try:
+            result = {"online": True, "ms": query_server(*ROUTES[key], ping=True)}
+        except TimeoutError:
+            result = {"online": False, "error": "连接或回包超时"}
+        except OSError:
+            result = {"online": False, "error": "无法连接入口"}
+        except ValueError as err:
+            result = {"online": False, "error": str(err)}
+        result["checked"] = int(time.time() * 1000)
+        route_results[key] = time.monotonic(), result
+        return result
+
+
 def game_status():
-    # 查询原生服务器列表协议，避免每秒向控制台发送 list 并污染日志。
-    address = b"127.0.0.1"
-    packet = b"\x00\xff\x05" + bytes([len(address)]) + address + struct.pack(">H", 25565) + b"\x01"
     try:
-        with socket.create_connection(("127.0.0.1", 25565), timeout=1.5) as conn:
-            conn.sendall(bytes([len(packet)]) + packet + b"\x01\x00")
-            with conn.makefile("rb") as stream:
-                size = read_varint(stream)
-                if not 0 < size <= 2**20:
-                    raise ValueError("无效状态包大小")
-                reply = BytesIO(stream.read(size))
-                if read_varint(reply) != 0:
-                    raise ValueError("无效状态响应")
-                data = json.loads(reply.read(read_varint(reply)))
+        data = query_server("127.0.0.1", 25565)
         players = data["players"]
         return {"online": True, "count": players["online"], "limit": players["max"],
                 "names": [p["name"] for p in players.get("sample", [])], "version": data["version"]["name"]}
@@ -152,7 +190,7 @@ class Panel(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.local_request() or self.headers.get("Origin") != "http://" + self.headers.get("Host", ""):
             return self.response(403, {"error": "仅允许本机面板发起操作"})
-        if self.path != "/api/action":
+        if self.path not in ("/api/action", "/api/probe"):
             return self.response(404, {"error": "接口不存在"})
         if self.headers.get_content_type() != "application/json":
             return self.response(415, {"error": "需要 JSON 请求"})
@@ -160,7 +198,12 @@ class Panel(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 16384:
                 raise ValueError("请求大小无效")
-            command = command_for(json.loads(self.rfile.read(length)))
+            body = json.loads(self.rfile.read(length))
+            if self.path == "/api/probe":
+                if not isinstance(body, dict):
+                    raise ValueError("需要 JSON 对象")
+                return self.response(200, probe_route(body.get("route"), body.get("force") is True))
+            command = command_for(body)
             send_command(command)
             self.response(200, {"message": "已发送 /" + command})
         except (ValueError, UnicodeError) as err:

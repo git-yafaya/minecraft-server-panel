@@ -60,6 +60,10 @@ function drawPlayers(game) {
   if (!rows.length) rows.push(make('div', !game.online ? '游戏服未响应' : game.count ? '服务器未返回玩家昵称' : '当前没有玩家在线', 'empty'));
   if (names.length && names.length < game.count) rows.push(make('div', '列表仅显示服务器返回的部分玩家', 'empty'));
   byId('players').replaceChildren(...rows);
+  const target = byId('targetPlayer'), selected = target.value;
+  target.replaceChildren(new Option('目标玩家…', ''), ...names.map(n => new Option(n, n)));
+  if (names.includes(selected)) target.value = selected;
+  target.disabled = !names.length;
   byId('names').replaceChildren(...names.map(n => make('option', n)));
 }
 
@@ -131,16 +135,35 @@ byId('preset').addEventListener('change', event => {
   const option = select.selectedOptions[0];
   if (!option.value) return;
   command.value = option.value;
+  byId('targetPlayer').value = '';
+  showPlayerPicker();
   historyIndex = history.length;
   select.selectedIndex = 0;
   command.focus();
   command.setSelectionRange(command.value.length, command.value.length);
-  if (option.dataset.hint) notice(option.dataset.hint);
+  const marker = command.value.indexOf('<玩家>');
+  if (marker >= 0) {
+    command.setSelectionRange(marker, marker + 4);
+    notice('输入昵称，或从「目标玩家」选择');
+  } else if (option.dataset.hint) notice(option.dataset.hint);
 });
+
+function showPlayerPicker() {
+  byId('targetPlayer').hidden = !command.value.includes('<玩家>');
+}
+command.oninput = showPlayerPicker;
+byId('targetPlayer').onchange = event => {
+  if (event.target.value && command.value.includes('<玩家>')) {
+    command.value = command.value.replace('<玩家>', () => event.target.value);
+    showPlayerPicker();
+    command.focus();
+  }
+};
 
 byId('commandForm').onsubmit = async event => {
   event.preventDefault();
   const sent = command.value;
+  if (sent.includes('<玩家>')) { notice('请先填写目标玩家昵称', true); command.focus(); return; }
   if (await submit({action:'command', command:sent}, event.target.querySelector('button'))) {
     if (history.at(-1) !== sent) history.push(sent);
     if (history.length > 50) history.shift();
@@ -155,6 +178,7 @@ command.onkeydown = event => {
   if (historyIndex === history.length) draft = command.value;
   historyIndex = Math.max(0, Math.min(history.length, historyIndex + (event.key === 'ArrowUp' ? -1 : 1)));
   command.value = history[historyIndex] ?? draft;
+  showPlayerPicker();
 };
 byId('opForm').onsubmit = async event => {
   event.preventDefault();
@@ -167,6 +191,33 @@ for (const row of document.querySelectorAll('.address')) {
   const button = row.querySelector('button');
   const address = row.querySelector('code');
   const city = row.querySelector('strong').textContent;
+  const probe = row.querySelector('.probe'), reading = row.querySelector('.reading');
+  let timer;
+  async function measure(force) {
+    if (probe.disabled) return;
+    clearTimeout(timer);
+    probe.disabled = true;
+    reading.textContent = '正在检测…';
+    reading.dataset.state = '';
+    try {
+      const response = await fetch('/api/probe', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({route: row.dataset.route, force})
+      });
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      const checked = new Date(result.checked).toLocaleTimeString('zh-CN', {hour12:false});
+      reading.dataset.state = result.online ? 'up' : 'down';
+      reading.textContent = (result.online ? '可达 · ' + result.ms + ' ms' : '不通 · ' + result.error) + ' · ' + checked;
+    } catch {
+      reading.textContent = '检测未完成 · 无法获取面板结果';
+    } finally {
+      probe.disabled = false;
+      timer = setTimeout(() => measure(false), 60000);
+    }
+  }
+  probe.onclick = () => measure(true);
+  measure(false);
   button.onclick = async () => {
     try {
       await navigator.clipboard.writeText(address.textContent);

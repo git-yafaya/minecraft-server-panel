@@ -37,18 +37,25 @@ aside{display:grid;gap:15px}.card{background:var(--paper);padding:17px 18px}.cou
 }
 .address {
   display: grid;
-  grid-template-columns: 6em minmax(0, 1fr) auto;
+  grid-template-columns: 6em minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 12px;
-  padding: 6px 0;
+  gap: 3px 10px;
+  padding: 8px 0;
 }
 .address + .address { border-top: 1px solid var(--border); }
 .address strong { color: var(--ink); }
 .address code { user-select: all; overflow-wrap: anywhere; }
 .address button { min-height: 32px; }
+.reading { grid-column: 1 / -1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.reading[data-state="up"] { color: var(--accent); }
+.reading[data-state="down"] { color: light-dark(#9a391b, #ffb197); }
+.probe-note { padding: 5px 0; border-top: 1px solid var(--border); color: var(--muted); font-size: .76rem; }
+#targetPlayer { margin-left: 0; }
 @media (max-width: 540px) {
   .endpoints { width: 100%; }
-  .address { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
-  .address code { grid-column: 1; }
-  .address button { grid-column: 2; grid-row: 1 / 3; min-height: 44px; }
+  .address { grid-template-columns: minmax(0,1fr) auto auto; }
+  .address code { grid-column: 1; grid-row: 2; }
+  .address button { grid-row: 1 / 3; min-height: 44px; }
+  .address button:first-of-type { grid-column: 2; }
+  .address .probe { grid-column: 3; }
 }
