@@ -11,7 +11,7 @@ import (
 	"unicode/utf16"
 )
 
-var publicProperty = regexp.MustCompile(`^(motd|level-name|view-distance|simulation-distance)(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+|$)(.*)$`)
+var publicProperty = regexp.MustCompile(`^(motd|level-name|view-distance|simulation-distance|server-port|server-ip|enable-status|online-mode)(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+|$)(.*)$`)
 var propertyEscape = regexp.MustCompile(`(?:\\u[0-9a-fA-F]{4})+|\\.`)
 var gameStyle = regexp.MustCompile(`(?i)§[0-9a-fk-orx]`)
 var motdVersionSuffix = regexp.MustCompile(`(?i)\s*[|｜]\s*minecraft(?: java)?\s+\d[\w.+-]*\s*$`)

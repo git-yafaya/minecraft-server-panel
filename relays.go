@@ -41,7 +41,7 @@ func relayProcesses(output, home string) map[string]string {
 	}
 	return found
 }
-func classifyRelays(processes map[string]string, sockets string, processOK, socketsOK bool) relaySnapshot {
+func classifyRelays(processes map[string]string, sockets string, processOK, socketsOK bool, gamePort string) relaySnapshot {
 	snap := relaySnapshot{Checked: time.Now().UnixMilli(), Clients: []frpClient{{ID: "tencent", PIDs: []int{}}, {ID: "sakura", PIDs: []int{}}}, ports: map[int]string{}}
 	clients := map[string]*frpClient{}
 	for i := range snap.Clients {
@@ -63,7 +63,7 @@ func classifyRelays(processes map[string]string, sockets string, processOK, sock
 	}
 	if socketsOK {
 		// 本机游戏连接只用于识别玩家入口，不计入对外连接数。
-		for port, pid := range relayOwners(sockets) {
+		for port, pid := range relayOwners(sockets, gamePort) {
 			if source := processes[pid]; source != "" {
 				snap.ports[port] = source
 			}
@@ -127,6 +127,6 @@ func (p *panel) localRelays(force bool) relaySnapshot {
 		var ex *exec.ExitError
 		socketsOK = e == nil || (errors.As(e, &ex) && ex.ExitCode() == 1 && len(ex.Stderr) == 0)
 	}
-	p.relays = classifyRelays(processes, sockets, processOK, socketsOK)
+	p.relays = classifyRelays(processes, sockets, processOK, socketsOK, p.gamePort)
 	return p.relays
 }

@@ -419,6 +419,8 @@ function paintWorldControls() {
   reset.disabled = Boolean(pendingWorld || world.busy || !game.online);
   reset.dataset.current = world.name;
   byId('worldInfo').textContent = world.name + ' · 视距 ' + world.view + ' · 模拟距离 ' + world.simulation;
+  byId('boundGameDir').textContent = world.directory ? '服务端目录 · ' + world.directory : '';
+  byId('offlineLoginHint').hidden = !game.offlineLogin;
   byId('worldProgress').textContent = world.progress;
   drawWorldForms(world, game);
   drawMaintenance(maintenance, game, world);

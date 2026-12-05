@@ -42,7 +42,7 @@ type cachedPoint struct {
 	data      object
 }
 
-func (p *panel) pointDir() string { return filepath.Join(filepath.Dir(p.game), "存档恢复点") }
+func (p *panel) pointDir() string { return p.backupDir }
 func (p *panel) pointPath(id string) (string, error) {
 	if !pointID.MatchString(id) {
 		return "", invalid("请选择有效的恢复点")

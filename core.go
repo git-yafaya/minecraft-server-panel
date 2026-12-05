@@ -25,6 +25,9 @@ type object = map[string]any
 
 type panel struct {
 	game            string
+	database        string
+	backupDir       string
+	gamePort        string
 	db              *sql.DB
 	control         gameControl
 	port            int

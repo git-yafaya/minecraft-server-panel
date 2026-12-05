@@ -31,10 +31,7 @@ type entrySettings struct {
 }
 
 func defaultEntries() entrySettings {
-	return entrySettings{Title: "联机入口", Note: "Mac mini 经公网入口往返 · 每分钟更新", Entries: []gameEntry{
-		{ID: "chengdu", Name: "成都", Provider: "腾讯云", Address: "132.232.207.124:25565", Relay: "tencent"},
-		{ID: "zaozhuang", Name: "枣庄", Provider: "樱花", Address: "frp-art.com:28032", Relay: "sakura"},
-	}}
+	return entrySettings{Title: "联机入口", Entries: []gameEntry{}}
 }
 func (p *panel) entrySettings() (entrySettings, error) {
 	var revision int64

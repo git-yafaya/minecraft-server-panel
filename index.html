@@ -218,10 +218,10 @@
           <button type="button" id="grantOp">授予 OP</button>
         </div>
       </form>
-      <p class="hint">本服使用离线登录，同名登录者可获得该昵称的权限。</p>
+      <p id="offlineLoginHint" class="hint" hidden>本服使用离线登录，同名登录者可获得该昵称的权限。</p>
     </section>
     <section class="world-view" data-views="world" aria-labelledby="world-title" hidden>
-      <div class="card world-summary"><div><h2 id="world-title">当前存档</h2><p id="worldInfo" class="hint">读取存档设置中…</p></div>
+      <div class="card world-summary"><div><h2 id="world-title">当前存档</h2><p id="worldInfo" class="hint">读取存档设置中…</p><p id="boundGameDir" class="hint"></p></div>
         <button type="button" id="newWorld" class="btn-danger-outline" disabled>开启新档…</button>
       </div>
       <section class="card maintenance-card" aria-labelledby="maintenanceTitle">

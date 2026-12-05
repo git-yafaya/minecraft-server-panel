@@ -95,7 +95,7 @@ func TestMinecraftStatusAndPublicPing(t *testing.T) {
 	put(t, props, read(t, props)+"motd=§a"+name+" | Minecraft 1.21.1\n")
 	settings, e := p.entrySettings()
 	must(t, e)
-	settings.Entries[0].Address = serveOnce(name, true)
+	settings.Entries = []gameEntry{{ID: "test", Name: "测试服", Address: serveOnce(name, true)}}
 	_, e = p.saveEntries(routeBody(t, settings))
 	must(t, e)
 	verified, e := p.probeEntry(settings.Entries[0].ID, true)
@@ -128,7 +128,7 @@ func TestRosterFreshnessOrderAndCommands(t *testing.T) {
 	if game["count"] != 3 || game["network"] != nil {
 		t.Fatal(game)
 	}
-	if owner := relayOwners("p11\nn127.0.0.1:4444->127.0.0.1:25565\npnotapid\nn127.0.0.1:123->127.0.0.1:25565\n"); len(owner) != 1 || owner[4444] != "11" {
+	if owner := relayOwners("p11\nn127.0.0.1:4444->127.0.0.1:35566\nn127.0.0.1:4445->127.0.0.1:25565\npnotapid\nn127.0.0.1:123->127.0.0.1:35566\n", "35566"); len(owner) != 1 || owner[4444] != "11" {
 		t.Fatal(owner)
 	}
 	for _, cmd := range []string{" ", "list\nstop", "op\u202eXX", strings.Repeat("x", 2049)} {

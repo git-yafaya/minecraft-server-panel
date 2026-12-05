@@ -37,7 +37,10 @@ type gameControl interface {
 	Launch(string) error
 	Send(string) error
 }
-type macGame struct{ mu sync.Mutex }
+type macGame struct {
+	mu            sync.Mutex
+	root, address string
+}
 type statusReply struct {
 	Players *struct {
 		Online int `json:"online"`
@@ -150,9 +153,29 @@ func queryGame(address string, ping bool) (statusReply, float64, error) {
 	}
 	return data, math.Round(float64(time.Since(start).Microseconds())/100) / 10, nil
 }
+func (g *macGame) worldPID() string {
+	settings, err := (&panel{game: g.root}).settings()
+	if err != nil {
+		return ""
+	}
+	pid, err := g.Holder(filepath.Join(g.root, settings["name"]))
+	if err != nil || !validPID(pid) {
+		return ""
+	}
+	return pid
+}
 func (g *macGame) Status() gameStatus {
-	reply, _, e := queryGame("127.0.0.1:25565", false)
+	reply, _, e := queryGame(g.address, false)
 	if e != nil || reply.Players == nil {
+		return gameStatus{Names: []string{}}
+	}
+	pid := g.worldPID()
+	if pid == "" {
+		return gameStatus{Names: []string{}}
+	}
+	_, port, _ := net.SplitHostPort(g.address)
+	listener, err := run("", 2*time.Second, "/usr/sbin/lsof", "-nP", "-a", "-p", pid, "-iTCP:"+port, "-sTCP:LISTEN", "-t")
+	if err != nil || strings.TrimSpace(listener) != pid {
 		return gameStatus{Names: []string{}}
 	}
 	names := []string{}
@@ -174,21 +197,59 @@ func (g *macGame) Holder(folder string) (string, error) {
 	return strings.TrimSpace(out), e
 }
 
-var screenSession = regexp.MustCompile(`\d+\.tno-mc\s`)
+var screenSession = regexp.MustCompile(`(?m)^\s*(\d+)\.tno-mc\s+\((?:At|De)tached\)`)
 
-func (g *macGame) Session() (bool, error) {
+func screenIDs() ([]string, error) {
 	out, e := run("", 4*time.Second, "/usr/bin/screen", "-ls")
-	if screenSession.MatchString(out) {
-		return true, nil
-	}
 	var ex *exec.ExitError
-	if errors.As(e, &ex) && ex.ExitCode() == 1 {
-		return false, nil
+	if e != nil && !(errors.As(e, &ex) && ex.ExitCode() == 1) {
+		return nil, e
 	}
-	return false, e
+	var ids []string
+	for _, m := range screenSession.FindAllStringSubmatch(out, -1) {
+		ids = append(ids, m[1])
+	}
+	return ids, nil
+}
+func (g *macGame) screenID() (string, error) {
+	ids, err := screenIDs()
+	if err != nil {
+		return "", err
+	}
+	for _, id := range ids {
+		out, err := run("", 2*time.Second, "/usr/sbin/lsof", "-a", "-p", id, "-d", "cwd", "-Fn")
+		if err != nil {
+			return "", fmt.Errorf("无法核对游戏控制台目录：%w", err)
+		}
+		for line := range strings.SplitSeq(out, "\n") {
+			if line == "n"+g.root {
+				return id, nil
+			}
+		}
+	}
+	return "", nil
+}
+func (g *macGame) Session() (bool, error) {
+	id, err := g.screenID()
+	return id != "", err
 }
 func (g *macGame) Launch(game string) error {
-	_, e := run(game, 10*time.Second, "/usr/bin/screen", "-dmS", "tno-mc", filepath.Join(game, "启动服务器.command"))
+	ids, e := screenIDs()
+	if e != nil {
+		return e
+	}
+	if len(ids) != 0 {
+		return errors.New("已有 tno-mc 游戏控制台，请先核对并正常停服")
+	}
+	if conn, err := net.DialTimeout("tcp", g.address, time.Second); err == nil {
+		conn.Close()
+		return fmt.Errorf("游戏地址 %s 已被占用，请先检查原游戏进程", g.address)
+	}
+	args, e := launchArgs(game)
+	if e != nil {
+		return e
+	}
+	_, e = run(game, 10*time.Second, "/usr/bin/screen", append([]string{"-dmS", "tno-mc"}, args...)...)
 	return e
 }
 func (g *macGame) Send(command string) error {
@@ -196,6 +257,15 @@ func (g *macGame) Send(command string) error {
 	defer g.mu.Unlock()
 	if !g.Status().Online {
 		return errors.New("游戏服未响应，命令未发送")
+	}
+	id, e := g.screenID()
+	if e != nil {
+		return e
+	}
+	// 手动启动的 Java 也可能持有这份存档，只给它实际所属的控制台发命令。
+	tree, e := run("", 2*time.Second, "/bin/ps", "-axo", "pid=,ppid=")
+	if e != nil || id == "" || !hasAncestor(tree, g.worldPID(), id) {
+		return errors.New("当前游戏进程不属于所绑定的控制台，请先用原方式正常停服，再从面板开服")
 	}
 	f, e := os.CreateTemp("/tmp", "mc-command-*")
 	if e != nil {
@@ -210,11 +280,26 @@ func (g *macGame) Send(command string) error {
 	if ce != nil {
 		return ce
 	}
-	_, e = run("", 3*time.Second, "/usr/bin/screen", "-S", "tno-mc", "-p", "0", "-X", "eval", "readreg Z "+f.Name(), "paste Z", "register Z ''")
+	_, e = run("", 3*time.Second, "/usr/bin/screen", "-S", id+".tno-mc", "-p", "0", "-X", "eval", "readreg Z "+f.Name(), "paste Z", "register Z ''")
 	if e != nil {
 		return wrap("游戏控制台会话 tno-mc 不可用", e)
 	}
 	return nil
+}
+func hasAncestor(tree, pid, ancestor string) bool {
+	parents := map[string]string{}
+	for line := range strings.SplitSeq(tree, "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			parents[fields[0]] = fields[1]
+		}
+	}
+	for steps := 0; pid != "" && steps < len(parents); steps++ {
+		pid = parents[pid]
+		if pid == ancestor && pid != "" {
+			return true
+		}
+	}
+	return false
 }
 func consoleCommand(body object) (string, error) {
 	action := str(body["action"])
@@ -296,9 +381,9 @@ type linkSample struct {
 	Route *string `json:"route"`
 }
 
-var localPeer = regexp.MustCompile(`^n127\.0\.0\.1:(\d+)->127\.0\.0\.1:25565$`)
+var localPeer = regexp.MustCompile(`^n(?:127\.0\.0\.1|\[::1\]):(\d+)->(?:127\.0\.0\.1|\[::1\]):(\d+)$`)
 
-func relayOwners(sockets string) map[int]string {
+func relayOwners(sockets, gamePort string) map[int]string {
 	owners := map[int]string{}
 	pid := ""
 	for line := range strings.SplitSeq(sockets, "\n") {
@@ -307,7 +392,7 @@ func relayOwners(sockets string) map[int]string {
 			continue
 		}
 		m := localPeer.FindStringSubmatch(line)
-		if len(m) > 0 && validPID(pid) {
+		if len(m) > 0 && m[2] == gamePort && validPID(pid) {
 			port, _ := strconv.Atoi(m[1])
 			owners[port] = pid
 		}

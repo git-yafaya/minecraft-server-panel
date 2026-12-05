@@ -27,17 +27,17 @@ func TestLocalFrpSeparateFromGameReachability(t *testing.T) {
 	ps := "100 " + home + "/Library/Application Support/frp-mc/frpc\n200 /volume/SakuraLauncher.app/Contents/MacOS/natfrp-service.app/Contents/MacOS/frpc\n201 /volume/SakuraLauncher.app/Contents/MacOS/natfrp-service.app/Contents/MacOS/frpc\n300 /tmp/other/frpc\n"
 	processes := relayProcesses(ps, home)
 	sockets := "p100\nn198.18.0.1:9900->192.0.2.10:7000\nn127.0.0.1:50101->127.0.0.1:25565\np200\nn[::1]:50103->[::1]:80\nn127.0.0.1:50102->127.0.0.1:25565\np300\nn198.18.0.1:50001->192.0.2.12:7000\n"
-	got := classifyRelays(processes, sockets, true, true)
+	got := classifyRelays(processes, sockets, true, true, "25565")
 	if got.Clients[0].State != "connected" || got.Clients[0].ExternalTCP != 1 || got.Clients[1].State != "running" || !slices.Equal(got.Clients[1].PIDs, []int{200, 201}) || got.ports[50101] != "tencent" || got.ports[50102] != "sakura" {
 		t.Fatal(got)
 	}
-	if g := classifyRelays(processes, "", true, false); g.Clients[0].State != "unverified" || len(g.ports) != 0 {
+	if g := classifyRelays(processes, "", true, false, "25565"); g.Clients[0].State != "unverified" || len(g.ports) != 0 {
 		t.Fatal(g)
 	}
-	if g := classifyRelays(nil, "", false, false); g.Clients[0].State != "unknown" {
+	if g := classifyRelays(nil, "", false, false, "25565"); g.Clients[0].State != "unknown" {
 		t.Fatal(g)
 	}
-	if g := classifyRelays(nil, "", true, true); g.Clients[0].State != "stopped" || g.Clients[1].State != "stopped" {
+	if g := classifyRelays(nil, "", true, true, "25565"); g.Clients[0].State != "stopped" || g.Clients[1].State != "stopped" {
 		t.Fatal(g)
 	}
 }
@@ -86,15 +86,21 @@ func TestEntryPersistenceConflictsAndHistory(t *testing.T) {
 	p, g := testPanel(t)
 	s, e := p.entrySettings()
 	must(t, e)
-	if len(s.Entries) != 2 || s.Revision != 0 {
+	if s.Entries == nil || len(s.Entries) != 0 || s.Revision != 0 {
 		t.Fatal(s)
 	}
+	s.Entries = []gameEntry{
+		{ID: "chengdu", Name: "成都", Address: "chengdu.example.org:25565", Relay: "tencent"},
+		{ID: "zaozhuang", Name: "枣庄", Address: "zaozhuang.example.org:25565", Relay: "sakura"},
+	}
+	s, e = p.saveEntries(routeBody(t, s))
+	must(t, e)
 	original := s.Entries[0]
 	p.routes[original.ID] = &routeProbe{addr: original.Address, at: time.Now(), result: object{"online": true}}
 	p.routes["zaozhuang"] = &routeProbe{addr: s.Entries[1].Address}
 	path := filepath.Join(p.game, "local/panel-player-network.json")
 	put(t, path, `[{"name":"Alex","ms":37,"port":40100}]`)
-	p.relays = classifyRelays(map[string]string{"100": "tencent"}, "p100\nn127.0.0.1:40100->127.0.0.1:25565", true, true)
+	p.relays = classifyRelays(map[string]string{"100": "tencent"}, "p100\nn127.0.0.1:40100->127.0.0.1:25565", true, true, "25565")
 	at, links, _ := p.freshNetwork()
 	if *links["Alex"].Route != "成都" {
 		t.Fatal(links)
@@ -105,7 +111,7 @@ func TestEntryPersistenceConflictsAndHistory(t *testing.T) {
 	s.Entries[0].Name = "华西"
 	updated, e := p.saveEntries(routeBody(t, s))
 	must(t, e)
-	if updated.Revision != 1 || p.routes["zaozhuang"] != nil || p.routes[original.ID] == nil {
+	if updated.Revision != s.Revision+1 || p.routes["zaozhuang"] != nil || p.routes[original.ID] == nil {
 		t.Fatal(updated)
 	}
 	other := newPanel(p.game, p.db, p.port, g)
@@ -238,7 +244,7 @@ func TestRouteHTTPAndPublicExport(t *testing.T) {
 	if s.Entries[0].ID != "custom" || s.Revision != 1 {
 		t.Fatal(s)
 	}
-	// 旧数据库首次打开时使用原来的两个入口。
+	// 尚未保存入口的数据库应从空列表开始。
 	legacy := filepath.Join(t.TempDir(), "legacy.db")
 	must(t, os.WriteFile(legacy, nil, 0600))
 	old, e := openHistory(legacy)
@@ -246,7 +252,7 @@ func TestRouteHTTPAndPublicExport(t *testing.T) {
 	defer old.Close()
 	defaults, e := newPanel(p.game, old, p.port, p.control).entrySettings()
 	must(t, e)
-	if defaults.Entries[1].ID != "zaozhuang" {
+	if defaults.Entries == nil || len(defaults.Entries) != 0 {
 		t.Fatal(defaults)
 	}
 }

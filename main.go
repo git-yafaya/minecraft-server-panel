@@ -97,7 +97,7 @@ func (p *panel) joinCheck() ([]byte, string, error) {
 	return bytes.Replace(bytes.Replace(page, []byte("/* JOINCHECK_SCRIPT */"), script, 1), []byte("<!-- SERVER_MODS -->"), b, 1), identity.checkFilename(), nil
 }
 func newPanel(game string, db *sql.DB, port int, c gameControl) *panel {
-	return &panel{game: game, db: db, port: port, control: c, hostMiB: hostMemoryMiB(), operation: make(chan struct{}, 1), routes: map[string]*routeProbe{}}
+	return &panel{game: game, db: db, port: port, control: c, gamePort: "25565", backupDir: filepath.Join(filepath.Dir(game), "存档恢复点"), hostMiB: hostMemoryMiB(), operation: make(chan struct{}, 1), routes: map[string]*routeProbe{}}
 }
 func (p *panel) state(q url.Values) (object, error) {
 	props, e := p.serverProperties()
@@ -112,7 +112,7 @@ func (p *panel) state(q url.Values) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	world := object{}
+	world := object{"directory": p.game}
 	for k, v := range config {
 		world[k] = v
 	}
@@ -127,7 +127,7 @@ func (p *panel) state(q url.Values) (object, error) {
 	if build.minecraft == "" && g.Online {
 		build.minecraft = g.Version
 	}
-	game := object{"online": g.Online, "names": g.Names}
+	game := object{"online": g.Online, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
 	var reading worldReading
 	active := g.Online
 	if active {
@@ -354,6 +354,10 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 			send(200, kind, b)
 			return
 		}
+		if path == "/api/binding" {
+			respond(200, object{"game": p.game, "database": p.database, "backups": p.pointDir(), "gamePort": p.gamePort, "pid": os.Getpid(), "canQuit": !p.busy() && !p.plan.pending() && !p.backupPlan.pending()})
+			return
+		}
 		if path == "/api/routes" {
 			settings, e := p.entrySettings()
 			if e != nil {
@@ -434,12 +438,32 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 		respond(200, result)
 	})
 }
+
+var defaultGameDirectory = "../[1.21.1]新生异土服务端"
+
 func serve() error {
 	port := flag.Int("port", 8765, "本机面板端口")
-	game := flag.String("game", "../[1.21.1]新生异土服务端", "游戏目录")
+	game := flag.String("game", defaultGameDirectory, "游戏目录")
 	database := flag.String("db", "performance.sqlite3", "性能历史数据库")
+	backups := flag.String("backups", "", "存档恢复点目录")
+	check := flag.Bool("check-game", false, "校验服务端目录后退出")
 	flag.Parse()
 	dir, e := filepath.Abs(*game)
+	if e == nil {
+		dir, e = filepath.EvalSymlinks(dir)
+	}
+	if e != nil {
+		return fmt.Errorf("找不到服务端目录：%w", e)
+	}
+	control, e := bindGame(dir)
+	if e != nil {
+		return e
+	}
+	if *check {
+		fmt.Printf("已识别服务端 %s（%s）\n", dir, control.address)
+		return nil
+	}
+	dbPath, e := filepath.Abs(*database)
 	if e != nil {
 		return e
 	}
@@ -448,12 +472,20 @@ func serve() error {
 		return e
 	}
 	defer listener.Close()
-	db, e := openHistory(*database)
+	db, e := openHistory(dbPath)
 	if e != nil {
 		return e
 	}
 	defer db.Close()
-	p := newPanel(dir, db, listener.Addr().(*net.TCPAddr).Port, &macGame{})
+	p := newPanel(dir, db, listener.Addr().(*net.TCPAddr).Port, control)
+	p.database = dbPath
+	_, p.gamePort, _ = net.SplitHostPort(control.address)
+	if *backups != "" {
+		p.backupDir, e = filepath.Abs(*backups)
+		if e != nil {
+			return e
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	server := &http.Server{Handler: p.httpHandler(ctx), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
