@@ -230,12 +230,31 @@
         <p class="hint">连续空服 60 秒后保存并重启当前存档。有人加入会重新计时，关闭网页后计划继续。</p>
       </section>
       <section class="card recovery" aria-labelledby="recoveryTitle">
-        <div class="cardhead"><h2 id="recoveryTitle">存档恢复点</h2><button type="button" id="backupWorld" disabled>立即备份</button></div>
+        <div class="cardhead"><h2 id="recoveryTitle">存档恢复点</h2><div class="world-actions">
+          <button type="button" id="backupWorld" disabled>立即备份</button>
+          <button type="button" id="scheduleBackup" disabled>等空服再备份</button>
+          <button type="button" id="cancelBackup" disabled hidden>取消空服备份</button></div></div>
+        <p class="hint" id="backupPlanStatus" role="status">正在读取空服备份计划…</p>
         <p class="hint" id="recoveryStatus" role="status">正在读取恢复点…</p>
         <div class="recovery-controls"><label for="recoveryPoint">选择恢复点</label>
           <select id="recoveryPoint" disabled><option value="">暂无恢复点</option></select>
           <button type="button" id="restoreWorld" disabled>恢复所选存档…</button>
         </div><p class="hint">在线备份会保存玩家和区块，可能短暂卡顿。恢复前会为当前进度另存一份。</p>
+      </section>
+      <section class="card chunky-card" aria-labelledby="chunkyTitle">
+        <div class="cardhead"><h2 id="chunkyTitle">Chunky 区块预生成</h2><span class="hint">主世界 · 圆形</span></div>
+        <p class="hint" id="chunkyStatus" role="status">正在检测 Chunky…</p>
+        <form id="chunkyForm"><fieldset id="chunkyFields" disabled>
+          <div class="distance-fields chunky-fields">
+            <label for="chunkyX">中心 X<input id="chunkyX" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
+            <label for="chunkyZ">中心 Z<input id="chunkyZ" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
+            <label for="chunkyRadius">半径（方块）<input id="chunkyRadius" type="number" step="1" min="1" max="29999984" value="1000" required></label>
+          </div>
+          <button type="submit" id="startChunky">安排预生成</button>
+        </fieldset></form>
+        <div class="world-actions"><progress id="chunkyProgress" aria-label="预生成进度" max="100" hidden></progress>
+          <button type="button" id="cancelChunky" hidden disabled>取消预生成</button></div>
+        <p class="hint">连续空服 60 秒后开始或续跑。玩家加入时暂停，已经生成的区块会保留。</p>
       </section>
       <div class="settings-grid">
         <form id="ruleForm" class="card settings-form"><fieldset id="rules" disabled><legend>游戏规则</legend>

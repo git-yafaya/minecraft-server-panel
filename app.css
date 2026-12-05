@@ -386,7 +386,14 @@ footer { padding-top: 15px; font-size: .74rem; }
 .world-summary { margin-bottom: var(--gap); }
 .world-summary .hint { margin-top: 3px; overflow-wrap: anywhere; }
 .world-summary button { flex: none; }
-.recovery { margin-bottom: var(--gap); }
+.recovery, .chunky-card { margin-bottom: var(--gap); }
+.recovery .cardhead { flex-wrap: wrap; }
+.world-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.chunky-card fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.chunky-card .chunky-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr)); max-width: 550px; }
+.chunky-card .hint { margin-top: 7px; }
+.chunky-card progress { accent-color: var(--accent); max-width: 100%; }
+#chunkyStatus, #backupPlanStatus { color: var(--ink); }
 .maintenance-card { margin-bottom: var(--gap); }
 .maintenance-card .cardhead, .profile-card .cardhead { flex-wrap: wrap; }
 .maintenance-card .hint, .profile-card .hint { margin-top: 6px; }

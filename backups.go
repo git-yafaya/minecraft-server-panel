@@ -57,7 +57,7 @@ func (p *panel) pointPath(id string) (string, error) {
 func pointMetadata(z *zip.Reader) (pointMeta, error) {
 	var m pointMeta
 	e := json.Unmarshal([]byte(z.Comment), &m)
-	if e != nil || m.Format != 1 || m.At == nil || !worldName.MatchString(m.World) || (m.Reason != "manual" && m.Reason != "before-restore") {
+	if e != nil || m.Format != 1 || m.At == nil || !worldName.MatchString(m.World) || (m.Reason != "manual" && m.Reason != "empty" && m.Reason != "before-restore") {
 		return m, errors.New("恢复点信息不完整")
 	}
 	f, e := z.Open("level.dat")
@@ -321,6 +321,10 @@ func (p *panel) writePoint(folder, reason string) (string, error) {
 	return id, nil
 }
 func (p *panel) backup(name string) error {
+	return p.backupWorld(name, "")
+}
+
+func (p *panel) backupWorld(name, emptyPID string) error {
 	folder, e := p.folder(name)
 	if e != nil {
 		return e
@@ -333,19 +337,76 @@ func (p *panel) backup(name string) error {
 	if e != nil {
 		return e
 	}
+	if emptyPID != "" && pid != emptyPID {
+		return errors.New("游戏进程已切换，空服备份已取消")
+	}
+	reason := "manual"
 	if pid != "" {
+		var joinCursor logCursor
+		if emptyPID != "" {
+			st, err := os.Stat(p.logPath())
+			if err != nil {
+				return err
+			}
+			joinCursor = cursorFor(st)
+		}
+		resume, e := p.holdChunky(name)
+		if e != nil {
+			return e
+		}
+		defer resume()
+		if emptyPID != "" {
+			holder, err := p.control.Holder(folder)
+			if err != nil {
+				return err
+			}
+			if holder != emptyPID || !p.originalWorld(folder, original) {
+				return errors.New("游戏进程或存档已切换，空服备份已取消")
+			}
+			_, events, err := logEvents(p.logPath(), joinCursor)
+			if err != nil {
+				return err
+			}
+			for _, event := range events {
+				if event.name != "" && event.reason == "" {
+					return errPlayersJoined
+				}
+			}
+		}
 		p.setProgress("正在等待游戏保存玩家和区块")
 		f, e := logTail(p.logPath())
 		if e != nil {
 			return e
 		}
 		defer f.Close()
-		if e = p.control.Send("save-all flush"); e != nil {
+		cmd, marker := "save-all flush", ""
+		if emptyPID != "" {
+			id, e := uniqueID()
+			if e != nil {
+				return e
+			}
+			reason, cmd, marker = "empty", "execute unless entity @a run save-all flush", "mc_panel:backup_"+id
+		}
+		if e = p.control.Send(cmd); e != nil {
 			return e
 		}
-		saved := false
+		// 游戏线程按序执行。若先读到查询回执，说明有玩家抢先加入，条件保存被跳过。
+		if marker != "" {
+			if e = p.control.Send("data get storage " + marker); e != nil {
+				return e
+			}
+		}
+		saved, checked := false, false
 		e = waitFor(100*time.Second, "未确认世界已落盘，本次备份已取消", func() (bool, error) {
-			err := completeLines(f, func(line string) { saved = saved || serverSaid(line, "Saved the game") })
+			err := completeLines(f, func(line string) {
+				if !checked {
+					saved = saved || serverSaid(line, "Saved the game")
+					checked = marker != "" && serverSaid(line, "Storage "+marker+" has the following contents: {}")
+				}
+			})
+			if err == nil && checked && !saved {
+				return false, errPlayersJoined
+			}
 			return saved, err
 		})
 		if e != nil {
@@ -360,7 +421,7 @@ func (p *panel) backup(name string) error {
 	if again != pid || !p.originalWorld(folder, original) {
 		return errors.New("游戏进程或存档已变化，请重新备份")
 	}
-	if _, e = p.writePoint(folder, "manual"); e != nil {
+	if _, e = p.writePoint(folder, reason); e != nil {
 		return e
 	}
 	p.setProgress("当前存档已备份并通过校验")

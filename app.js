@@ -227,7 +227,7 @@ async function poll() {
     const wantBackups = byId('workspace').dataset.view === 'world';
     const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantDisconnects ? '&disconnects=1' : '') + (wantBackups ? '&backups=1' : ''));
     if (!response.ok) throw new Error();
-    const {identity, game, ops, ranks, log, world, disconnects, backups, maintenance} = await response.json();
+    const {identity, game, ops, ranks, log, world, disconnects, backups, maintenance, emptyBackup, chunky} = await response.json();
     if (wantDisconnects) lastDisconnects = disconnects ?? null;
     const state = game.processActive ? '游戏服等待响应' : '服务器已停服';
     byId('status').textContent = game.online ? '服务器在线' : state;
@@ -271,7 +271,11 @@ async function poll() {
     byId('profileServer').disabled = !game.online || world.busy || pendingWorld;
     if (previousWorldBusy && !world.busy) window.updateMonitorView?.();
     previousWorldBusy = world.busy;
-    if (wantBackups) drawBackups(backups, game, world);
+    if (wantBackups) {
+      drawBackups(backups, game, world);
+      drawEmptyBackup(emptyBackup, game, world);
+      drawChunky(chunky, world);
+    }
     drawPlayers(game);
     drawOps(ops, ranks, world);
     if (log.reset || log.lines.length) {
@@ -291,6 +295,8 @@ async function poll() {
     for (const button of powerButtons) button.disabled = true;
     byId('newWorld').disabled = true;
     byId('backupWorld').disabled = byId('restoreWorld').disabled = true;
+    for (const id of ['scheduleBackup','cancelBackup','chunkyFields','cancelChunky']) byId(id).disabled = true;
+    for (const id of ['backupPlanStatus','chunkyStatus']) byId(id).textContent = '面板连接中断';
     byId('planMaintenance').disabled = byId('cancelMaintenance').disabled = byId('profileServer').disabled = true;
     byId('maintenanceStatus').textContent = '面板连接中断';
     byId('distances').disabled = true;
@@ -376,7 +382,7 @@ function drawMaintenance(plan, game, world) {
   cancel.dataset.ticket = plan?.id || '';
   byId('maintenanceStatus').textContent = plan?.message || '等待读取维护状态…';
 }
-for (const [id, action] of [['planMaintenance','schedule-empty-restart'], ['cancelMaintenance','cancel-empty-restart'], ['profileServer','profile-server']]) {
+for (const [id, action] of [['planMaintenance','schedule-empty-restart'], ['cancelMaintenance','cancel-empty-restart'], ['profileServer','profile-server'], ['scheduleBackup','schedule-empty-backup'], ['cancelBackup','cancel-empty-backup']]) {
   byId(id).onclick = async event => {
     const button = event.currentTarget;
     if (button.disabled || pendingWorld) return;
@@ -387,6 +393,65 @@ for (const [id, action] of [['planMaintenance','schedule-empty-restart'], ['canc
     } finally { pendingWorld = false; button.disabled = true; }
   };
 }
+function drawEmptyBackup(plan, game, world) {
+  const start = byId('scheduleBackup'), cancel = byId('cancelBackup');
+  const queued = plan && ['waiting','countdown','backing-up'].includes(plan.phase);
+  start.hidden = Boolean(queued);
+  start.disabled = !plan || !game.online || world.busy || pendingWorld;
+  cancel.hidden = !queued;
+  cancel.disabled = !queued || plan.phase === 'backing-up' || pendingWorld;
+  cancel.dataset.ticket = plan?.id || '';
+  byId('backupPlanStatus').textContent = plan && plan.phase !== 'idle' ? plan.message :
+    game.online ? '空服备份会等最后一位玩家离开满 60 秒，生成一次恢复点。' :
+    game.processActive ? '等待游戏服启动或停止完成。' : '游戏服已停服，可点「立即备份」。';
+}
+const chunkyPhases = {waiting:'等待空服', running:'正在预生成', pausing:'正在暂停，等待已提交的区块完成',
+  paused:'已暂停，保留进度', done:'预生成完成', cancelled:'预生成已取消', error:'预生成已停止'};
+let chunkyRequestPending = false;
+function drawChunky(state, world) {
+  const form = byId('chunkyForm'), job = state?.job, progress = byId('chunkyProgress');
+  const active = job && ['waiting','running','pausing','paused'].includes(job.phase);
+  form.dataset.session = state?.session || '';
+  form.dataset.job = job?.id || '';
+  form.dataset.world = world.name;
+  if (active && form.dataset.displayed !== job.id) {
+    byId('chunkyX').value = job.x; byId('chunkyZ').value = job.z; byId('chunkyRadius').value = job.radius;
+    form.dataset.displayed = job.id;
+  } else if (!active) delete form.dataset.displayed;
+  byId('chunkyFields').disabled = !state?.ready || world.busy || pendingWorld || chunkyRequestPending || Boolean(active);
+  byId('startChunky').hidden = Boolean(active);
+  const cancel = byId('cancelChunky');
+  cancel.hidden = !active;
+  cancel.disabled = !state?.ready || !active || world.busy || pendingWorld || chunkyRequestPending;
+  progress.hidden = !active || !Number.isFinite(state?.percent);
+  if (!progress.hidden) progress.value = state.percent;
+  let text = state?.message || '正在检测 Chunky…';
+  if (state?.ready && job) {
+    text = (chunkyPhases[job.phase] || '读取任务中') + ' · 中心 (' + job.x + ', ' + job.z + ') · 半径 ' + job.radius + ' 方块';
+    if (!progress.hidden) text += ' · ' + state.percent.toFixed(1) + '%';
+    if (['waiting','paused'].includes(job.phase) && state.remaining > 0) text += ' · ' + state.remaining + ' 秒后开始';
+    if (state.backup && active) text += ' · 等待备份完成';
+    if (job.detail) text += ' · ' + job.detail;
+  }
+  byId('chunkyStatus').textContent = text;
+}
+async function sendChunky(action, button) {
+  const form = byId('chunkyForm');
+  if (chunkyRequestPending || !form.dataset.session) return;
+  const body = {action, current:form.dataset.world, session:form.dataset.session};
+  if (action === 'start-chunky') {
+    Object.assign(body, {x:byId('chunkyX').valueAsNumber, z:byId('chunkyZ').valueAsNumber, radius:byId('chunkyRadius').valueAsNumber});
+  } else {
+    if (!confirm('取消这次预生成？已经生成的区块会保留。')) return;
+    body.id = form.dataset.job;
+  }
+  chunkyRequestPending = true;
+  try { await submit(body, button, byId('chunkyStatus')); }
+  finally { chunkyRequestPending = false; button.disabled = false; }
+}
+byId('chunkyForm').onsubmit = event => { event.preventDefault(); return sendChunky('start-chunky', byId('startChunky')); };
+byId('cancelChunky').onclick = event => sendChunky('cancel-chunky', event.currentTarget);
+
 let lastBackupList, backupOnline = false;
 function drawBackups(data, game, world) {
   const select = byId('recoveryPoint'), label = byId('recoveryStatus');
@@ -398,7 +463,7 @@ function drawBackups(data, game, world) {
     select.replaceChildren();
     for (const point of points) {
       const size = (point.bytes / 1048576).toLocaleString('zh-CN', {maximumFractionDigits:1});
-      const kind = point.reason === 'before-restore' ? '恢复前' : '手动';
+      const kind = point.reason === 'before-restore' ? '恢复前' : point.reason === 'empty' ? '空服备份' : '手动';
       select.add(new Option(stamp(point) + ' · ' + point.world + ' · ' + size + ' MiB · ' + kind, point.id));
     }
     if (!points.length) select.add(new Option('暂无恢复点', ''));

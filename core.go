@@ -33,6 +33,7 @@ type panel struct {
 	progressMu      sync.RWMutex
 	progress        string
 	plan            maintenancePlan
+	backupPlan      maintenancePlan
 	networkMu       sync.Mutex
 	networkStamp    int64
 	networkRevision int64
@@ -259,7 +260,8 @@ func completeLines(f *os.File, visit func(string)) error {
 }
 func serverSaid(line, message string) bool {
 	_, rest, ok := strings.Cut(line, "] ")
-	return ok && strings.HasPrefix(line, "[") && rest == "[Server thread/INFO] [net.minecraft.server.MinecraftServer/]: "+message
+	return ok && strings.HasPrefix(line, "[") && (rest == "[Server thread/INFO] [net.minecraft.server.MinecraftServer/]: "+message ||
+		rest == "[Server thread/INFO]: "+message)
 }
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func sameDir(path string, was os.FileInfo) bool {

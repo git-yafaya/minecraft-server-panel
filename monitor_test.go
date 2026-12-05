@@ -234,9 +234,9 @@ func TestMaintenanceDeadlineAndCancellation(t *testing.T) {
 	g.online = true
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	must(t, p.schedule(ctx, "world"))
+	must(t, p.schedule(ctx, "world", &p.plan))
 	id := str(p.plan.snapshot()["id"])
-	if e := p.schedule(ctx, "world"); e == nil {
+	if e := p.schedule(ctx, "world", &p.plan); e == nil {
 		t.Fatal("duplicate plan")
 	}
 	if e := p.plan.cancel("stale"); e == nil {
@@ -250,7 +250,7 @@ func TestMaintenanceDeadlineAndCancellation(t *testing.T) {
 	p.plan.state = object{"id": "new", "phase": "waiting"}
 	p.plan.mu.Unlock()
 	must(t, addLine(p.logPath(), joinLog))
-	must(t, p.watchEmpty(ctx, g.folder, "123", "new", logCursor{}, 8*time.Millisecond, 3*time.Millisecond))
+	must(t, p.watchEmpty(ctx, &p.plan, g.folder, "123", "new", logCursor{}, 8*time.Millisecond, 3*time.Millisecond))
 	if p.plan.snapshot()["phase"] != "done" || len(g.sent) != 1 || g.sent[0] != "execute unless entity @a run stop" || g.launches != 1 {
 		t.Fatal(p.plan.snapshot(), g.sent)
 	}
@@ -258,7 +258,7 @@ func TestMaintenanceDeadlineAndCancellation(t *testing.T) {
 	if e := p.stopWorld(g.folder, true); !errors.Is(e, errPlayersJoined) || !g.online {
 		t.Fatal(e)
 	}
-	must(t, p.schedule(ctx, "world"))
+	must(t, p.schedule(ctx, "world", &p.plan))
 	id = str(p.plan.snapshot()["id"])
 	must(t, p.plan.cancel(id))
 }

@@ -174,6 +174,8 @@ func (p *panel) state(q url.Values) (object, error) {
 	if slices.Equal(q["backups"], []string{"1"}) {
 		v, _ := p.pointsList()
 		state["backups"] = v
+		state["emptyBackup"] = p.backupPlan.snapshot()
+		state["chunky"] = p.chunkyState(name, g.Online)
 	}
 	return state, nil
 }
@@ -186,7 +188,13 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 	case "start-server", "stop-server", "restart-server":
 		return queue("服务器操作已受理", func() error { return p.power(name, action) })
 	case "schedule-empty-restart":
-		return 202, "已安排一次空服维护", p.schedule(ctx, name)
+		return 202, "已安排一次空服维护", p.schedule(ctx, name, &p.plan)
+	case "schedule-empty-backup":
+		return 202, "已安排一次空服备份", p.schedule(ctx, name, &p.backupPlan)
+	case "cancel-empty-backup":
+		return 200, "空服备份已取消", p.backupPlan.cancel(str(b["id"]))
+	case "start-chunky", "cancel-chunky":
+		return 200, "游戏服已确认预生成计划", p.changeChunky(b)
 	case "cancel-empty-restart":
 		return 200, "空服维护已取消", p.plan.cancel(str(b["id"]))
 	case "profile-server":
