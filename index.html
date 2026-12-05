@@ -20,7 +20,7 @@
         <p id="version">Minecraft Java</p>
       </div></div>
     <nav class="view-nav" aria-label="面板分区">
-      <a href="#console" aria-current="page">控制台</a><a href="#performance">性能记录</a><a href="#access">玩家与权限</a><a href="#world">世界设置</a>
+      <a href="#console" aria-current="page">控制台</a><a href="#performance">性能记录</a><a href="#access">玩家与权限</a><a href="#world">世界设置<span id="worldDraftBadge" hidden> · 未保存</span></a>
     </nav>
     <div class="connection"><span id="status" class="status">正在连接</span><small id="sync">等待同步</small></div>
   </div>
@@ -36,7 +36,7 @@
       <div id="powerActions" role="group" aria-labelledby="powerTitle">
         <button type="button" data-power="start-server" disabled>开服</button>
         <button type="button" data-power="restart-server" disabled>重启</button>
-        <button type="button" data-power="stop-server" disabled>停服</button>
+        <button type="button" data-power="stop-server" class="btn-danger-outline" disabled>停服</button>
       </div>
     </div>
     <p id="worldProgress" class="hint" role="status"></p>
@@ -46,7 +46,7 @@
     <section class="console" data-views="console" aria-labelledby="logtitle">
       <div class="console-head"><div class="log-heading"><h2 id="logtitle">实时日志</h2><small id="logCount" title="当前显示行数">—</small></div><div class="segments" role="radiogroup" aria-label="日志滚动">
           <label><input type="radio" name="scrollMode" id="follow" checked><span>跟随最新</span></label>
-          <label><input type="radio" name="scrollMode"><span>暂停滚动</span></label></div></div>
+          <label><input type="radio" name="scrollMode" id="pauseLog"><span>暂停滚动</span></label></div></div>
       <div class="tools">
         <label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label>
         <select id="level" aria-label="日志级别">
@@ -57,9 +57,11 @@
           <option value="ERROR"><span class="level-code error">ERROR</span></option>
           <option value="DEBUG"><span class="level-code debug">DEBUG</span></option>
         </select>
+        <button type="button" id="resetLog" hidden>重置筛选</button>
         <button type="button" id="exportLog" title="下载当前筛选结果的原始日志" disabled>导出日志</button>
       </div>
-      <div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
+      <div class="log-viewport"><div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
+        <button type="button" id="logBottom" hidden>↓ 回到底部</button></div>
       <form id="commandForm" class="command">
         <label class="command-line"><span aria-hidden="true">›</span><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令…" aria-label="服务器命令" required></label>
         <select id="preset" aria-label="选择要填入输入框的指令">
@@ -98,7 +100,7 @@
           </optgroup>
         </select>
         <select hidden id="targetPlayer" aria-label="指令目标玩家"><option value="">目标玩家…</option></select>
-        <button type="submit">发送</button>
+        <button type="submit" id="sendCommand" disabled>发送</button>
       </form>
       <div class="shortcuts" id="shortcuts" role="group" aria-label="常用查询">
         <span>常用查询</span>
@@ -133,8 +135,8 @@
           <label><input type="radio" name="trendMetric" value="rssMiB"><span>常驻内存</span></label>
         </div>
         <figure class="trend-plot">
-          <canvas id="trendChart" role="img" aria-label="服务器性能趋势" aria-describedby="trendStats"></canvas>
-          <figcaption id="trendStats">正在读取采样…</figcaption>
+          <canvas id="trendChart" role="img" aria-label="服务器性能趋势" aria-describedby="trendStats trendGuide"></canvas>
+          <figcaption><span id="trendStats">正在读取采样…</span><span id="trendGuide"></span></figcaption>
         </figure>
         <div class="sample-row" id="sampleRow"><label for="trendPoint">查看采样</label><output id="trendReading" for="trendPoint">—</output></div>
         <input type="range" id="trendPoint" min="0" max="0" value="0" step="1" disabled aria-label="查看采样时间">
@@ -212,15 +214,15 @@
         <div class="inputrow">
           <input id="opName" list="names" autocomplete="off" placeholder="玩家昵称" maxlength="16" required>
           <datalist id="names"></datalist>
-          <button type="button" id="newRank">按指令授权</button>
-          <button type="submit">授予 OP</button>
+          <button type="submit" id="newRank" class="btn-primary">按指令授权</button>
+          <button type="button" id="grantOp">授予 OP</button>
         </div>
       </form>
       <p class="hint">本服使用离线登录，同名登录者可获得该昵称的权限。</p>
     </section>
     <section class="world-view" data-views="world" aria-labelledby="world-title" hidden>
       <div class="card world-summary"><div><h2 id="world-title">当前存档</h2><p id="worldInfo" class="hint">读取存档设置中…</p></div>
-        <button type="button" id="newWorld" disabled>开启新档…</button>
+        <button type="button" id="newWorld" class="btn-danger-outline" disabled>开启新档…</button>
       </div>
       <section class="card maintenance-card" aria-labelledby="maintenanceTitle">
         <div class="cardhead"><h2 id="maintenanceTitle">空服维护</h2>
@@ -287,14 +289,21 @@
                   <label><input type="radio" name="mobGriefing" value="false"><span>关闭</span></label></div></div>
               <p class="hint">也会影响末影人搬运方块、村民收割等行为。</p>
             </details>
-            <button type="submit" id="saveRules">保存规则</button></fieldset></form>
+            </fieldset><p id="ruleDraftStatus" class="draft-status" role="status" hidden></p>
+            <div class="world-actions"><button type="submit" id="saveRules" class="btn-primary" disabled>保存规则</button>
+              <button type="button" id="discardRules" hidden>放弃修改</button></div></form>
         <form id="distanceForm" class="card settings-form"><fieldset id="distances" disabled><legend>启动设置</legend>
             <div class="distance-fields">
               <label for="viewDistance">视距（区块）<input type="number" id="viewDistance" min="3" max="32" step="1" required></label>
               <label for="simulationDistance">模拟距离（区块）<input type="number" id="simulationDistance" min="3" max="32" step="1" required></label>
-              <label for="heapInitial">初始堆内存（GiB）<input type="number" id="heapInitial" min="0.0009765625" step="any" required></label>
-              <label for="heapMax">最大堆内存（GiB）<input type="number" id="heapMax" min="0.0009765625" step="any" required></label>
-            </div><p id="heapHint" class="hint"></p><button type="submit" id="saveDistances">保存并重启</button></fieldset></form>
+              <label for="heapInitial">初始堆内存<input type="number" id="heapInitial" step="any" aria-describedby="heapUnitLabel heapHint heapError" required></label>
+              <label for="heapMax">最大堆内存<input type="number" id="heapMax" step="any" aria-describedby="heapUnitLabel heapHint heapError" required></label>
+            </div><div class="world-actions heap-unit"><label for="heapUnit" id="heapUnitLabel">内存单位</label>
+              <select id="heapUnit"><option value="GiB">GiB</option><option value="MiB">MiB</option></select><span id="heapHint" class="hint"></span></div>
+            <p id="heapError" class="field-error" role="status" hidden></p>
+            </fieldset><p id="startupDraftStatus" class="draft-status" role="status" hidden></p>
+            <div class="world-actions"><button type="submit" id="saveDistances" class="btn-primary" disabled>保存并重启</button>
+              <button type="button" id="discardStartup" hidden>放弃修改</button></div></form>
       </div>
     </section>
   </div>
@@ -306,7 +315,7 @@
   <label for="playerCommand">玩家指令</label>
   <div class="player-command">
     <select id="playerCommand"></select>
-    <button type="button" id="preparePlayer">填入控制台</button>
+    <button type="button" id="preparePlayer" class="btn-primary">填入控制台</button>
   </div>
   <p class="hint">在控制台点「发送」执行。</p>
 </dialog>
@@ -316,7 +325,7 @@
     <label for="rankSearch">查找指令</label><input id="rankSearch" type="search" placeholder="输入指令或别名，如 /tp" autocomplete="off" spellcheck="false">
     <div id="rankChoices" role="group" aria-label="可授予的指令"></div>
     <p class="hint" id="rankFeedback" role="status"></p>
-    <div class="rank-footer"><span id="rankCount"></span><button type="submit" id="rankSave" disabled>保存授权</button></div>
+    <div class="rank-footer"><span id="rankCount"></span><button type="submit" id="rankSave" class="btn-primary" disabled>保存授权</button></div>
   </form></dialog>
 <dialog id="entryDialog" aria-labelledby="entryDialogTitle">
   <form id="entryForm">
@@ -332,7 +341,7 @@
       <button type="button" id="addEntry">添加入口</button>
     </div>
     <div class="entry-editor-foot"><p class="hint" id="entryFeedback" role="status"></p>
-      <button type="button" id="reloadEntries" hidden>载入最新设置</button><button type="submit" id="saveEntries">保存设置</button></div>
+      <button type="button" id="reloadEntries" hidden>载入最新设置</button><button type="submit" id="saveEntries" class="btn-primary">保存设置</button></div>
   </form>
 </dialog>
 <template id="entryTemplate">
@@ -347,5 +356,13 @@
     </div>
   </fieldset>
 </template>
-<output id="notice" role="status"></output>
+<dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+  <form method="dialog" id="confirmForm">
+    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p>
+    <label id="confirmMatchLabel" hidden><span></span><input id="confirmMatch" type="text" autocomplete="off" spellcheck="false"></label>
+    <div class="world-actions confirm-actions"><button type="button" id="confirmCancel" autofocus>取消</button>
+      <button type="submit" id="confirmAccept" value="accept"></button></div>
+  </form>
+</dialog>
+<div id="notice" role="status" hidden><span id="noticeText"></span><button type="button" id="dismissNotice" aria-label="关闭通知">×</button></div>
 </body></html>

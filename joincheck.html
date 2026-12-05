@@ -42,6 +42,7 @@
     li { overflow-wrap: anywhere; }
     #result p { margin: 0 0 .7rem; }
     #result { margin: 12px 0; }
+    .copy-address { margin: 3px 0 3px 8px; padding: 3px 8px; font-size: .81rem; }
     .problem { color: var(--warn); }
     :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     textarea { display: block; width: 100%; min-height: 8rem; margin-top: 10px; }
@@ -64,7 +65,7 @@
       <h2 id="resultTitle">检查结果</h2>
       <p id="status" role="status">选择日志或模组文件夹后开始检查。</p>
       <div id="result"></div>
-      <button type="button" id="copy" hidden>复制检查摘要</button>
+      <button type="button" id="copy" aria-live="polite" hidden>复制检查摘要</button>
       <textarea id="manualCopy" readonly hidden aria-label="可复制的检查摘要"></textarea>
     </section>
   </main>

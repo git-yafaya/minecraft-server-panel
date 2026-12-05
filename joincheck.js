@@ -141,12 +141,33 @@ function startJoinCheck() {
   const el = id => document.getElementById(id), base = JSON.parse(el('baseline').textContent);
   const title = base.identity.name + ' · 进服自检';
   el('checkTitle').textContent = document.title = title;
+  const copyTimers = new WeakMap();
+  async function copyText(button, text, label, fallback) {
+    clearTimeout(copyTimers.get(button));
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = '已复制 ✓';
+    } catch {
+      fallback();
+      button.textContent = '已选中，请手动复制';
+    }
+    copyTimers.set(button, setTimeout(() => { button.textContent = label; }, 2400));
+  }
   if (base.entries?.length) {
     el('entryHeading').textContent = base.entryTitle;
     for (const {name, provider, address, note} of base.entries) {
       const item = document.createElement('li'), code = document.createElement('code');
       code.textContent = address;
       item.append([name, provider].filter(Boolean).join(' · ') + '　', code);
+      const copy = document.createElement('button');
+      copy.type = 'button'; copy.className = 'copy-address'; copy.textContent = '复制地址';
+      copy.setAttribute('aria-label', '复制' + name + '的地址');
+      copy.setAttribute('aria-live','polite');
+      copy.onclick = () => copyText(copy,address,'复制地址',() => {
+        const range = document.createRange(); range.selectNodeContents(code);
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      });
+      item.append(copy);
       if (note) { const hint = document.createElement('small'); hint.textContent = note; item.append(hint); }
       el('entryAddresses').append(item);
     }
@@ -170,6 +191,8 @@ function startJoinCheck() {
     const status = el('status');
     el('result').replaceChildren(); el('copy').hidden = el('manualCopy').hidden = true;
     status.className = '';
+    clearTimeout(copyTimers.get(el('copy')));
+    el('copy').textContent = '复制检查摘要';
     if (!logFile && !files.length) { status.textContent = '请选择日志或含有顶层 JAR 的 mods 文件夹。'; return; }
     status.textContent = '正在读取本地文件…';
     const jars = new Map(), unrecognized = [], duplicates = [];
@@ -201,9 +224,10 @@ function startJoinCheck() {
       let headline = r.channels.length ? '日志记录了 ' + r.channels.length + ' 个握手失败通道。' :
         r.coreMismatch.length ? r.coreMismatch.join('、') + ' 版本不同。' :
         r.differences.length ? '有 ' + r.differences.length + ' 个同名模组版本不同。' :
+        duplicates.length ? '所选目录包含重复的模组 ID。' :
         log.complete ? '已读记录中未发现握手失败或同 ID 版本差异。' : '已完成可读取部分的检查。';
       status.textContent = headline + scope;
-      if (r.channels.length || r.coreMismatch.length) status.className = 'problem';
+      status.classList.toggle('problem', Boolean(r.channels.length || r.coreMismatch.length || r.differences.length || duplicates.length));
       group('握手失败通道', r.channels, true);
       group('游戏与加载器版本', r.versions, true);
       group('同 ID 的版本差异', r.differences, true);
@@ -215,7 +239,7 @@ function startJoinCheck() {
       const help = document.createElement('p');
       help.textContent = '单端模组和内置组件可以不同。遇到通道错误时，请按通道名前的模组 ID 核对双方整合包。';
       el('result').append(help);
-      report = [title, headline + scope, ...r.versions, ...r.channels, ...r.differences,
+      report = [title, headline + scope, ...r.versions, ...r.channels, ...r.differences, ...duplicates.map(id => '重复模组 ID · ' + id),
         '仅客户端 ' + r.clientOnly.length + ' 项 · 仅服务端 ' + (log.complete ? r.serverOnly.length + ' 项' : '未核对')].join('\n');
       el('copy').hidden = false;
     } catch {
@@ -223,10 +247,9 @@ function startJoinCheck() {
     }
   }
   el('clientLog').onchange = el('clientMods').onchange = inspect;
-  el('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(report); el('status').textContent = '检查摘要已复制。'; }
-    catch { const field = el('manualCopy'); field.hidden = false; field.value = report; field.select(); }
-  };
+  el('copy').onclick = () => copyText(el('copy'), report, '复制检查摘要', () => {
+    const field = el('manualCopy'); field.hidden = false; field.value = report; field.focus(); field.select();
+  });
 }
 
 if (typeof document !== 'undefined') startJoinCheck();

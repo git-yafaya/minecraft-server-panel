@@ -19,6 +19,10 @@ function filteredConsoleLines(rows, level, search) {
   return rows.filter(row => (!level || row.severity === level) && (!query || row.raw.toLowerCase().includes(query)));
 }
 
+function escapeSearch(query) {
+  return query.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+}
+
 function fillPlayerTarget(template, name) {
   // Brigadier 的非 ASCII 昵称需要作为带引号的参数传入。
   const argument = /^[A-Za-z0-9_.+-]+$/.test(name) ? name : '"' + name.replace(/["\\]/g, '\\$&') + '"';

@@ -194,22 +194,34 @@ function pauseNetworkChart() {
   networkRefresh.textContent = '跟随最新';
   networkStatus.textContent = '曲线已暂停在当前窗口，后台继续采样。';
 }
-networkChart.addEventListener('focusin', pauseNetworkChart);
-networkChart.addEventListener('pointerdown', pauseNetworkChart);
+networkChart.addEventListener('pointerdown', event => {
+  if (!event.target.closest('a') && event.target.closest('svg,input[type=range]')) pauseNetworkChart();
+});
+networkChart.addEventListener('input', event => {
+  if (event.target.matches('input[type=range]')) pauseNetworkChart();
+});
 networkRefresh.onclick = () => { networkPaused = false; updatePlayerHistory(); };
 for (const radio of document.querySelectorAll('[name=networkWindow]')) radio.onchange = () => {
   const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
   location.hash = playerHistoryHash(name, radio.value);
 };
 
+function trendBand(key, value) {
+  if (!Number.isFinite(value)) return '';
+  if ((key === 'tps' && value < 18) || (key === 'mspt' && value > 50)) return 'danger';
+  return key === 'tps' && value < 20 ? 'caution' : '';
+}
 function drawTrend() {
   const {width, height} = chart.getBoundingClientRect();
   if (!width || !height) return;
   const ratio = window.devicePixelRatio || 1;
   const ctx = chart.getContext('2d');
-  chart.width = Math.round(width * ratio);
-  chart.height = Math.round(height * ratio);
+  if (chart.width !== Math.round(width * ratio) || chart.height !== Math.round(height * ratio)) {
+    chart.width = Math.round(width * ratio); chart.height = Math.round(height * ratio);
+  }
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.setLineDash([]);
 
   const key = document.querySelector('[name=trendMetric]:checked').value;
   const metric = trendMetrics[key];
@@ -227,7 +239,11 @@ function drawTrend() {
   const reading = rows[index] ? trendDate.format(rows[index].at) + ' · ' +
     (values[index] === null ? '无读数' : display(values[index])) : '—';
   point.setAttribute('aria-valuetext', reading);
-  byId('trendReading').textContent = reading;
+  const band = trendBand(key,values[index]);
+  byId('trendReading').dataset.band = band;
+  byId('trendReading').textContent = reading + (band === 'danger' ? ' · 超出警戒范围' : band ? ' · 低于目标' : '');
+  const guide = key === 'tps' ? '参考虚线 20 TPS（目标） · 18 TPS（警戒）' : key === 'mspt' ? '参考虚线 50 ms（警戒）' : '';
+  byId('trendGuide').textContent = guide;
   let stats = !trendData ? trendError || '正在读取采样…' : valid.length ?
     '最低 ' + display(Math.min(...valid)) + ' · 最高 ' + display(Math.max(...valid)) + ' · ' + valid.length + ' 个有效样本' :
     '所选时段暂无' + metric.label + '读数';
@@ -246,11 +262,21 @@ function drawTrend() {
   ctx.font = '11px system-ui, sans-serif';
   ctx.lineWidth = 1;
   ctx.textAlign = 'right';
+  const references = key === 'tps' ? [[20,'--good'],[18,'--danger']] : key === 'mspt' ? [[50,'--danger']] : [];
   for (const tick of [0, ceiling / 2, ceiling]) {
-    ctx.strokeStyle = color('--border');
-    ctx.beginPath(); ctx.moveTo(left, y(tick)); ctx.lineTo(right, y(tick)); ctx.stroke();
+    if (!references.some(([value]) => value === tick)) {
+      ctx.strokeStyle = color('--border');
+      ctx.beginPath(); ctx.moveTo(left, y(tick)); ctx.lineTo(right, y(tick)); ctx.stroke();
+    }
     ctx.fillStyle = color('--muted'); ctx.fillText(String(tick), left - 6, y(tick) + 4);
   }
+  ctx.save();
+  ctx.setLineDash([4,4]);
+  for (const [value,ink] of references) {
+    ctx.strokeStyle = color(ink);
+    ctx.beginPath(); ctx.moveTo(left,y(value)); ctx.lineTo(right,y(value)); ctx.stroke();
+  }
+  ctx.restore();
   const first = trendData?.start ?? rows[0]?.at, last = trendData?.end ?? rows.at(-1)?.at;
   if (first == null) return;
   const x = at => first === last ? (left + right) / 2 : left + (right - left) * (at - first) / (last - first);
@@ -264,12 +290,15 @@ function drawTrend() {
     ctx.fillStyle = ctx.strokeStyle = color('--danger'); ctx.setLineDash([5, 3]);
     const mark = x(event.at);
     ctx.beginPath(); ctx.moveTo(mark, top); ctx.lineTo(mark, bottom); ctx.stroke();
-    ctx.textAlign = 'left'; ctx.fillText('卡顿', mark + 5, top + 11);
+    const onRight = mark > right - 40;
+    ctx.textAlign = onRight ? 'right' : 'left';
+    ctx.fillText('卡顿', mark + (onRight ? -5 : 5), top + 11);
     ctx.restore();
   }
   if (!rows.length) return;
   // 缺失读数或面板停机期间留白，单独一个采样也显示为点。
-  ctx.strokeStyle = ctx.fillStyle = color('--accent');
+  const baseColor = color('--accent'), bands = {danger:color('--danger'), caution:color('--caution')};
+  ctx.strokeStyle = ctx.fillStyle = baseColor;
   ctx.lineWidth = 2;
   ctx.beginPath();
   const maxGapMs = trendData.interval * 1000 * 1.5;
@@ -278,13 +307,17 @@ function drawTrend() {
     const px = x(rows[i].at), py = y(values[i]);
     if (i > 0 && values[i - 1] !== null && rows[i].at - rows[i - 1].at <= maxGapMs) ctx.lineTo(px, py);
     else ctx.moveTo(px, py);
-    ctx.fillRect(px - 1, py - 1, 2, 2);
+    const severity = trendBand(key,values[i]);
+    ctx.fillStyle = bands[severity] || baseColor;
+    const size = severity ? 4 : 2;
+    ctx.fillRect(px - size/2, py - size/2, size, size);
   }
   ctx.stroke();
   const px = x(rows[index].at);
   ctx.strokeStyle = color('--muted'); ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
   ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, bottom); ctx.stroke();
   if (values[index] !== null) {
+    ctx.fillStyle = bands[band] || baseColor;
     ctx.beginPath(); ctx.arc(px, y(values[index]), 4, 0, 2 * Math.PI); ctx.fill();
   }
 }
@@ -454,7 +487,9 @@ async function updateMonitorView() {
 for (const radio of document.querySelectorAll('[name=trendWindow]')) radio.onchange = updateMonitorView;
 for (const radio of document.querySelectorAll('[name=trendMetric]')) radio.onchange = drawTrend;
 function selectSample(index) {
-  selectedAt = !trendData.warning && index === trendData.samples.length - 1 ? null : trendData.samples[index].at;
+  const at = !trendData.warning && index === trendData.samples.length - 1 ? null : trendData.samples[index].at;
+  if (selectedAt === at) return;
+  selectedAt = at;
   drawTrend();
 }
 point.oninput = () => selectSample(Number(point.value));
@@ -463,13 +498,27 @@ byId('expandLog').onclick = event => {
   button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
   drawIncidentLog(true);
 };
-chart.onpointerdown = event => {
+function trackSample(clientX) {
   const rows = trendData?.samples;
   if (!rows?.length) return;
   const bounds = chart.getBoundingClientRect();
-  const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left - 37) / (bounds.width - 49)));
+  const fraction = Math.max(0, Math.min(1, (clientX - bounds.left - 37) / (bounds.width - 49)));
   const start = trendData.start ?? rows[0].at, end = trendData.end ?? rows.at(-1).at;
   selectSample(nearestSample(rows, start + fraction * (end - start)));
+}
+let pointerFrame = 0, pointerX;
+chart.onpointermove = event => {
+  if (!event.isPrimary || (event.pointerType !== 'mouse' && !chart.hasPointerCapture(event.pointerId))) return;
+  pointerX = event.clientX;
+  if (!pointerFrame) pointerFrame = requestAnimationFrame(() => { pointerFrame = 0; trackSample(pointerX); });
+};
+chart.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  chart.setPointerCapture(event.pointerId);
+  pointerX = event.clientX; trackSample(pointerX);
+};
+chart.onpointerup = chart.onpointercancel = event => {
+  if (chart.hasPointerCapture(event.pointerId)) chart.releasePointerCapture(event.pointerId);
 };
 new ResizeObserver(drawTrend).observe(chart);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTrend);

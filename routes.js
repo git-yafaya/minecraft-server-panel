@@ -5,7 +5,7 @@
   const feedback = byId('entryFeedback'), refresh = byId('refreshFrp');
   const clients = {tencent:'自建 frpc', sakura:'樱花 frpc'};
   const rows = new Map();
-  let settings, draftRevision, saving = false, pollTimer, requestNumber = 0;
+  let settings, draftRevision, originalDraft, saving = false, pollTimer, requestNumber = 0;
 
   const clock = at => new Date(at).toLocaleTimeString('zh-CN', {hour12:false});
   const button = text => { const b = make('button', text); b.type = 'button'; return b; };
@@ -149,11 +149,26 @@
     setLabel();
     remove.onclick = () => {
       const next = field.nextElementSibling || field.previousElementSibling;
-      field.remove(); (next?.querySelector('[name=name]') || byId('addEntry')).focus();
+      field.remove(); updateEntryDirty(); (next?.querySelector('[name=name]') || byId('addEntry')).focus();
     };
     drafts.append(field);
     return name;
   }
+  function readDraft() {
+    const entries = Array.from(drafts.children, field => {
+      const entry = {id:field.dataset.id};
+      for (const input of field.querySelectorAll('[name]')) entry[input.name] = input.value.trim();
+      return entry;
+    });
+    return {revision:draftRevision, title:byId('editEntryTitle').value.trim(), note:byId('editEntryNote').value.trim(), entries};
+  }
+  function entryDirty() { return JSON.stringify(readDraft()) !== originalDraft; }
+  function updateEntryDirty() {
+    byId('entryForm').dataset.dirty = String(dialog.open && entryDirty());
+    syncUnloadGuard();
+  }
+  byId('entryForm').addEventListener('input',updateEntryDirty);
+  byId('entryForm').addEventListener('change',updateEntryDirty);
   function fillEditor() {
     draftRevision = settings.revision;
     byId('editEntryTitle').value = settings.title;
@@ -162,28 +177,27 @@
     settings.entries.forEach(appendDraft);
     feedback.textContent = '';
     byId('reloadEntries').hidden = true;
+    originalDraft = JSON.stringify(readDraft());
+    updateEntryDirty();
   }
   byId('editEntries').onclick = () => { fillEditor(); dialog.showModal(); };
-  byId('closeEntries').onclick = () => { if (!saving) dialog.close(); };
-  dialog.oncancel = event => { if (saving) event.preventDefault(); };
-  dialog.onclose = () => byId('editEntries').focus();
-  byId('addEntry').onclick = () => appendDraft({id:crypto.randomUUID()}).focus();
+  guardEditor(dialog, byId('closeEntries'), entryDirty, () => saving);
+  dialog.onclose = () => { if (!dialog.open) { updateEntryDirty(); byId('editEntries').focus(); } };
+  byId('addEntry').onclick = () => { appendDraft({id:crypto.randomUUID()}).focus(); updateEntryDirty(); };
   byId('reloadEntries').onclick = async () => {
+    if (entryDirty() && !await confirmAction('载入最新入口设置？', '本次编辑将被服务器上的设置替换。', '放弃修改并载入', {danger:true})) return;
     if (await load()) fillEditor();
     else feedback.textContent = '读取失败，请再试一次。';
   };
   byId('entryForm').onsubmit = async event => {
     event.preventDefault();
     if (saving) return;
-    const entries = Array.from(drafts.children, field => {
-      const entry = {id:field.dataset.id};
-      for (const input of field.querySelectorAll('[name]')) entry[input.name] = input.value.trim();
-      return entry;
-    });
-    const body = {revision:draftRevision, title:byId('editEntryTitle').value.trim(), note:byId('editEntryNote').value.trim(), entries};
+    const body = readDraft();
     saving = true;
     dialog.querySelector('.entry-editor-body').inert = true;
     byId('closeEntries').disabled = byId('reloadEntries').disabled = byId('saveEntries').disabled = true;
+    byId('saveEntries').textContent = '正在保存…';
+    byId('saveEntries').setAttribute('aria-busy','true');
     feedback.textContent = '正在保存…';
     try {
       const r = await fetch('/api/routes', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
@@ -199,6 +213,8 @@
       feedback.textContent = error.message;
     } finally {
       saving = false;
+      byId('saveEntries').textContent = '保存设置';
+      byId('saveEntries').removeAttribute('aria-busy');
       dialog.querySelector('.entry-editor-body').inert = false;
       byId('closeEntries').disabled = byId('reloadEntries').disabled = byId('saveEntries').disabled = false;
     }

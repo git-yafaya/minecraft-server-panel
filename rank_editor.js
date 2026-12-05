@@ -35,9 +35,9 @@ function drawOps(ops, ranks, world) {
     edit.onclick = () => openRankEditor(uuid);
     const revoke = make('button', '撤销');
     revoke.setAttribute('aria-label', '撤销 ' + name + ' 的管理员权限');
-    revoke.onclick = () => {
+    revoke.onclick = async () => {
       if (commands) { openRankEditor(uuid, true); return; }
-      if (confirm('撤销 ' + name + ' 的 OP 权限？')) submit({action:'deop', name}, revoke);
+      if (await confirmAction('撤销 OP 权限？', name + ' 将失去 OP 权限。', '撤销 OP', {danger:true})) submit({action:'deop', name}, revoke);
     };
     row.append(label, edit, revoke);
     rows.push(row);
@@ -97,12 +97,15 @@ function refreshRankSave() {
     JSON.stringify(d.previous) !== JSON.stringify(playerPermissions(d.uuid));
   const available = rankState.ready && !rankBusy && !d.saving && !stale;
   const selected = [...d.selected].sort();
-  const changed = JSON.stringify(selected) !== JSON.stringify(d.previous[1] || []) ||
+  const dirty = JSON.stringify(selected) !== JSON.stringify([...(d.previous[1] || [])].sort());
+  byId('rankForm').dataset.dirty = String(dirty);
+  syncUnloadGuard();
+  const changed = dirty ||
     (d.previous[0] !== null && d.previous[1] !== null);
   const missing = selected.some(c => !Object.hasOwn(d.catalog, c));
   for (const box of byId('rankChoices').querySelectorAll('input')) box.disabled = !available;
   byId('rankSave').disabled = !available || !changed || missing;
-  byId('rankSave').textContent = d.saving ? '正在保存…' : selected.length ? '保存授权' : '移除指令授权';
+  if (!d.saving) byId('rankSave').textContent = selected.length ? '保存授权' : '移除指令授权';
   byId('rankCount').textContent = '已选 ' + selected.length + ' 条';
   const status = !rankState.ready ? rankState.message : stale ? '当前世界或权限已变化，请关闭后重新打开。'
     : missing ? '请取消勾选已下线的指令后再保存。' : '';
@@ -111,11 +114,16 @@ function refreshRankSave() {
 
 function setupRankEditor() {
   const dialog = byId('rankDialog');
-  dialog.onclose = () => { rankDraft = null; };
-  dialog.oncancel = event => { if (rankDraft?.saving) event.preventDefault(); };
-  byId('rankClose').onclick = () => dialog.close();
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    rankDraft = null;
+    delete byId('rankForm').dataset.dirty;
+    syncUnloadGuard();
+  };
+  guardEditor(dialog, byId('rankClose'), () => byId('rankForm').dataset.dirty === 'true', () => rankDraft?.saving);
   byId('rankSearch').oninput = drawRankChoices;
-  byId('newRank').onclick = () => {
+  byId('opForm').onsubmit = event => {
+    event.preventDefault();
     const name = byId('opName').value.trim();
     const matches = Object.entries(rankState?.profiles || {}).filter(([, n]) => n.toLowerCase() === name.toLowerCase());
     const player = matches.find(([, n]) => n === name) || (matches.length === 1 && matches[0]);
@@ -130,12 +138,12 @@ function setupRankEditor() {
     const confirmation = replaceOp
       ? '撤销 ' + d.name + ' 的 OP，并将其指令授权改为 ' + commands.length + ' 条？'
       : !commands.length && '移除 ' + d.name + ' 的全部面板指令授权？';
-    if (confirmation && !confirm(confirmation)) return;
+    if (confirmation && !await confirmAction('更改指令权限？', confirmation, replaceOp ? '转换 OP 权限' : '移除授权', {danger:true})) return;
+    if (d !== rankDraft || button.disabled) return;
     d.saving = true;
     byId('rankClose').disabled = true;
-    button.textContent = '正在保存…';
     const saving = submit({action:'save-rank', current:d.world, session:d.session, uuid:d.uuid,
-      previous:d.previous, replaceOp, commands}, button, byId('rankFeedback'));
+      previous:d.previous, replaceOp, commands}, button, byId('rankFeedback'), '正在保存…');
     refreshRankSave();
     const ok = await saving;
     d.saving = false;
