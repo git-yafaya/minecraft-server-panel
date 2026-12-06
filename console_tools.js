@@ -1,8 +1,25 @@
 'use strict';
 
+function consoleText(raw) {
+  const stripped = raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\r+$/, '');
+  // 交互终端会回车覆写提示符。只在可辨认的时间戳前剥掉 >，保留正文中的 >。
+  const text = stripped.slice(stripped.lastIndexOf('\r') + 1);
+  if (/^(?:[ \t]*>[ \t]*)+$/.test(text)) return '';
+  return text.replace(/^(?:[ \t]*>[ \t]*)+(?=(?:\[[^\]]*)?\d\d:\d\d:\d\d)/, '');
+}
+
 function parseConsoleLine(raw, previousSeverity = '') {
-  const match = raw.match(/^\[[^\]]*?(\d\d:\d\d:\d\d(?:\.\d+)?)\] \[([^\]]+)\/(\w+)\](?: \[([^\]]*)\])?:?\s*(.*)$/);
-  if (!match) return {raw, time:'', severity:previousSeverity, message:raw, activity:null};
+  const text = consoleText(raw);
+  const match = text.match(/^\[[^\]]*?(\d\d:\d\d:\d\d(?:\.\d+)?)\] \[([^\]]+)\/(\w+)\](?: \[([^\]]*)\])?:?\s*(.*)$/);
+  if (!match) {
+    const short = text.match(/^\[(\d\d:\d\d:\d\d)\s+([A-Z]+)\s*\]:\s*(.*)$/) ||
+      text.match(/^(\d\d:\d\d:\d\d)\s+\[\s*([A-Z]+)\s*\]\s*(.*)$/);
+    if (short) {
+      const [, time, level, message] = short;
+      return {raw, text, time, severity:level === 'WARNING' ? 'WARN' : level, message, activity:null};
+    }
+    return {raw, text, time:'', severity:previousSeverity, message:text, activity:null};
+  }
   const [, time, thread, severity, logger, message] = match;
   let activity = null;
   const source = logger?.replace(/\/$/, '');
@@ -11,12 +28,12 @@ function parseConsoleLine(raw, previousSeverity = '') {
     const event = message.match(/^([\p{L}\p{M}\p{N}_.-]{1,16})(?: \(formerly known as [\p{L}\p{M}\p{N}_.-]{1,16}\))? (joined|left) the game$/u);
     if (event) activity = {name:event[1], action:event[2] === 'joined' ? '加入' : '离开'};
   }
-  return {raw, time, severity, message, activity};
+  return {raw, text, time, severity, message, activity};
 }
 
 function filteredConsoleLines(rows, level, search) {
   const query = search.trim().toLowerCase();
-  return rows.filter(row => (!level || row.severity === level) && (!query || row.raw.toLowerCase().includes(query)));
+  return rows.filter(row => (!level || row.severity === level) && (!query || row.text.toLowerCase().includes(query)));
 }
 
 function escapeSearch(query) {

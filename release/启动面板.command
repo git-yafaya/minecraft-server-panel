@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 cd -P -- "$(dirname "$0")"
-binary="$PWD/mc-panel"
+binary="${MC_PANEL_BINARY:-$PWD/mc-panel}"
 settings="${MC_PANEL_HOME:-$HOME/Library/Application Support/MC Server Panel}"
 current="$settings/当前服务端"
 port="${MC_PANEL_PORT:-8765}"
@@ -49,13 +49,13 @@ elif ! "$bind_only" && [[ -f $current ]]; then
 elif ! "$bind_only" && [[ -n $active ]]; then
   selected=$active
 else
-  selected=$(/usr/bin/osascript -e 'POSIX path of (choose folder with prompt "选择 MC 服务端根目录（里面应有 server.properties）")') || exit 1
+  selected=$(/usr/bin/osascript -e 'POSIX path of (choose folder with prompt "选择包含开服程序的 Minecraft 服务端目录")') || exit 1
 fi
 game=$(cd -P -- "$selected" 2>/dev/null && pwd -P) || fail '服务端目录不存在，请重新打开「绑定服务端.command」选择。'
 if [[ -n $active && $active != "$game" ]]; then
   fail "当前面板正在管理 ${active}。请双击「退出面板.command」后再重新绑定。"
 fi
-"$binary" -check-game -game "$game"
+"$binary" -setup -game "$game"
 /bin/mkdir -p "$settings/servers"
 key=$(printf '%s' "$game" | /usr/bin/shasum -a 256)
 record="$settings/servers/${key%% *}.json"
@@ -64,18 +64,21 @@ if [[ -n $active_json ]]; then
   database=$(field database "$active_json")
   backups=$(field backups "$active_json")
   [[ $database == /* && $backups == /* ]] || fail '现有面板未提供有效的数据目录。'
-  write_setting "$record" "$active_json"
 elif [[ -f $record ]]; then
   saved=$(<"$record")
   [[ $(field game "$saved") == "$game" ]] || fail '已保存的服务端绑定记录不匹配。'
   database=$(field database "$saved")
   backups=$(field backups "$saved")
   [[ $database == /* && $backups == /* ]] || fail '已保存的面板数据路径无效。'
+elif [[ -n ${MC_PANEL_LEGACY_GAME:-} && $game == "$MC_PANEL_LEGACY_GAME" && -f ${MC_PANEL_LEGACY_DB:-} ]]; then
+  database="$MC_PANEL_LEGACY_DB"
+  backups="$(dirname "$game")/存档恢复点"
 else
   database="$game/.mc-panel/performance.sqlite3"
   backups="$game/.mc-panel/存档恢复点"
 fi
 if "$bind_only"; then
+  if [[ -n $active_json ]]; then write_setting "$record" "$active_json"; fi
   write_setting "$current" "$game"
   echo "已绑定。双击「启动面板.command」即可管理这份服务端。"
   exit 0
@@ -90,6 +93,7 @@ if [[ -z $active ]]; then
   [[ -n $active_json ]] || fail "面板启动失败。请检查 $database 所在目录的写入权限及端口 ${port}。"
   [[ $(field game "$active_json") == "$game" ]] || fail '此端口正在管理另一份服务端，请重新绑定。'
 fi
+write_setting "$record" "$active_json"
 write_setting "$current" "$game"
 echo "服务端：$game"
 echo "管理面板：$url"

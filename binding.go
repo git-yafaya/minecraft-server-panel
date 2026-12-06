@@ -1,38 +1,153 @@
 package main
 
 import (
+	"archive/zip"
+	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
-func bindGame(root string) (*macGame, error) {
+type launchConfig struct {
+	Edition     string   `json:"edition"`
+	Command     []string `json:"command"`
+	StopCommand string   `json:"stopCommand"`
+}
+
+func bindGame(root string) (*localGame, error) { return bindGameConfig(root, "") }
+
+func bindGameConfig(root, override string) (*localGame, error) {
 	p := &panel{game: root}
 	props, err := p.serverProperties()
 	if err != nil {
-		return nil, fmt.Errorf("请选择含 server.properties 的服务端根目录：%w", err)
+		return nil, err
 	}
-	config, err := worldSettings(props)
+	configPath := override
+	if configPath == "" {
+		configPath = filepath.Join(root, ".mc-panel", "launch.json")
+	}
+	var c launchConfig
+	f, err := os.Open(configPath)
+	if err == nil {
+		defer f.Close()
+		decoder := json.NewDecoder(io.LimitReader(f, 65537))
+		decoder.DisallowUnknownFields()
+		if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() > 65536 {
+			return nil, fmt.Errorf("启动配置需要是 64 KiB 以内的普通文件：%s", configPath)
+		}
+		if err := decoder.Decode(&c); err != nil {
+			return nil, fmt.Errorf("启动配置 %s：%w", configPath, err)
+		}
+		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+			return nil, errors.New("启动配置只允许一个 JSON 对象")
+		}
+	} else if override != "" || !os.IsNotExist(err) {
+		return nil, fmt.Errorf("读取启动配置：%w", err)
+	}
+
+	if c.Edition != "" && c.Edition != "java" && c.Edition != "bedrock" && c.Edition != "custom" {
+		return nil, errors.New("启动配置 edition 需为 java、bedrock 或 custom")
+	}
+	var args []string
+	var entry string
+	if c.Command == nil {
+		args, entry, err = discoverLaunch(root, c.Edition)
+	} else if len(c.Command) == 0 || c.Command[0] == "" {
+		return nil, errors.New("启动配置 command 需为含程序及参数的非空字符串数组")
+	} else {
+		for _, arg := range c.Command {
+			if strings.ContainsRune(arg, 0) {
+				return nil, errors.New("启动参数含无效字符")
+			}
+		}
+		entry = c.Command[0]
+		args = append([]string(nil), c.Command...)
+		path := entry
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+		if st, statErr := os.Stat(path); statErr == nil && st.Mode().IsRegular() {
+			args, err = entryArgs(root, path, c.Command[1:], false)
+		} else if filepath.IsAbs(entry) || strings.ContainsAny(entry, `/\`) {
+			return nil, fmt.Errorf("找不到启动程序：%s", entry)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	if _, err = requireFolder(filepath.Join(root, config["name"])); err != nil {
-		return nil, fmt.Errorf("请先用原启动方式运行一次服务端并保存世界 %q：%w", config["name"], err)
+	jar := ""
+	for i, arg := range args {
+		if arg == "-jar" && i+1 < len(args) {
+			jar = args[i+1]
+			if !filepath.IsAbs(jar) {
+				jar = filepath.Join(root, jar)
+			}
+			break
+		}
 	}
-	if _, err = p.operators(); err != nil {
-		return nil, fmt.Errorf("无法读取服务端的 ops.json：%w", err)
+	engine := jarEngine(jar)
+	if engine == "" && jar == "" {
+		if exists(filepath.Join(root, "velocity.toml")) {
+			engine = "Velocity"
+		} else if exists(filepath.Join(root, "nukkit.yml")) {
+			engine = "Nukkit"
+		}
 	}
-	if _, err = launchArgs(root); err != nil {
-		return nil, err
+	proxy := engine == "Velocity" || engine == "BungeeCord"
+	if c.Edition == "" {
+		switch {
+		case proxy:
+			c.Edition = "custom"
+		case engine == "Nukkit" || isBedrockBinary(entry) || props["server-name"] != "" && props["tick-distance"] != "":
+			c.Edition = "bedrock"
+		case c.Command == nil || jar != "" || strings.EqualFold(filepath.Ext(entry), ".jar") || exists(filepath.Join(root, "server.properties")):
+			c.Edition = "java"
+		default:
+			c.Edition = "custom"
+		}
 	}
-	if strings.EqualFold(props["enable-status"], "false") {
-		return nil, errors.New("面板查询游戏状态需要 server.properties 中的 enable-status=true")
+	if c.StopCommand == "" {
+		switch engine {
+		case "Velocity":
+			c.StopCommand = "shutdown"
+		case "BungeeCord":
+			c.StopCommand = "end"
+		default:
+			c.StopCommand = "stop"
+		}
+	}
+	c.StopCommand, err = consoleCommand(object{"action": "command", "command": c.StopCommand})
+	if err != nil {
+		return nil, fmt.Errorf("stopCommand：%w", err)
+	}
+	if jar != "" && c.Command == nil && c.Edition != "java" && len(args) > 0 && args[len(args)-1] == "nogui" {
+		args = args[:len(args)-1]
+	}
+	if jar != "" {
+		entry = filepath.Base(jar)
+	}
+	g := &localGame{software: engine, root: root, configPath: override, edition: c.Edition, entry: filepath.Base(entry), args: args, stopCommand: c.StopCommand, query: c.Edition == "java" && exists(filepath.Join(root, "server.properties")) && !strings.EqualFold(props["enable-status"], "false")}
+	if c.Edition == "custom" {
+		if engine == "Velocity" {
+			addr, err := velocityAddress(root)
+			if err != nil {
+				return nil, err
+			}
+			g.address, g.query = addr, addr != ""
+		}
+		return g, nil
 	}
 	port := 25565
+	if c.Edition == "bedrock" {
+		port = 19132
+	}
 	if value, ok := props["server-port"]; ok {
 		port, err = strconv.Atoi(value)
 		if err != nil || port < 1 || port > 65535 {
@@ -48,10 +163,11 @@ func bindGame(root string) (*macGame, error) {
 	default:
 		ip := net.ParseIP(host)
 		if ip == nil || !localGameIP(ip) {
-			return nil, errors.New("server-ip 需要留空或指定这台 Mac 的本机 IP")
+			return nil, errors.New("server-ip 需要留空或指定本机 IP")
 		}
 	}
-	return &macGame{root: root, address: net.JoinHostPort(host, strconv.Itoa(port))}, nil
+	g.address = net.JoinHostPort(host, strconv.Itoa(port))
+	return g, nil
 }
 
 func localGameIP(ip net.IP) bool {
@@ -69,34 +185,187 @@ func localGameIP(ip net.IP) bool {
 	return false
 }
 
-func launchArgs(root string) ([]string, error) {
-	for _, name := range []string{"启动服务器.command", "run.sh", "start.sh", "server.jar"} {
+func isBedrockBinary(name string) bool {
+	return strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(name)), ".exe"), "bedrock_server")
+}
+
+func discoverLaunch(root, edition string) ([]string, string, error) {
+	names := []string{"run.sh", "start.sh", "startserver.sh", "start-server.sh", "server.jar", "bedrock_server"}
+	if runtime.GOOS == "darwin" {
+		names = append([]string{"启动服务器.command"}, names...)
+	}
+	if runtime.GOOS == "windows" {
+		names = []string{"run.bat", "run.cmd", "start.bat", "start.cmd", "startserver.bat", "start-server.bat", "server.jar", "bedrock_server.exe"}
+	}
+	if edition == "bedrock" {
+		if runtime.GOOS == "windows" {
+			names = []string{"bedrock_server.exe"}
+		} else {
+			names = []string{"bedrock_server"}
+		}
+	}
+	for _, name := range names {
+		if edition == "java" && isBedrockBinary(name) {
+			continue
+		}
 		path := filepath.Join(root, name)
 		st, err := os.Stat(path)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if !st.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s 需要是普通文件", name)
+			return nil, "", fmt.Errorf("%s 需要是普通文件", name)
 		}
-		if name == "server.jar" {
-			args := []string{"/usr/bin/env", "java"}
-			if st, err := os.Stat(filepath.Join(root, "user_jvm_args.txt")); err == nil && st.Mode().IsRegular() {
-				args = append(args, "@user_jvm_args.txt")
+		args, err := entryArgs(root, path, nil, true)
+		return args, name, err
+	}
+	if edition != "bedrock" {
+		files, err := os.ReadDir(root)
+		if err != nil {
+			return nil, "", err
+		}
+		var jars []string
+		for _, f := range files {
+			name := strings.ToLower(f.Name())
+			if !f.IsDir() && strings.HasSuffix(name, ".jar") && !strings.Contains(name, "installer") && !strings.HasSuffix(name, "-sources.jar") && !strings.HasSuffix(name, "-javadoc.jar") {
+				jars = append(jars, f.Name())
 			}
-			return append(args, "-jar", path, "nogui"), nil
 		}
-		args := []string{path}
+		if len(jars) == 1 {
+			args, err := entryArgs(root, filepath.Join(root, jars[0]), nil, true)
+			return args, jars[0], err
+		}
+		if len(jars) > 1 {
+			return nil, "", errors.New("有多个候选 JAR，请在 .mc-panel/launch.json 的 command 指定要运行的文件")
+		}
+	}
+	return nil, "", errors.New("未找到启动入口。请选择服务端根目录，或在 .mc-panel/launch.json 的 command 指定前台程序和参数")
+}
+
+func entryArgs(root, path string, supplied []string, auto bool) ([]string, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errors.New("启动入口需要是普通文件")
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	args := []string{path}
+	switch ext {
+	case ".jar":
+		args = []string{"java"}
+		if runtime.GOOS != "windows" {
+			args = []string{"/usr/bin/env", "java"}
+		}
+		if st, err := os.Stat(filepath.Join(root, "user_jvm_args.txt")); err == nil && st.Mode().IsRegular() {
+			args = append(args, "@user_jvm_args.txt")
+		}
+		args = append(args, "-jar", path)
+		if auto {
+			args = append(args, "nogui")
+		}
+	case ".bat", ".cmd":
+		if runtime.GOOS != "windows" {
+			return nil, errors.New("此批处理需要 Windows，请指定本平台可运行的启动入口")
+		}
+		if auto && strings.EqualFold(filepath.Base(path), "run.bat") {
+			args = append(args, "nogui")
+		}
+	case ".sh", ".command":
+		if runtime.GOOS == "windows" {
+			return nil, errors.New("请在 command 中明确指定可用的 shell 及脚本")
+		}
 		if st.Mode()&0111 == 0 {
 			args = []string{"/bin/bash", path}
 		}
-		if name == "run.sh" {
+		if auto && filepath.Base(path) == "run.sh" {
 			args = append(args, "nogui")
 		}
-		return args, nil
+	default:
+		if runtime.GOOS != "windows" && st.Mode()&0111 == 0 {
+			return nil, fmt.Errorf("启动程序没有执行权限：%s", path)
+		}
 	}
-	return nil, errors.New("未找到启动入口。请将前台开服脚本命名为 启动服务器.command、run.sh 或 start.sh；单个服务端 JAR 可命名为 server.jar")
+	return append(args, supplied...), nil
+}
+
+func jarEngine(path string) string {
+	if path == "" {
+		return ""
+	}
+	match := func(name string) string {
+		name = strings.ToLower(name)
+		switch {
+		case strings.HasPrefix(name, "com.velocitypowered.") || strings.HasPrefix(name, "velocity-") || name == "velocity.jar":
+			return "Velocity"
+		case strings.HasPrefix(name, "net.md_5.bungee.") || strings.HasPrefix(name, "io.github.waterfallmc.") || strings.HasPrefix(name, "bungeecord") || strings.HasPrefix(name, "waterfall"):
+			return "BungeeCord"
+		case strings.HasPrefix(name, "cn.nukkit.") || strings.HasPrefix(name, "org.powernukkit") || strings.HasPrefix(name, "nukkit") || strings.HasPrefix(name, "powernukkit"):
+			return "Nukkit"
+		}
+		return ""
+	}
+	if engine := match(filepath.Base(path)); engine != "" {
+		return engine
+	}
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		return ""
+	}
+	defer z.Close()
+	f, err := z.Open("META-INF/MANIFEST.MF")
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	scan := bufio.NewScanner(io.LimitReader(f, 65536))
+	for scan.Scan() {
+		key, value, ok := strings.Cut(scan.Text(), ":")
+		if ok && strings.EqualFold(key, "Main-Class") {
+			return match(strings.TrimSpace(value))
+		}
+	}
+	return ""
+}
+func velocityAddress(root string) (string, error) {
+	f, err := os.Open(filepath.Join(root, "velocity.toml"))
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	scan := bufio.NewScanner(io.LimitReader(f, 1<<20))
+	for scan.Scan() {
+		k, v, _ := strings.Cut(scan.Text(), "=")
+		if strings.TrimSpace(k) != "bind" {
+			continue
+		}
+		value, _, _ := strings.Cut(v, "#")
+		host, port, err := net.SplitHostPort(strings.Trim(strings.TrimSpace(value), "'\""))
+		if err != nil {
+			return "", errors.New("velocity.toml 的 bind 地址无效")
+		}
+		n, err := strconv.ParseUint(port, 10, 16)
+		if n == 0 || err != nil {
+			return "", errors.New("velocity.toml 的 bind 端口无效")
+		}
+		switch host {
+		case "", "0.0.0.0", "localhost":
+			host = "127.0.0.1"
+		case "::":
+			host = "::1"
+		default:
+			if !localGameIP(net.ParseIP(host)) {
+				return "", errors.New("velocity.toml 的 bind 需为本机地址")
+			}
+		}
+		return net.JoinHostPort(host, port), nil
+	}
+	return "", scan.Err()
 }

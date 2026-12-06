@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"io"
 	"os"
@@ -8,10 +9,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf16"
 )
 
-var publicProperty = regexp.MustCompile(`^(motd|level-name|view-distance|simulation-distance|server-port|server-ip|enable-status|online-mode)(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+|$)(.*)$`)
+var publicProperty = regexp.MustCompile(`^(motd|server-name|tick-distance|level-name|view-distance|simulation-distance|server-port|server-ip|enable-status|online-mode)(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+|$)(.*)$`)
 var propertyEscape = regexp.MustCompile(`(?:\\u[0-9a-fA-F]{4})+|\\.`)
 var gameStyle = regexp.MustCompile(`(?i)§[0-9a-fk-orx]`)
 var motdVersionSuffix = regexp.MustCompile(`(?i)\s*[|｜]\s*minecraft(?: java)?\s+\d[\w.+-]*\s*$`)
@@ -42,6 +44,9 @@ func unescapeProperty(s string) string {
 
 func (p *panel) serverProperties() (map[string]string, error) {
 	b, err := os.ReadFile(filepath.Join(p.game, "server.properties"))
+	if os.IsNotExist(err) {
+		return map[string]string{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +112,11 @@ func statusName(description json.RawMessage) string {
 }
 
 type serverBuild struct{ minecraft, loader, version string }
+type cachedBuildLog struct {
+	mu    sync.Mutex
+	info  os.FileInfo
+	build serverBuild
+}
 
 type serverIdentity struct {
 	Name     string `json:"name"`
@@ -178,18 +188,28 @@ func (p *panel) configuredBuild() serverBuild {
 		}
 		return b
 	}
+	cache := &p.buildLog
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
 	log, err := os.Open(p.logPath())
 	if err != nil {
 		return b
 	}
 	defer log.Close()
-	// 不跟随不断增长的玩家日志，只从启动段提取版本。
-	raw, err := io.ReadAll(io.LimitReader(log, 256<<10))
+	st, err := log.Stat()
 	if err != nil {
 		return b
 	}
+	if old := cache.info; old != nil && old.Size() == st.Size() && old.ModTime().Equal(st.ModTime()) && os.SameFile(old, st) {
+		return cache.build
+	}
+	// 日志变化时只读启动段，找到确定版本就结束。
+	const limit = 256 << 10
+	scanner := bufio.NewScanner(io.LimitReader(log, limit))
+	scanner.Buffer(nil, limit+1)
 	listing := false
-	for line := range strings.SplitSeq(string(raw), "\n") {
+	for scanner.Scan() {
+		line := scanner.Text()
 		if strings.TrimSpace(line) == "Mod List:" {
 			listing = true
 			continue
@@ -212,12 +232,16 @@ func (p *panel) configuredBuild() serverBuild {
 			b.readFML(line)
 		}
 		if m := fabricStartup.FindStringSubmatch(line); m != nil {
-			return serverBuild{minecraft: m[1], loader: m[2], version: m[3]}
+			b = serverBuild{minecraft: m[1], loader: m[2], version: m[3]}
+			break
 		}
 		if m := vanillaStartup.FindStringSubmatch(line); m != nil {
 			b.minecraft = m[1]
 			break
 		}
+	}
+	if scanner.Err() == nil {
+		cache.info, cache.build = st, b
 	}
 	return b
 }

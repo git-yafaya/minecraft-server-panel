@@ -16,6 +16,7 @@ const make = (tag, text, className) => {
   if (className) element.className = className;
   return element;
 };
+const managed = game => game.managed !== false;
 
 function dismissNotice() {
   clearTimeout(noticeTimer);
@@ -78,6 +79,8 @@ function appendLog(raw) {
 }
 
 let pausedEntries = null, logQuery = '', searchTimer, programmedTop = null;
+let drawnSearch, drawnLevel;
+const drawnLogRows = new Map();
 function logFollow(enabled) {
   follow.checked = enabled;
   byId('pauseLog').checked = !enabled;
@@ -107,28 +110,42 @@ function highlight(element, pattern) {
 }
 function drawLog() {
   if (byId('workspace').dataset.view !== 'console') return;
-  const source = pausedEntries || entries, shown = filteredConsoleLines(source, level.value, logQuery);
+  const source = pausedEntries || entries, matched = filteredConsoleLines(source, level.value, logQuery);
+  const shown = matched.filter(row => row.text || !row.raw);
   const filtered = Boolean(logQuery || level.value);
-  byId('logCount').textContent = (filtered ? shown.length + ' / ' : '') + (source.length === 400 ? '最近 ' : '') + source.length + ' 行';
+  byId('logCount').textContent = (filtered ? shown.length + ' / ' : '') + (source.length === 400 ? '最近 ' : '') + (filtered ? source.length : shown.length) + ' 行';
   byId('resetLog').hidden = !(search.value || level.value);
-  byId('exportLog').disabled = !shown.length;
+  byId('exportLog').disabled = !matched.length;
+  const oldScroll = lines.scrollTop;
+  if (drawnSearch !== logQuery || drawnLevel !== level.value) {
+    lines.replaceChildren();
+    drawnLogRows.clear();
+    drawnSearch = logQuery;
+    drawnLevel = level.value;
+  }
+  // 同一筛选下日志只会从开头淘汰、从末尾追加，仍可见的行继续复用节点。
+  const retained = new Set(shown);
+  for (const [row, node] of drawnLogRows) {
+    if (!retained.has(row)) { node.remove(); drawnLogRows.delete(row); }
+  }
   const fragment = document.createDocumentFragment();
   const pattern = logQuery && new RegExp(escapeSearch(logQuery), 'giu');
   for (const row of shown) {
+    if (drawnLogRows.has(row)) continue;
     const el = make('div', undefined, 'entry');
-    el.title = row.raw;
+    el.title = row.text;
     const time = make('time', row.time), severity = make('b', row.time ? row.severity : '', row.severity.toLowerCase());
     const message = make('span', row.message, 'message');
     if (pattern) {
       const hits = [time, severity, message].map(part => highlight(part, pattern));
-      if (!hits.includes(true)) { message.textContent = row.raw; highlight(message, pattern); }
+      if (!hits.includes(true)) { message.textContent = row.text; highlight(message, pattern); }
     }
     el.append(time, severity, message);
+    drawnLogRows.set(row, el);
     fragment.append(el);
   }
-  if (!shown.length) fragment.append(make('div', source.length ? '没有匹配的日志' : '等待服务器写入日志…', 'logempty'));
-  const oldScroll = lines.scrollTop;
-  lines.replaceChildren(fragment);
+  if (!shown.length) lines.replaceChildren(make('div', source.length ? '没有匹配的日志' : '等待服务器写入日志…', 'logempty'));
+  else { lines.querySelector('.logempty')?.remove(); lines.append(fragment); }
   lines.scrollTop = follow.checked ? lines.scrollHeight : oldScroll;
   programmedTop = lines.scrollTop;
 }
@@ -189,7 +206,7 @@ function drawDisconnects() {
 }
 
 function drawActivity() {
-  if (byId('activityCard').hidden) return;
+  if (byId('activityCard').hidden || !hasCapability('operators')) return;
   const drops = byId('activityDisconnects').checked;
   byId('playerActivity').hidden = drops;
   byId('disconnectList').hidden = !drops;
@@ -228,6 +245,7 @@ function syncPlayerHistoryLinks() {
   const selected = open ? new URLSearchParams(location.hash.split('?')[1]).get('player') : null;
   for (const row of byId('players').querySelectorAll('tr[data-player]')) {
     const link = row.querySelector('.latency-link');
+    if (!link) continue;
     link.href = playerHistoryHash(row.dataset.player, minutes);
     if (row.dataset.player === selected) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -245,11 +263,13 @@ function updateRoster(game, names) {
     button.setAttribute('aria-haspopup', 'dialog');
     button.onclick = () => openPlayerTools(name);
     player.append(button);
-    const latency = make('td', '', 'latency');
-    const historyLink = make('a', undefined, 'latency-link');
-    historyLink.title = '查看玩家延迟、入口和同期 TPS';
-    latency.append(historyLink);
-    row.append(player, make('td'), latency);
+    row.append(player);
+    if (hasCapability('rules')) {
+      const latency = make('td', '', 'latency'), historyLink = make('a', undefined, 'latency-link');
+      historyLink.title = '查看玩家延迟、入口和同期 TPS';
+      latency.append(historyLink);
+      row.append(make('td'), latency);
+    }
     return row;
   });
   let message;
@@ -260,7 +280,7 @@ function updateRoster(game, names) {
   }
   if (message) {
     const row = make('tr'), cell = make('td', message, 'empty');
-    cell.colSpan = 3;
+    cell.colSpan = hasCapability('rules') ? 3 : 1;
     row.append(cell);
     rows.push(row);
   }
@@ -274,14 +294,15 @@ function updateRoster(game, names) {
 }
 
 function drawPlayers(game) {
-  const names = [...game.names].sort();
-  const key = JSON.stringify([game.online, game.count, game.limit, names]);
+  const names = [...(game.names || [])].sort();
+  const key = JSON.stringify([hasCapability('rules'), game.online, game.count, game.limit, names]);
   if (key !== playerKey) {
     playerKey = key;
     byId('playerCount').textContent = game.online ? game.count + ' / ' + game.limit : '—';
     updateRoster(game, names);
   }
   // 延迟刷新时保留玩家按钮，避免中断键盘操作。
+  if (!hasCapability('rules')) return;
   for (const row of byId('players').querySelectorAll('tr[data-player]')) {
     const name = row.dataset.player, link = game.network?.[name];
     row.cells[1].textContent = link?.route || '未知';
@@ -300,18 +321,30 @@ function drawPerformance(performance) {
     ['gameMemory', Number.isFinite(rss) && (rss / 1024).toFixed(2), 'GiB']
   ]) {
     const output = byId(id);
+    if (output.textContent === (value ? value + (unit ? ' ' + unit : '') : '—')) continue;
     output.textContent = value || '—';
     if (value && unit) output.append(' ', make('small', unit));
   }
 }
 
+let pollTimer, polling = false, pollAgain = false;
+function refreshState() {
+  if (polling) pollAgain = true;
+  else void poll();
+}
 async function poll() {
+  clearTimeout(pollTimer);
+  if (document.hidden || polling) return;
+  polling = true;
   const revision = actionRevision;
   try {
-    const wantDisconnects = !byId('activityCard').hidden && byId('activityDisconnects').checked;
-    const wantBackups = byId('workspace').dataset.view === 'world';
-    const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantDisconnects ? '&disconnects=1' : '') + (wantBackups ? '&backups=1' : ''));
-    if (!response.ok) throw new Error();
+    const wantDisconnects = hasCapability('operators') && !byId('activityCard').hidden && byId('activityDisconnects').checked;
+    const workspace = byId('workspace').dataset;
+    const wantBackups = workspace.view === 'world' && ['backups','chunks'].includes(workspace.section);
+    const wantAccess = workspace.view === 'access' && !byId('adminCard').hidden && hasCapability('operators');
+    const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantAccess ? '&access=1' : '&access=0') +
+      (wantDisconnects ? '&disconnects=1' : '') + (wantBackups ? '&backups=1' : ''));
+    if (!response.ok) throw new Error((await response.json()).error || '无法读取服务端状态');
     const data = await response.json();
     if (revision !== actionRevision) return;
     if (pendingWorld === 'sync') {
@@ -323,21 +356,28 @@ async function poll() {
     panelData = data;
     connected = true;
     const {identity, game, ops, ranks, log, world, disconnects} = data;
+    applyProfile(data.compatibility);
+    byId('connectionIssue').hidden = true;
     if (wantDisconnects) lastDisconnects = disconnects ?? null;
-    const state = game.processActive ? '游戏服等待响应' : '服务器已停服';
-    byId('status').textContent = game.online ? '服务器在线' : state;
+    const state = game.processActive ? '等待游戏服响应' : '已停服';
+    const live = hasCapability('players') ? '游戏服在线' : '进程运行中';
+    setText('status', game.online ? live : state);
     byId('status').classList.toggle('up', game.online);
     const heading = byId('serverName');
     heading.textContent = heading.title = identity.name;
     byId('version').textContent = identity.software;
-    document.title = identity.name + ' · 服务器控制台';
+    document.title = identity.name + ' · ' + byId('viewTitle').textContent;
     byId('sync').textContent = '同步于 ' + new Date().toLocaleTimeString('zh-CN', {hour12:false});
     drawPerformance(game.performance);
+    drawOverview(data);
     paintWorldControls();
     if (previousWorldBusy && !world.busy) window.updateMonitorView?.();
     previousWorldBusy = world.busy;
-    drawPlayers(game);
-    drawOps(ops, ranks, world);
+    if (hasCapability('players') && !document.querySelector('.people').hidden) drawPlayers(game);
+    if (wantAccess && !byId('adminCard').hidden && hasCapability('operators') && Array.isArray(ops) && ranks) {
+      setAccessPending(false);
+      drawOps(ops, ranks, world);
+    }
     if (log.reset || log.lines.length) {
       trackLogScroll();
       if (log.reset) { entries = []; lastSeverity = ''; }
@@ -346,12 +386,18 @@ async function poll() {
     }
     drawActivity();
     cursor = log.cursor;
-  } catch {
+  } catch (error) {
     if (revision !== actionRevision) return;
     connected = false;
     lastDisconnects = null;
     drawActivity();
-    byId('status').textContent = '面板连接中断';
+    setText('status', '面板未同步');
+    const issue = byId('connectionIssue');
+    issue.hidden = false;
+    setText('connectionIssue', '暂时无法读取服务端状态，将自动重试。' + (error instanceof TypeError || error instanceof SyntaxError ? '' : error.message));
+    setText('controlHint', '等面板重新连上后，即可操作当前服务端。');
+    byId('controlHint').hidden = false;
+    setText('overviewPlayers', '—');
     byId('status').classList.remove('up');
     byId('sync').textContent = '等待重连';
     drawPerformance(null);
@@ -367,11 +413,18 @@ async function poll() {
     byId('saveRules').disabled = byId('saveDistances').disabled = true;
     paintCommandControls();
     byId('ruleStatus').textContent = '面板连接中断';
+    byId('newRank').disabled = byId('grantOp').disabled = true;
     if (rankState) drawOps(rankOps, {...rankState, ready:false, message:'面板连接中断'}, {name:rankWorld, busy:true});
   } finally {
-    setTimeout(poll, 1500);
+    polling = false;
+    if (!document.hidden) pollTimer = setTimeout(poll, pollAgain ? 0 : 1500);
+    pollAgain = false;
   }
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearTimeout(pollTimer);
+  else void poll();
+});
 
 async function submit(body, button, feedback, label = '处理中…') {
   if (button.matches(':disabled') || button.hasAttribute('aria-busy')) return false;
@@ -401,8 +454,13 @@ async function submit(body, button, feedback, label = '处理中…') {
 
 let panelData, connected = false, pendingWorld = '', syncButton, actionRevision = 0, previousWorldBusy = false;
 function paintCommandControls() {
-  const online = Boolean(connected && panelData?.game.online);
-  command.placeholder = online ? '输入服务器命令…' : '游戏服离线，开服后可发送指令';
+  const game = panelData?.game;
+  const online = Boolean(connected && game?.online && managed(game));
+  const hint = !connected ? '面板暂未同步，连接恢复后可发送命令。' : game?.processActive && !managed(game) ?
+    '游戏服由其他控制台运行。请在原控制台正常停服，再从概览开服以发送命令。' :
+    game?.processActive ? '正在等待游戏服响应。' : '游戏服已停服，前往概览开服后可发送命令。';
+  byId('commandHint').hidden = online;
+  if (!online) setText('commandHint', hint);
   for (const button of [byId('sendCommand'), ...byId('shortcuts').querySelectorAll('[data-query]')]) {
     button.disabled = !online || button.hasAttribute('aria-busy');
   }
@@ -413,23 +471,27 @@ function paintWorldControls() {
   if (!connected) return;
   const {game, world, maintenance, backups, emptyBackup, chunky} = panelData;
   for (const button of powerButtons) {
-    button.disabled = Boolean(pendingWorld || world.busy || (button.dataset.power === 'start-server' ? game.processActive : !game.online));
+    const start = button.dataset.power === 'start-server';
+    button.hidden = start ? game.processActive : !game.processActive;
+    const ready = start ? !game.processActive : managed(game) && (button.dataset.power === 'stop-server' ? game.processActive : game.online);
+    button.disabled = Boolean(pendingWorld || world.busy || !ready);
   }
   const reset = byId('newWorld');
-  reset.disabled = Boolean(pendingWorld || world.busy || !game.online);
-  reset.dataset.current = world.name;
+  reset.disabled = Boolean(!hasCapability('worlds') || pendingWorld || world.busy || !game.online || !managed(game));
+  reset.dataset.current = world.name ?? '';
   byId('worldInfo').textContent = world.name + ' · 视距 ' + world.view + ' · 模拟距离 ' + world.simulation;
   byId('boundGameDir').textContent = world.directory ? '服务端目录 · ' + world.directory : '';
   byId('offlineLoginHint').hidden = !game.offlineLogin;
-  byId('worldProgress').textContent = world.progress;
-  drawWorldForms(world, game);
-  drawMaintenance(maintenance, game, world);
-  byId('profileServer').disabled = Boolean(!game.online || world.busy || pendingWorld);
-  if (Object.hasOwn(panelData, 'backups')) {
-    drawBackups(backups, game, world);
-    drawEmptyBackup(emptyBackup, game, world);
-    drawChunky(chunky, world);
-  }
+  const steady = !world.busy && ((game.online && ['服务端已启动','服务端进程已启动，可在控制台查看加载进度'].includes(world.progress)) ||
+    (!game.processActive && world.progress === '游戏服已停止，可从面板再次开服'));
+  setText('worldProgress', steady ? '' : world.progress || '');
+  byId('profileServer').disabled = Boolean(!hasCapability('profile') || !game.online || !managed(game) || world.busy || pendingWorld);
+  if (byId('workspace').dataset.view !== 'world') return;
+  if (hasCapability('rules') || hasCapability('startup')) drawWorldForms(world, game);
+  if (hasCapability('worlds')) drawMaintenance(maintenance, game, world);
+  if (Object.hasOwn(panelData, 'backups') && hasCapability('worlds')) drawBackups(backups, game, world);
+  if (Object.hasOwn(panelData, 'emptyBackup') && hasCapability('worlds')) drawEmptyBackup(emptyBackup, game, world);
+  if (Object.hasOwn(panelData, 'chunky') && hasCapability('chunky')) drawChunky(chunky, world);
 }
 async function submitWorld(body, button, feedback) {
   if (pendingWorld || !connected || button.matches(':disabled') || body.current !== panelData?.world.name) return false;
@@ -528,7 +590,7 @@ function drawWorldForms(world, game) {
     if (available) values[key] = String(rules[key]);
   }
   syncDraft(ruleEdit,world.name,values);
-  ruleEdit.available = Boolean(game.online && rules && !world.busy && !pendingWorld);
+  ruleEdit.available = Boolean(hasCapability('rules') && managed(game) && game.online && rules && !world.busy && !pendingWorld);
   byId('rules').disabled = !ruleEdit.available;
   const optionLabel = (id,v) => Array.from(byId(id).options).find(o=>o.value===v)?.text || v;
   byId('ruleStatus').textContent = !game.online ? '游戏服离线' : !rules ? '等待读取当前规则…' :
@@ -540,7 +602,7 @@ function drawWorldForms(world, game) {
   byId('heapUnit').disabled = !world.heap;
   byId('heapHint').textContent = world.heap ? '本机内存 ' + world.hostMiB / 1024 + ' GiB' : '未能读取开服内存';
   const offline = !game.processActive;
-  startupEdit.available = Boolean(!world.busy && !pendingWorld && (game.online || (offline && world.heap)));
+  startupEdit.available = Boolean(hasCapability('startup') && !world.busy && !pendingWorld && ((managed(game) && game.online) || (offline && world.heap)));
   byId('distances').disabled = !startupEdit.available;
   if (!startupEdit.save.hasAttribute('aria-busy')) startupEdit.save.textContent = offline ? '保存并开服' : '保存并重启';
   paintDrafts();
@@ -581,7 +643,7 @@ function drawMaintenance(plan, game, world) {
   const start = byId('planMaintenance'), cancel = byId('cancelMaintenance');
   const queued = plan && ['waiting','countdown','restarting'].includes(plan.phase);
   start.hidden = Boolean(queued);
-  start.disabled = !plan || !game.online || world.busy || pendingWorld;
+  start.disabled = !hasCapability('players') || !plan || !game.online || !managed(game) || world.busy || pendingWorld;
   cancel.hidden = !queued;
   cancel.disabled = !queued || plan.phase === 'restarting' || pendingWorld;
   cancel.dataset.ticket = plan?.id || '';
@@ -600,7 +662,7 @@ function drawEmptyBackup(plan, game, world) {
   const start = byId('scheduleBackup'), cancel = byId('cancelBackup');
   const queued = plan && ['waiting','countdown','backing-up'].includes(plan.phase);
   start.hidden = Boolean(queued);
-  start.disabled = !plan || !game.online || world.busy || pendingWorld;
+  start.disabled = !hasCapability('players') || !plan || !game.online || !managed(game) || world.busy || pendingWorld;
   cancel.hidden = !queued;
   cancel.disabled = !queued || plan.phase === 'backing-up' || pendingWorld;
   cancel.dataset.ticket = plan?.id || '';
@@ -612,6 +674,7 @@ const chunkyPhases = {waiting:'等待空服', running:'正在预生成', pausing
   paused:'已暂停，保留进度', done:'预生成完成', cancelled:'预生成已取消', error:'预生成已停止'};
 function drawChunky(state, world) {
   const form = byId('chunkyForm'), job = state?.job, progress = byId('chunkyProgress');
+  const canChange = state?.ready && managed(panelData.game) && !world.busy && !pendingWorld;
   const active = job && ['waiting','running','pausing','paused'].includes(job.phase);
   form.dataset.session = state?.session || '';
   form.dataset.job = job?.id || '';
@@ -620,11 +683,11 @@ function drawChunky(state, world) {
     byId('chunkyX').value = job.x; byId('chunkyZ').value = job.z; byId('chunkyRadius').value = job.radius;
     form.dataset.displayed = job.id;
   } else if (!active) delete form.dataset.displayed;
-  byId('chunkyFields').disabled = !state?.ready || world.busy || pendingWorld || Boolean(active);
+  byId('chunkyFields').disabled = !canChange || Boolean(active);
   byId('startChunky').hidden = Boolean(active);
   const cancel = byId('cancelChunky');
   cancel.hidden = !active;
-  cancel.disabled = !state?.ready || !active || world.busy || pendingWorld;
+  cancel.disabled = !canChange || !active;
   progress.hidden = !active || !Number.isFinite(state?.percent);
   if (!progress.hidden) progress.value = state.percent;
   let text = state?.message || '正在检测 Chunky…';
@@ -672,10 +735,10 @@ function drawBackups(data, game, world) {
   label.textContent = !data ? '暂时无法读取恢复点列表。' : points.length ?
     '共 ' + points.length + ' 个恢复点，最近一次备份于 ' + stamp(points[0]) + '。' : '还没有恢复点，可以从当前存档创建第一份。';
   if (data?.damaged) label.textContent += ' 另有 ' + data.damaged + ' 份备份索引损坏。';
-  const busy = pendingWorld || world.busy || (game.processActive && !game.online);
+  const busy = pendingWorld || world.busy || (game.processActive && (!game.online || !managed(game)));
   backupOnline = game.online;
   byId('backupWorld').disabled = busy;
-  select.disabled = byId('restoreWorld').disabled = busy || !points.length;
+  select.disabled = byId('restoreWorld').disabled = !hasCapability('restore') || busy || !points.length;
 }
 for (const id of ['backupWorld', 'restoreWorld']) byId(id).onclick = async event => {
   const button = event.currentTarget, current = byId('newWorld').dataset.current;
@@ -718,7 +781,7 @@ byId('powerActions').onclick = async event => {
 };
 byId('newWorld').onclick = async event => {
   const button = event.currentTarget, current = button.dataset.current;
-  if (!await confirmAction('替换当前存档并开启新档？', '在线玩家会断开。新档保存后，旧世界及角色进度会移入 Mac 废纸篓。', '替换并开启新档', {danger:true,match:current})) return;
+  if (!await confirmAction('替换当前存档并开启新档？', '在线玩家会断开。新档保存后，旧世界及角色进度将移入 macOS 废纸篓，或 Linux 和 Windows 服务端的 .mc-panel/retired-worlds/。', '替换并开启新档', {danger:true,match:current})) return;
   await submitWorld({action:'new-world',current}, button);
 };
 
@@ -910,45 +973,3 @@ search.oninput = () => {
 };
 level.onchange = applyLogFilter;
 byId('resetLog').onclick = () => { search.value = level.value = ''; applyLogFilter(); search.focus(); };
-const viewLinks = [...document.querySelectorAll('.view-nav a')];
-function showView() {
-  const section = location.hash.split('?')[0];
-  const current = viewLinks.find(link => link.hash === section) || viewLinks[0];
-  const view = current.hash.slice(1);
-  if (byId('workspace').dataset.view === 'world' && view !== 'world' && !byId('worldDraftBadge').hidden) {
-    notice('世界设置有未保存的更改，返回后可继续编辑。');
-  }
-  byId('workspace').dataset.view = view;
-  for (const link of viewLinks) {
-    if (link === current) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
-  for (const section of document.querySelectorAll('[data-views]')) {
-    section.hidden = !section.dataset.views.split(' ').includes(view);
-  }
-  const params = new URLSearchParams(location.hash.split('?')[1]);
-  const player = view === 'access' && params.get('player');
-  byId('workspace').classList.toggle('network-view', Boolean(player));
-  byId('networkHistory').hidden = !player;
-  if (player) {
-    byId('activityCard').hidden = byId('adminCard').hidden = true;
-    byId('networkTitle').textContent = player + ' 的网络记录';
-    document.querySelector('[name=networkWindow][value="' + (params.get('minutes') === '60' ? '60' : '15') + '"]').checked = true;
-  }
-  syncPlayerHistoryLinks();
-  if (view === 'console') drawLog();
-  if (view === 'access' && !player) {
-    const activity = params.get('activity');
-    byId(activity === 'disconnects' ? 'activityDisconnects' : 'activitySessions').checked = true;
-    drawActivity();
-  }
-  window.updateMonitorView?.();
-  window.updatePlayerHistory?.();
-}
-window.addEventListener('hashchange', () => {
-  if (playerDialog.open) playerDialog.close();
-  showView();
-  window.scrollTo(0, 0);
-});
-showView();
-poll();

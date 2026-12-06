@@ -16,9 +16,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,9 +28,9 @@ import (
 	"time"
 )
 
-//go:embed index.html app.css app.js routes.js console_tools.js rank_editor.js monitor.js joincheck.html joincheck.js
+//go:embed favicon.png index.html app.css app.js workspace.js routes.js console_tools.js rank_editor.js monitor.js joincheck.html joincheck.js
 var assets embed.FS
-var static = map[string]string{"/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/routes.js": "routes.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
+var static = map[string]string{"/favicon.png": "favicon.png", "/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/workspace.js": "workspace.js", "/routes.js": "routes.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
 var modLine = regexp.MustCompile(`^\s+(.+?)\s+(\S+)\s+\(([a-z][a-z0-9_]+)\)\s*$`)
 
 func (p *panel) joinCheck() ([]byte, string, error) {
@@ -108,46 +110,61 @@ func (p *panel) state(q url.Values) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	ops, e := p.operators()
-	if e != nil {
-		return nil, e
+	includeAccess := q.Get("access") != "0"
+	ops := []object{}
+	if includeAccess && p.serverEdition() == "java" {
+		ops, e = p.operators()
+		if e != nil {
+			ops = []object{}
+		}
 	}
 	world := object{"directory": p.game}
 	for k, v := range config {
 		world[k] = v
 	}
 	name := config["name"]
-	folder := filepath.Join(p.game, name)
-	g := p.control.Status()
+	folder := p.monitorFolder(name)
+	g, active, e := p.observedStatus(folder, true)
+	if e != nil {
+		return nil, e
+	}
 	serverName := motdName(props["motd"])
 	if serverName == "" {
-		serverName = g.PublicName
+		serverName = motdName(props["server-name"])
+		if serverName == "" {
+			serverName = g.PublicName
+		}
 	}
-	build := p.configuredBuild()
+	var build serverBuild
+	if p.serverEdition() == "java" {
+		build = p.configuredBuild()
+	}
 	if build.minecraft == "" && g.Online {
 		build.minecraft = g.Version
 	}
-	game := object{"online": g.Online, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
+	compat := p.compatibilityFor(config, build)
+	if g.Online || compat.Edition == "bedrock" {
+		compat.Capabilities.Players = g.PlayersKnown
+	}
+	managed := g.Managed
+	if active && !managed && compat.Capabilities.Worlds {
+		compat.WorldReason = "当前存档正由未接管的进程占用"
+		compat.Capabilities.Worlds, compat.Capabilities.Restore = false, false
+	}
+	game := object{"managed": managed, "online": g.Online, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
 	var reading worldReading
-	active := g.Online
-	if active {
-		game["count"], game["limit"], game["version"] = g.Count, g.Limit, g.Version
-		reading = p.readWorld(name, 0)
-		if at, players, names := p.freshNetwork(); at != 0 {
-			game["network"], game["count"], game["names"] = players, len(players), names
+	if g.Online {
+		if compat.Capabilities.Players {
+			game["count"], game["limit"] = g.Count, g.Limit
 		}
-	} else {
-		live, e := p.control.Session()
-		if e != nil {
-			return nil, e
+		if g.Version != "" {
+			game["version"] = g.Version
 		}
-		active = live
-		if !active {
-			holder, e := p.control.Holder(folder)
-			if e != nil {
-				return nil, e
+		if compat.Edition == "java" {
+			reading = p.readWorld(name, 0)
+			if at, players, names := p.freshNetwork(); at != 0 && compat.Capabilities.Players {
+				game["network"], game["count"], game["names"] = players, len(players), names
 			}
-			active = holder != ""
 		}
 	}
 	var rss *float64
@@ -156,9 +173,11 @@ func (p *panel) state(q url.Values) (object, error) {
 	}
 	game["processActive"], game["performance"] = active, object{"tps": reading.TPS, "mspt": reading.MSPT, "rssMiB": rss}
 	world["heap"] = nil
-	if b, e := os.ReadFile(filepath.Join(p.game, "user_jvm_args.txt")); e == nil {
-		if h, _, e := heapFile(string(b), nil); e == nil {
-			world["heap"] = h
+	if compat.Capabilities.Startup {
+		if b, e := os.ReadFile(filepath.Join(p.game, "user_jvm_args.txt")); e == nil {
+			if h, _, e := heapFile(string(b), nil); e == nil {
+				world["heap"] = h
+			}
 		}
 	}
 	world["hostMiB"], world["rules"], world["busy"], world["progress"] = p.hostMiB, reading.Rules, p.busy(), p.getProgress()
@@ -166,14 +185,41 @@ func (p *panel) state(q url.Values) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	state := object{"identity": build.identity(serverName), "world": world, "game": game, "log": logData, "ops": ops, "ranks": p.rankState(name, g.Online, ops), "maintenance": p.plan.snapshot()}
+	identity := build.identity(serverName)
+	if compat.Edition != "java" {
+		identity.Name = serverName
+		if identity.Name == "" {
+			identity.Name = filepath.Base(p.game)
+		}
+		if compat.Edition == "bedrock" {
+			identity.Software = "Minecraft Bedrock"
+		} else {
+			identity.Software = "自定义服务端"
+		}
+		if local, ok := p.control.(*localGame); ok && local.software != "" {
+			identity.Software = local.software
+		}
+		if compat.Edition == "bedrock" && g.Version != "" {
+			identity.Software += " · " + g.Version
+		}
+	}
+	state := object{"compatibility": compat, "identity": identity, "world": world, "game": game, "log": logData, "maintenance": p.plan.snapshot()}
+	if includeAccess {
+		state["ops"] = ops
+		state["ranks"] = rankSnapshot{Members: []rankMember{}, Catalog: map[string][]string{}, Profiles: map[string]string{}}
+		if compat.Edition == "java" {
+			state["ranks"] = p.rankState(name, g.Online, ops)
+		}
+	}
 	if slices.Equal(q["disconnects"], []string{"1"}) {
 		v, _ := p.recentDisconnects(time.Now().UnixMilli())
 		state["disconnects"] = v
 	}
 	if slices.Equal(q["backups"], []string{"1"}) {
-		v, _ := p.pointsList()
-		state["backups"] = v
+		if compat.Capabilities.Worlds {
+			v, _ := p.pointsList()
+			state["backups"] = v
+		}
 		state["emptyBackup"] = p.backupPlan.snapshot()
 		state["chunky"] = p.chunkyState(name, g.Online)
 	}
@@ -181,6 +227,9 @@ func (p *panel) state(q url.Values) (object, error) {
 }
 func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 	name, action := str(b["current"]), str(b["action"])
+	if err := p.checkAction(action); err != nil {
+		return 0, "", err
+	}
 	queue := func(message string, fn func() error) (int, string, error) {
 		return http.StatusAccepted, message, p.background(name, fn)
 	}
@@ -222,7 +271,7 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 		}
 		return queue(msg, func() error { return p.restartSettings(name, updates, heap, offline) })
 	case "new-world":
-		return queue("已开始切换存档", func() error { return p.newWorld(name, moveToTrash) })
+		return queue("已开始切换存档", func() error { return p.newWorld(name, retireWorld) })
 	case "backup-world":
 		return queue("已开始备份当前存档", func() error { return p.backup(name) })
 	case "restore-world":
@@ -258,7 +307,10 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 		send := func(code int, mime string, b []byte) {
-			h.Set("Content-Type", mime+"; charset=utf-8")
+			if strings.HasPrefix(mime, "text/") || mime == "application/json" {
+				mime += "; charset=utf-8"
+			}
+			h.Set("Content-Type", mime)
 			h.Set("Content-Length", strconv.Itoa(len(b)))
 			w.WriteHeader(code)
 			_, _ = w.Write(b)
@@ -304,6 +356,10 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 				return
 			}
 			if path == "/api/probe" {
+				if !p.compatibility().Capabilities.RoutesProbe {
+					fail(400, "此实例未提供 Java 状态协议")
+					return
+				}
 				result, e := p.probeEntry(str(b["route"]), b["force"] == true)
 				if e != nil {
 					fail(checkInput(e), e.Error())
@@ -346,6 +402,8 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 			}
 			kind := "text/javascript"
 			switch filepath.Ext(asset) {
+			case ".png":
+				kind = "image/png"
 			case ".html":
 				kind = "text/html"
 			case ".css":
@@ -364,7 +422,11 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 				fail(503, "暂时无法读取联机入口设置")
 				return
 			}
-			respond(200, object{"settings": settings, "frp": p.localRelays(r.URL.Query().Get("refresh") == "1")})
+			result := object{"settings": settings, "frpSupported": runtime.GOOS == "darwin"}
+			if r.URL.Query().Get("frp") != "0" {
+				result["frp"] = p.localRelays(r.URL.Query().Get("refresh") == "1")
+			}
+			respond(200, result)
 			return
 		}
 		if path == "/api/join-check.html" {
@@ -439,15 +501,34 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 	})
 }
 
-var defaultGameDirectory = "../[1.21.1]新生异土服务端"
+func openBrowser(address string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", address)
+	case "windows":
+		cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", address)
+	default:
+		cmd = exec.Command("xdg-open", address)
+	}
+	if err := cmd.Run(); err != nil {
+		log.Printf("请在浏览器中打开 %s（自动打开失败：%v）", address, err)
+	}
+}
 
 func serve() error {
 	port := flag.Int("port", 8765, "本机面板端口")
-	game := flag.String("game", defaultGameDirectory, "游戏目录")
-	database := flag.String("db", "performance.sqlite3", "性能历史数据库")
+	game := flag.String("game", ".", "服务端根目录")
+	database := flag.String("db", "", "性能数据库，默认保存在服务端的 .mc-panel 内")
 	backups := flag.String("backups", "", "存档恢复点目录")
+	launchConfig := flag.String("launch-config", "", "优先使用的启动 JSON，默认读取 .mc-panel/launch.json")
+	setup := flag.Bool("setup", false, "识别启动入口，必要时选择并保存，然后退出")
 	check := flag.Bool("check-game", false, "校验服务端目录后退出")
+	openPage := flag.Bool("open", false, "就绪后在本机浏览器打开面板")
 	flag.Parse()
+	if *port < 0 || *port > 65535 || flag.NArg() != 0 {
+		return errors.New("用法：mc-panel -game 服务端目录 [-port 8765]")
+	}
 	dir, e := filepath.Abs(*game)
 	if e == nil {
 		dir, e = filepath.EvalSymlinks(dir)
@@ -455,13 +536,27 @@ func serve() error {
 	if e != nil {
 		return fmt.Errorf("找不到服务端目录：%w", e)
 	}
-	control, e := bindGame(dir)
+	var control *localGame
+	if *launchConfig != "" {
+		path, err := filepath.Abs(*launchConfig)
+		if err != nil {
+			return err
+		}
+		control, e = bindGameConfig(dir, path)
+	} else if *setup {
+		control, e = setupGame(dir, os.Stdin, os.Stdout)
+	} else {
+		control, e = bindGame(dir)
+	}
 	if e != nil {
 		return e
 	}
-	if *check {
+	if *check || *setup {
 		fmt.Printf("已识别服务端 %s（%s）\n", dir, control.address)
 		return nil
+	}
+	if *database == "" {
+		*database = filepath.Join(dir, ".mc-panel", "performance.sqlite3")
 	}
 	dbPath, e := filepath.Abs(*database)
 	if e != nil {
@@ -472,6 +567,14 @@ func serve() error {
 		return e
 	}
 	defer listener.Close()
+	panelLock, e := lockPanelDirectory(dir)
+	if e != nil {
+		return e
+	}
+	defer panelLock.Close()
+	if e := os.MkdirAll(filepath.Dir(dbPath), 0700); e != nil {
+		return wrap("无法创建面板数据目录", e)
+	}
 	db, e := openHistory(dbPath)
 	if e != nil {
 		return e
@@ -479,6 +582,7 @@ func serve() error {
 	defer db.Close()
 	p := newPanel(dir, db, listener.Addr().(*net.TCPAddr).Port, control)
 	p.database = dbPath
+	p.backupDir = filepath.Join(dir, ".mc-panel", "存档恢复点")
 	_, p.gamePort, _ = net.SplitHostPort(control.address)
 	if *backups != "" {
 		p.backupDir, e = filepath.Abs(*backups)
@@ -493,7 +597,11 @@ func serve() error {
 	go func() { defer close(collector); p.collect(ctx) }()
 	finished := make(chan error, 1)
 	go func() { finished <- server.Serve(listener) }()
-	fmt.Printf("http://%s\n", listener.Addr())
+	address := "http://" + listener.Addr().String()
+	fmt.Println(address)
+	if *openPage {
+		go openBrowser(address)
+	}
 	select {
 	case <-ctx.Done():
 	case e = <-finished:
@@ -511,6 +619,12 @@ func serve() error {
 	return nil
 }
 func main() {
+	if len(os.Args) == 5 && os.Args[1] == "-supervise" {
+		if err := supervise(os.Args[2], os.Args[3], os.Args[4]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if e := serve(); e != nil {
 		log.Fatal(e)
 	}

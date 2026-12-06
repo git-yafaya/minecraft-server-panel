@@ -28,6 +28,9 @@ type rankSnapshot struct {
 func (p *panel) operators() ([]object, error) {
 	var ops []object
 	e := readJSON(filepath.Join(p.game, "ops.json"), &ops)
+	if os.IsNotExist(e) {
+		return []object{}, nil
+	}
 	if e == nil && ops == nil {
 		e = errors.New("管理员名单格式无效")
 	}
@@ -49,8 +52,8 @@ func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot 
 		s.Message = "游戏服离线，开服后可修改指令权限"
 	case s.World != "":
 		s.Message = "等待游戏服同步 FTB Ranks，暂时无法保存"
-	case exists(filepath.Join(p.game, "mods/ftb-ranks-neoforge-2101.1.5.jar")):
-		s.Message = "FTB Ranks 已安装，等待游戏服加载并同步（首次需要正常重启）"
+	case exists(filepath.Join(p.game, "kubejs/server_scripts/panel_rank_bridge.js")):
+		s.Message = "权限桥接已安装，等待游戏服加载并同步（首次需要正常重启）"
 	default:
 		s.Message = "尚未连接 FTB Ranks"
 	}

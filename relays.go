@@ -5,7 +5,8 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,15 +28,15 @@ type relaySnapshot struct {
 func relayProcesses(output, home string) map[string]string {
 	found := map[string]string{}
 	for line := range strings.SplitSeq(output, "\n") {
-		pid, path, ok := strings.Cut(strings.TrimSpace(line), " ")
+		pid, clientPath, ok := strings.Cut(strings.TrimSpace(line), " ")
 		if !ok || !validPID(pid) {
 			continue
 		}
-		path = strings.TrimSpace(path)
+		clientPath = strings.TrimSpace(clientPath)
 		switch {
-		case path == filepath.Join(home, "Library/Application Support/frp-mc/frpc"):
+		case clientPath == path.Join(home, "Library/Application Support/frp-mc/frpc"):
 			found[pid] = "tencent"
-		case strings.HasSuffix(path, "/SakuraLauncher.app/Contents/MacOS/natfrp-service.app/Contents/MacOS/frpc"):
+		case strings.HasSuffix(clientPath, "/SakuraLauncher.app/Contents/MacOS/natfrp-service.app/Contents/MacOS/frpc"):
 			found[pid] = "sakura"
 		}
 	}
@@ -107,6 +108,10 @@ func (p *panel) localRelays(force bool) relaySnapshot {
 		ttl = 1000
 	}
 	if age := time.Now().UnixMilli() - p.relays.Checked; p.relays.Checked != 0 && age >= 0 && age < ttl {
+		return p.relays
+	}
+	if runtime.GOOS != "darwin" {
+		p.relays = relaySnapshot{Checked: time.Now().UnixMilli(), Clients: []frpClient{}}
 		return p.relays
 	}
 	processList, e := run("", 2*time.Second, "/bin/ps", "-ww", "-U", strconv.Itoa(os.Getuid()), "-o", "pid=,comm=")

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -42,15 +43,18 @@ func TestLocalFrpSeparateFromGameReachability(t *testing.T) {
 	}
 }
 func TestEntryAddressAndLongHandshake(t *testing.T) {
+	if got, err := gameAddress("mc.example.org", "19132"); err != nil || got != "mc.example.org:19132" {
+		t.Fatal(got, err)
+	}
 	for in, want := range map[string]string{"Example.org": "example.org:25565", " 203.0.113.10:25566 ": "203.0.113.10:25566", "[2001:db8::5]:00123": "[2001:db8::5]:123", "2001:db8::7": "[2001:db8::7]:25565", "[::1]": "[::1]:25565", "mc.example.org.": "mc.example.org.:25565"} {
-		got, e := gameAddress(in)
+		got, e := gameAddress(in, "25565")
 		must(t, e)
 		if got != want {
 			t.Fatalf("%s -> %s", in, got)
 		}
 	}
 	for _, bad := range []string{"", "https://example.org/game", "mc.example.org:0", "255.999.2.0", "host:65536", "[broken]:8000", "host:", "mc..example", "someone@host", "name/endpoint", "*.example.com", "[::]", "[ff02::1]:25565"} {
-		if _, e := gameAddress(bad); e == nil {
+		if _, e := gameAddress(bad, "25565"); e == nil {
 			t.Fatalf("accepted %q", bad)
 		}
 	}
@@ -192,6 +196,12 @@ func TestRouteHTTPAndPublicExport(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
+	light := request("GET", "/api/routes?frp=0", "", "")
+	var entriesOnly object
+	must(t, json.Unmarshal(light.Body.Bytes(), &entriesOnly))
+	if light.Code != 200 || entriesOnly["settings"] == nil || entriesOnly["frp"] != nil || p.relays.Checked != 0 {
+		t.Fatal("折叠的本机 FRP 面板触发了进程采集", entriesOnly)
+	}
 	r := request("GET", "/api/routes", "", "")
 	if r.Code != 200 {
 		t.Fatal(r.Code)
@@ -201,7 +211,11 @@ func TestRouteHTTPAndPublicExport(t *testing.T) {
 		Frp      relaySnapshot
 	}
 	must(t, json.Unmarshal(r.Body.Bytes(), &payload))
-	if len(payload.Frp.Clients) != 2 {
+	wantClients := 0
+	if runtime.GOOS == "darwin" {
+		wantClients = 2
+	}
+	if len(payload.Frp.Clients) != wantClients {
 		t.Fatal(payload)
 	}
 	cfg := payload.Settings

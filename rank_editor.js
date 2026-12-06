@@ -10,15 +10,23 @@ function playerPermissions(uuid) {
   const commands = rankState.members.find(m => m.uuid === uuid)?.commands ?? null;
   return [level, commands];
 }
+function setAccessPending(pending) {
+  byId('ops').inert = byId('opForm').inert = pending;
+  byId('adminCard').setAttribute('aria-busy', String(pending));
+  if (pending) byId('rankStatus').textContent = '正在同步管理员权限…';
+}
 
 function drawOps(ops, ranks, world) {
   rankOps = ops;
   rankState = ranks;
   rankWorld = world.name;
-  rankBusy = world.busy;
+  rankBusy = world.busy || !connected || !panelData.game.online || !managed(panelData.game);
+  const canRank = hasCapability('ranks');
+  byId('newRank').disabled = rankBusy || !canRank || !ranks.ready;
+  byId('grantOp').disabled = rankBusy || byId('grantOp').hasAttribute('aria-busy');
   byId('rankStatus').textContent = ranks.message;
   if (byId('rankDialog').open) refreshRankSave();
-  const key = JSON.stringify([ops, ranks.members]);
+  const key = JSON.stringify([ops, ranks.members, canRank, rankBusy]);
   if (key === operatorKey) return;
   operatorKey = key;
   const people = new Map([...ops, ...ranks.members].map(p => [p.uuid, p.name]));
@@ -31,9 +39,11 @@ function drawOps(ops, ranks, world) {
     label.append(make('strong', name), make('small', [level !== null && 'OP Lv.' + level,
       commands && commands.length + ' 条指令'].filter(Boolean).join(' · ')));
     const edit = make('button', '指令权限');
+    edit.hidden = !canRank;
     edit.setAttribute('aria-label', '编辑 ' + name + ' 的指令权限');
     edit.onclick = () => openRankEditor(uuid);
     const revoke = make('button', '撤销');
+    revoke.disabled = rankBusy || (Boolean(commands) && !canRank);
     revoke.setAttribute('aria-label', '撤销 ' + name + ' 的管理员权限');
     revoke.onclick = async () => {
       if (commands) { openRankEditor(uuid, true); return; }
@@ -124,6 +134,8 @@ function setupRankEditor() {
   byId('rankSearch').oninput = drawRankChoices;
   byId('opForm').onsubmit = event => {
     event.preventDefault();
+    if (!hasCapability('ranks')) { byId('grantOp').click(); return; }
+    if (byId('newRank').disabled) return;
     const name = byId('opName').value.trim();
     const matches = Object.entries(rankState?.profiles || {}).filter(([, n]) => n.toLowerCase() === name.toLowerCase());
     const player = matches.find(([, n]) => n === name) || (matches.length === 1 && matches[0]);

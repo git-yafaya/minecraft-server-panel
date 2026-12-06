@@ -1,0 +1,89 @@
+package main
+
+/*
+#cgo LDFLAGS: -lpsapi
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <psapi.h>
+static unsigned long long host_bytes(void) {
+	MEMORYSTATUSEX s = {0}; s.dwLength = sizeof(s);
+	return GlobalMemoryStatusEx(&s) ? s.ullTotalPhys : 0;
+}
+static unsigned long long process_bytes(DWORD pid) {
+	HANDLE h = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+	if (!h) return 0;
+	PROCESS_MEMORY_COUNTERS s = {0}; s.cb = sizeof(s);
+	BOOL ok = GetProcessMemoryInfo(h, &s, sizeof(s));
+	CloseHandle(h);
+	return ok ? s.WorkingSetSize : 0;
+}
+static DWORD try_lock(uintptr_t fd) {
+	OVERLAPPED o = {0};
+	return LockFileEx((HANDLE)fd, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+		0, 1, 0, &o) ? ERROR_SUCCESS : GetLastError();
+}
+static DWORD disk_free(const WCHAR *path, unsigned long long *bytes) {
+	ULARGE_INTEGER n;
+	if (!GetDiskFreeSpaceExW(path, &n, NULL, NULL)) return GetLastError();
+	*bytes = n.QuadPart;
+	return ERROR_SUCCESS;
+}
+*/
+import "C"
+
+import (
+	"errors"
+	"os"
+	"runtime"
+	"strconv"
+	"syscall"
+	"unsafe"
+)
+
+func hostMemoryMiB() int { return int(C.host_bytes() >> 20) }
+
+func processRSS(pid string) *float64 {
+	n, err := strconv.ParseUint(pid, 10, 32)
+	if err != nil {
+		return nil
+	}
+	bytes := C.process_bytes(C.DWORD(n))
+	if bytes == 0 {
+		return nil
+	}
+	mib := float64(bytes) / (1024 * 1024)
+	return &mib
+}
+
+func mark(st os.FileInfo) fileMark {
+	s := st.Sys().(*syscall.Win32FileAttributeData)
+	return fileMark{uint64(s.CreationTime.Nanoseconds()), st.Size(), st.ModTime().UnixNano(), int64(s.FileAttributes)}
+}
+
+func tryFileLock(f *os.File) (bool, error) {
+	code := C.try_lock(C.uintptr_t(f.Fd()))
+	runtime.KeepAlive(f)
+	if code == C.ERROR_LOCK_VIOLATION {
+		return false, nil
+	}
+	if code != 0 {
+		return false, syscall.Errno(code)
+	}
+	return true, nil
+}
+
+func availableBytes(path string) (uint64, error) {
+	ptr, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	var bytes C.ulonglong
+	if code := C.disk_free((*C.WCHAR)(unsafe.Pointer(ptr)), &bytes); code != 0 {
+		return 0, syscall.Errno(code)
+	}
+	return uint64(bytes), nil
+}
+
+func swapWorlds(_, _ string) error {
+	return errors.New("Windows 不支持原子交换两份世界目录")
+}

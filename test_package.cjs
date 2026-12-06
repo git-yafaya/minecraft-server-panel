@@ -43,7 +43,7 @@ test('macOS 分发包能绑定、退出并换服，保留各服数据', {
     await fs.writeFile(path.join(game, 'server.properties'),
       'level-name=world\nview-distance=16\nsimulation-distance=12\nserver-port=' + await freePort() + '\n');
   }
-  await assert.rejects(launch('绑定服务端', path.join(first, 'world')), /server.properties/);
+  await assert.rejects(launch('绑定服务端', path.join(first, 'world')), /未找到启动入口/);
   await launch('绑定服务端', first);
   await launch('启动面板');
   const get = async route => (await fetch(url + route)).json();

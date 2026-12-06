@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,11 +25,11 @@ import (
 )
 
 type gameStatus struct {
-	Online       bool
-	Count, Limit int
-	Names        []string
-	Version      string
-	PublicName   string
+	Online, Managed, PlayersKnown bool
+	Count, Limit                  int
+	Names                         []string
+	Version                       string
+	PublicName                    string
 }
 type gameControl interface {
 	Status() gameStatus
@@ -37,9 +38,19 @@ type gameControl interface {
 	Launch(string) error
 	Send(string) error
 }
-type macGame struct {
-	mu            sync.Mutex
-	root, address string
+type localGame struct {
+	bedrockMu  sync.Mutex
+	tryRakNet  bool
+	worldProbe struct {
+		sync.Mutex
+		path    string
+		checked time.Time
+		reason  string
+	}
+	mu                                                               sync.Mutex
+	root, address, configPath, edition, entry, stopCommand, software string
+	args                                                             []string
+	query                                                            bool
 }
 type statusReply struct {
 	Players *struct {
@@ -153,48 +164,136 @@ func queryGame(address string, ping bool) (statusReply, float64, error) {
 	}
 	return data, math.Round(float64(time.Since(start).Microseconds())/100) / 10, nil
 }
-func (g *macGame) worldPID() string {
+func (g *localGame) currentHolder() (string, error) {
 	settings, err := (&panel{game: g.root}).settings()
+	if err != nil || !localWorldName(settings["name"]) {
+		return "", err
+	}
+	return g.Holder(filepath.Join(g.root, settings["name"]))
+}
+func (g *localGame) worldPID() string { pid, _ := g.currentHolder(); return pid }
+func (g *localGame) Status() gameStatus {
+	status := gameStatus{Names: []string{}}
+	r, err := g.managed("")
 	if err != nil {
-		return ""
+		return status
 	}
-	pid, err := g.Holder(filepath.Join(g.root, settings["name"]))
-	if err != nil || !validPID(pid) {
-		return ""
+	status.Managed = r.PID > 0
+	if !status.Managed {
+		if g.edition != "java" {
+			return status
+		}
+		pid := g.worldPID()
+		if !validPID(pid) {
+			return status
+		}
+		id, _ := g.screenID()
+		status.Managed = processBelongs(pid, id)
+		if !status.Managed && !g.listens(pid) {
+			return status
+		}
 	}
-	return pid
+	if g.edition == "bedrock" && status.Managed {
+		if pong, ok := g.bedrockStatus(); ok {
+			return pong
+		}
+	}
+	if !g.query {
+		status.Online = status.Managed
+		return status
+	}
+	reply, _, err := queryGame(g.address, false)
+	if err != nil || reply.Players == nil && reply.Version.Name == "" && len(reply.Description) == 0 {
+		return status
+	}
+	status.Online = true
+	status.Version, status.PublicName = reply.Version.Name, statusName(reply.Description)
+	if reply.Players != nil {
+		status.PlayersKnown = true
+		status.Count, status.Limit = reply.Players.Online, reply.Players.Max
+		for _, row := range reply.Players.Sample {
+			status.Names = append(status.Names, row.Name)
+		}
+	}
+	return status
 }
-func (g *macGame) Status() gameStatus {
-	reply, _, e := queryGame(g.address, false)
-	if e != nil || reply.Players == nil {
-		return gameStatus{Names: []string{}}
-	}
-	pid := g.worldPID()
-	if pid == "" {
-		return gameStatus{Names: []string{}}
-	}
+func (g *localGame) listens(pid string) bool {
 	_, port, _ := net.SplitHostPort(g.address)
-	listener, err := run("", 2*time.Second, "/usr/sbin/lsof", "-nP", "-a", "-p", pid, "-iTCP:"+port, "-sTCP:LISTEN", "-t")
-	if err != nil || strings.TrimSpace(listener) != pid {
-		return gameStatus{Names: []string{}}
+	if runtime.GOOS == "darwin" {
+		out, err := run("", 2*time.Second, "/usr/sbin/lsof", "-nP", "-a", "-p", pid, "-iTCP:"+port, "-sTCP:LISTEN", "-t")
+		return err == nil && strings.TrimSpace(out) == pid
 	}
-	names := []string{}
-	for _, row := range reply.Players.Sample {
-		names = append(names, row.Name)
+	// 外部启动的服务只有在能确认监听进程属于该存档时才报告在线。
+	if runtime.GOOS == "linux" {
+		fds, err := os.ReadDir(filepath.Join("/proc", pid, "fd"))
+		if err != nil {
+			return false
+		}
+		socket := map[string]bool{}
+		for _, fd := range fds {
+			target, err := os.Readlink(filepath.Join("/proc", pid, "fd", fd.Name()))
+			if err != nil {
+				continue
+			}
+			if inode, ok := strings.CutPrefix(target, "socket:["); ok {
+				socket[strings.TrimSuffix(inode, "]")] = true
+			}
+		}
+		n, _ := strconv.Atoi(port)
+		for _, family := range []string{"tcp", "tcp6"} {
+			data, err := os.ReadFile(filepath.Join("/proc", pid, "net", family))
+			if err != nil {
+				continue
+			}
+			for line := range strings.SplitSeq(string(data), "\n") {
+				f := strings.Fields(line)
+				if len(f) > 9 && f[3] == "0A" && strings.HasSuffix(f[1], fmt.Sprintf(":%04X", n)) && socket[f[9]] {
+					return true
+				}
+			}
+		}
+	} else if runtime.GOOS == "windows" {
+		out, err := run("", 2*time.Second, "netstat.exe", "-ano", "-p", "tcp")
+		if err != nil {
+			return false
+		}
+		for line := range strings.SplitSeq(out, "\n") {
+			f := strings.Fields(line)
+			if len(f) != 5 || f[0] != "TCP" || f[4] != pid {
+				continue
+			}
+			_, local, _ := net.SplitHostPort(f[1])
+			_, remote, _ := net.SplitHostPort(f[2])
+			if local == port && remote == "0" {
+				return true
+			}
+		}
 	}
-	return gameStatus{Online: true, Count: reply.Players.Online, Limit: reply.Players.Max, Names: names, Version: reply.Version.Name, PublicName: statusName(reply.Description)}
+	return false
 }
-func (g *macGame) Holder(folder string) (string, error) {
-	lock := filepath.Join(folder, "session.lock")
-	if _, err := os.Stat(lock); os.IsNotExist(err) {
+func (g *localGame) Holder(folder string) (string, error) {
+	if g.edition != "java" {
+		r, err := g.managed("")
+		if r.PID > 0 {
+			return strconv.Itoa(r.PID), err
+		}
+		return "", err
+	}
+	if filepath.Dir(folder) != g.root || !localWorldName(filepath.Base(folder)) {
 		return "", nil
 	}
-	out, e := run("", 4*time.Second, "/usr/sbin/lsof", "-t", lock)
-	var ex *exec.ExitError
-	if errors.As(e, &ex) && ex.ExitCode() == 1 && len(ex.Stderr) == 0 {
-		return "", nil
+	return javaLockOwner(filepath.Join(folder, "session.lock"))
+}
+func (g *localGame) ownsPID(pid string) bool {
+	r, err := g.managed("")
+	if err != nil {
+		return false
 	}
-	return strings.TrimSpace(out), e
+	if r.PID > 0 {
+		return processBelongs(pid, strconv.Itoa(r.PID))
+	}
+	id, err := g.screenID()
+	return err == nil && processBelongs(pid, id)
 }
 
 var screenSession = regexp.MustCompile(`(?m)^\s*(\d+)\.tno-mc\s+\((?:At|De)tached\)`)
@@ -211,8 +310,14 @@ func screenIDs() ([]string, error) {
 	}
 	return ids, nil
 }
-func (g *macGame) screenID() (string, error) {
+func (g *localGame) screenID() (string, error) {
+	if runtime.GOOS != "darwin" || g.edition != "java" {
+		return "", nil
+	}
 	ids, err := screenIDs()
+	if os.IsNotExist(err) {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -229,43 +334,52 @@ func (g *macGame) screenID() (string, error) {
 	}
 	return "", nil
 }
-func (g *macGame) Session() (bool, error) {
+func (g *localGame) Session() (bool, error) {
+	r, err := g.managed("")
+	if errors.Is(err, errSupervisorTransition) {
+		return true, nil
+	}
+	if err != nil || r.PID > 0 {
+		return r.PID > 0, err
+	}
 	id, err := g.screenID()
 	return id != "", err
 }
-func (g *macGame) Launch(game string) error {
-	ids, e := screenIDs()
-	if e != nil {
-		return e
+func (g *localGame) Launch(game string) error {
+	if game != g.root {
+		return invalid("服务端根目录已变化")
 	}
-	if len(ids) != 0 {
-		return errors.New("已有 tno-mc 游戏控制台，请先核对并正常停服")
+	live, err := g.Session()
+	if err != nil {
+		return err
 	}
-	if conn, err := net.DialTimeout("tcp", g.address, time.Second); err == nil {
-		conn.Close()
-		return fmt.Errorf("游戏地址 %s 已被占用，请先检查原游戏进程", g.address)
+	if live {
+		return errors.New("当前服务端已有控制台会话")
 	}
-	args, e := launchArgs(game)
-	if e != nil {
-		return e
+	if err = g.checkBeforeLaunch(); err != nil {
+		return err
 	}
-	_, e = run(game, 10*time.Second, "/usr/bin/screen", append([]string{"-dmS", "tno-mc"}, args...)...)
-	return e
+	return g.launchSupervisor()
 }
-func (g *macGame) Send(command string) error {
+func (g *localGame) Send(command string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !g.Status().Online {
-		return errors.New("游戏服未响应，命令未发送")
+	if _, err := consoleCommand(object{"action": "command", "command": command}); err != nil {
+		return err
+	}
+	r, err := g.managed(command)
+	if err != nil {
+		return err
+	}
+	if r.PID > 0 {
+		return nil
 	}
 	id, e := g.screenID()
 	if e != nil {
 		return e
 	}
-	// 手动启动的 Java 也可能持有这份存档，只给它实际所属的控制台发命令。
-	tree, e := run("", 2*time.Second, "/bin/ps", "-axo", "pid=,ppid=")
-	if e != nil || id == "" || !hasAncestor(tree, g.worldPID(), id) {
-		return errors.New("当前游戏进程不属于所绑定的控制台，请先用原方式正常停服，再从面板开服")
+	if id == "" || !processBelongs(g.worldPID(), id) {
+		return errors.New("当前实例没有可核对归属的控制台，请先用原方式正常停服，再从面板开服")
 	}
 	f, e := os.CreateTemp("/tmp", "mc-command-*")
 	if e != nil {
@@ -424,11 +538,8 @@ func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 	if e != nil || rows == nil {
 		return 0, nil, nil
 	}
-	ports := map[int]string{}
-	if len(rows) > 0 {
-		ports = p.localRelays(true).ports
-	}
 	labels := settings.relayNames()
+	var ports map[int]string
 	players := map[string]linkSample{}
 	names := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -440,7 +551,10 @@ func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 		if n, ok := integer(row["ms"]); ok && n > 0 && n <= math.MaxInt32 {
 			sample.MS = &n
 		}
-		if port, ok := integer(row["port"]); ok {
+		if port, ok := integer(row["port"]); ok && len(labels) > 0 {
+			if ports == nil {
+				ports = p.localRelays(true).ports
+			}
 			if name := labels[ports[port]]; name != "" {
 				sample.Route = &name
 			}
@@ -460,26 +574,42 @@ func (p *panel) resident(folder string) *float64 {
 		return p.rss
 	}
 	p.rssFolder, p.rssAt, p.rss = folder, time.Now(), nil
-	pid, e := p.control.Holder(folder)
-	if e != nil || !validPID(pid) {
-		return nil
+	var pid string
+	if g, ok := p.control.(*localGame); ok {
+		r, _ := g.managed("")
+		if r.PID > 0 {
+			shell := false
+			switch strings.ToLower(filepath.Ext(g.entry)) {
+			case ".sh", ".command", ".cmd", ".bat", ".ps1":
+				shell = true
+			}
+			switch strings.TrimSuffix(strings.ToLower(g.entry), ".exe") {
+			case "sh", "bash", "zsh", "cmd", "pwsh", "powershell", "env":
+				shell = true
+			}
+			if !shell {
+				pid = strconv.Itoa(r.PID)
+			}
+		}
 	}
-	out, e := run("", 2*time.Second, "/bin/ps", "-p", pid, "-o", "rss=,comm=")
-	if e != nil {
-		return nil
+	// 有可确认的世界锁时计量游戏进程本身，包装脚本的常驻内存可能很小。
+	if p.serverEdition() == "java" && (runtime.GOOS != "windows" || pid == "") {
+		if holder, e := p.control.Holder(folder); e == nil && validPID(holder) {
+			pid = holder
+		}
 	}
-	size, path, ok := strings.Cut(strings.TrimSpace(out), " ")
-	if !ok || filepath.Base(strings.TrimSpace(path)) != "java" {
-		return nil
-	}
-	kb, e := strconv.Atoi(size)
-	if e == nil && kb >= 0 {
-		v := float64(kb) / 1024
-		p.rss = &v
+	if validPID(pid) {
+		p.rss = processRSS(pid)
 	}
 	return p.rss
 }
 func (p *panel) runtimePID(folder string) (string, error) {
+	if _, real := p.control.(*localGame); real && runtime.GOOS == "windows" {
+		st, err := os.Lstat(filepath.Join(folder, "session.lock"))
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 8 {
+			return "", errors.New("无法核对当前世界的 Java 存档锁")
+		}
+	}
 	pid, e := p.control.Holder(folder)
 	if e != nil {
 		return "", e
@@ -490,10 +620,18 @@ func (p *panel) runtimePID(folder string) (string, error) {
 	}
 	online := p.control.Status().Online
 	if online && session && validPID(pid) {
+		if g, ok := p.control.(*localGame); ok && !g.ownsPID(pid) {
+			return "", errors.New("无法核对存档占用进程的归属")
+		}
 		return pid, nil
 	}
 	if online || session || pid != "" {
 		return "", fmt.Errorf("游戏服正在启动或停止，请等状态稳定后再操作")
+	}
+	if g, ok := p.control.(*localGame); ok {
+		if err := g.checkGamePort(); err != nil {
+			return "", err
+		}
 	}
 	return "", nil
 }

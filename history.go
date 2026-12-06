@@ -9,6 +9,8 @@ import (
 	"log"
 	"net/url"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -24,7 +26,11 @@ func openHistory(path string) (*sql.DB, error) {
 	if e != nil {
 		return nil, e
 	}
-	u := url.URL{Scheme: "file", Path: absolute, RawQuery: "_busy_timeout=5000"}
+	path = filepath.ToSlash(absolute)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "_busy_timeout=5000"}
 	db, e := sql.Open("sqlite3", u.String())
 	if e != nil {
 		return nil, e
@@ -58,13 +64,57 @@ type measurement struct {
 	links          map[string]linkSample
 }
 
+type observedGame struct {
+	mu             sync.Mutex
+	folder         string
+	at             time.Time
+	status         gameStatus
+	active, probed bool
+	err            error
+}
+
+func (p *panel) monitorFolder(name string) string {
+	if localWorldName(name) {
+		return filepath.Join(p.game, name)
+	}
+	return p.game
+}
+
+// 网页和记录器共享只读探测，发命令、维护和存档操作仍即时核对进程。
+func (p *panel) observedStatus(folder string, checkProcess bool) (gameStatus, bool, error) {
+	s := &p.observed
+	requested := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if folder != s.folder || requested.Sub(s.at) >= 5*time.Second {
+		s.status = p.control.Status()
+		s.folder, s.at = folder, time.Now()
+		s.active = s.status.Online || s.status.Managed
+		s.probed, s.err = s.active, nil
+	}
+	if checkProcess && !s.probed {
+		s.probed = true
+		s.active, s.err = p.control.Session()
+		if !s.active && s.err == nil {
+			var holder string
+			holder, s.err = p.control.Holder(folder)
+			s.active = holder != ""
+		}
+	}
+	return s.status, s.active, s.err
+}
+
 func (p *panel) measure() measurement {
 	var m measurement
 	if config, e := p.settings(); e == nil {
 		name := config["name"]
-		folder := filepath.Join(p.game, name)
-		online := p.control.Status().Online
-		if online {
+		folder := p.monitorFolder(name)
+		if p.serverEdition() != "java" {
+			m.rss = p.resident(folder)
+			return m
+		}
+		status, _, _ := p.observedStatus(folder, false)
+		if status.Online {
 			s := p.readWorld(name, 0)
 			m.tps, m.mspt = s.TPS, s.MSPT
 			if s.TPS != nil {
@@ -72,7 +122,7 @@ func (p *panel) measure() measurement {
 				m.tpsAt = &at
 			}
 		}
-		if online || exists(filepath.Join(folder, "session.lock")) {
+		if status.Online || status.Managed || exists(filepath.Join(folder, "session.lock")) {
 			m.rss = p.resident(folder)
 		}
 	}
@@ -86,9 +136,13 @@ func (p *panel) record(at int64, m measurement, events []logEvent) error {
 	}
 	defer tx.Rollback()
 	cut := at - dayMS
-	_, e = tx.Exec("INSERT OR REPLACE INTO samples(at,tps,mspt,rssMiB,tpsAt) VALUES(?,?,?,?,?)", at, m.tps, m.mspt, m.rss, m.tpsAt)
-	if e != nil {
-		return e
+	empty := m.tps == nil && m.mspt == nil && m.rss == nil
+	// 连续缺测只落盘起点与事件，末次采样仍供网页判断记录器是否正常。
+	if !empty || p.idleSampleAt.Load() == 0 || len(events) > 0 {
+		_, e = tx.Exec("INSERT OR REPLACE INTO samples(at,tps,mspt,rssMiB,tpsAt) VALUES(?,?,?,?,?)", at, m.tps, m.mspt, m.rss, m.tpsAt)
+		if e != nil {
+			return e
+		}
 	}
 	for _, row := range events {
 		if row.at < cut || row.at > at {
@@ -118,7 +172,14 @@ func (p *panel) record(at int64, m measurement, events []logEvent) error {
 			return e
 		}
 	}
-	return tx.Commit()
+	if e = tx.Commit(); e == nil {
+		if empty {
+			p.idleSampleAt.Store(at)
+		} else {
+			p.idleSampleAt.Store(0)
+		}
+	}
+	return e
 }
 func (p *panel) collect(ctx context.Context) {
 	ticker := time.NewTicker(intervalSeconds * time.Second)
@@ -235,7 +296,11 @@ func (p *panel) snapshot(read func(*historyView) object) (object, error) {
 func (p *panel) performance(minutes int, now int64) (object, error) {
 	return p.snapshot(func(v *historyView) object {
 		start := now - int64(minutes)*60000
-		return object{"samples": v.samples(start, now), "warnings": v.rows("SELECT * FROM warnings WHERE at BETWEEN ? AND ? ORDER BY at DESC LIMIT 20", start, now), "warningCount": v.number("SELECT count(*) FROM warnings WHERE at BETWEEN ? AND ?", start, now), "interval": intervalSeconds, "now": now, "profiles": v.profiles(start, now)}
+		samples := v.samples(start, now)
+		if at := p.idleSampleAt.Load(); at > 0 && at >= start && at <= now && (len(samples) == 0 || samples[len(samples)-1]["at"].(int64) < at) {
+			samples = append(samples, object{"at": at, "tps": nil, "mspt": nil, "rssMiB": nil})
+		}
+		return object{"samples": samples, "warnings": v.rows("SELECT * FROM warnings WHERE at BETWEEN ? AND ? ORDER BY at DESC LIMIT 20", start, now), "warningCount": v.number("SELECT count(*) FROM warnings WHERE at BETWEEN ? AND ?", start, now), "interval": intervalSeconds, "now": now, "profiles": v.profiles(start, now)}
 	})
 }
 func (p *panel) recentDisconnects(now int64) (object, error) {

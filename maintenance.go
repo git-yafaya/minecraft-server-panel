@@ -67,7 +67,8 @@ func (p *panel) schedule(ctx context.Context, name string, m *maintenancePlan) e
 	if e != nil {
 		return e
 	}
-	if !validPID(pid) || !p.control.Status().Online || p.busy() {
+	state := p.control.Status()
+	if !validPID(pid) || !state.Online || !state.PlayersKnown || p.busy() {
 		return errors.New("请等当前游戏服正常运行，且存档操作完成后再安排维护")
 	}
 	m.mu.Lock()
@@ -127,7 +128,7 @@ func (p *panel) watchEmpty(ctx context.Context, m *maintenancePlan, folder, pid,
 		}
 		game := p.control.Status()
 		switch {
-		case !game.Online:
+		case !game.Online || !game.PlayersKnown:
 			deadline = time.Time{}
 			update("waiting", "等待游戏服响应")
 		case game.Count != 0:

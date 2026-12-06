@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,6 +38,9 @@ type panel struct {
 	progress        string
 	plan            maintenancePlan
 	backupPlan      maintenancePlan
+	observed        observedGame
+	buildLog        cachedBuildLog
+	idleSampleAt    atomic.Int64
 	networkMu       sync.Mutex
 	networkStamp    int64
 	networkRevision int64
@@ -67,7 +71,6 @@ func checkInput(err error) int {
 }
 
 var playerName = regexp.MustCompile(`^[\pL\pN_.-]{1,16}$`)
-var worldName = regexp.MustCompile(`^[\pL\pN_-]+$`)
 
 func str(v any) string { s, _ := v.(string); return s }
 func integer(v any) (int, bool) {
@@ -108,7 +111,7 @@ func readJSON(path string, into any) error {
 	}
 	return decode(data, into)
 }
-func stableJSON(path string, newer int64, into any) (time.Time, error) {
+func stableJSON(path string, notBefore int64, into any) (time.Time, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return time.Time{}, err
@@ -120,7 +123,7 @@ func stableJSON(path string, newer int64, into any) (time.Time, error) {
 	}
 	stamp := st.ModTime()
 	age := time.Since(stamp)
-	if age < 0 || age >= 15*time.Second || stamp.UnixNano() <= newer {
+	if age < 0 || age >= 15*time.Second || stamp.UnixNano() < notBefore {
 		return time.Time{}, errors.New("采样已过期")
 	}
 	b, err := io.ReadAll(f)
@@ -195,7 +198,14 @@ func waitFor(limit time.Duration, message string, check func() (bool, error)) er
 		time.Sleep(time.Second)
 	}
 }
-func (p *panel) logPath() string      { return filepath.Join(p.game, "logs", "latest.log") }
+func (p *panel) logPath() string {
+	path := filepath.Join(p.game, "logs", "latest.log")
+	console := filepath.Join(p.game, ".mc-panel", "console.log")
+	if p.serverEdition() != "java" || !exists(path) && exists(console) {
+		return console
+	}
+	return path
+}
 func (p *panel) setProgress(s string) { p.progressMu.Lock(); p.progress = s; p.progressMu.Unlock() }
 func (p *panel) getProgress() string {
 	p.progressMu.RLock()
@@ -210,13 +220,22 @@ func (p *panel) claim() bool {
 		return false
 	}
 }
-func (p *panel) release()   { <-p.operation }
+func (p *panel) release() {
+	// 下一次页面刷新立刻看到刚结束的开停服或存档操作。
+	p.observed.mu.Lock()
+	p.observed.at = time.Time{}
+	p.observed.mu.Unlock()
+	p.rssMu.Lock()
+	p.rssAt = time.Time{}
+	p.rssMu.Unlock()
+	<-p.operation
+}
 func (p *panel) busy() bool { return len(p.operation) > 0 }
 func (p *panel) background(world string, work func() error) error {
 	if !p.claim() {
 		return invalid("已有服务器操作正在执行")
 	}
-	if _, err := p.folder(world); err != nil {
+	if err := p.currentWorld(world); err != nil {
 		p.release()
 		return err
 	}

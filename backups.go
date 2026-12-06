@@ -13,9 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -30,11 +30,6 @@ type pointMeta struct {
 type fileMark struct {
 	inode                   uint64
 	size, modified, changed int64
-}
-
-func mark(st os.FileInfo) fileMark {
-	s := st.Sys().(*syscall.Stat_t)
-	return fileMark{s.Ino, st.Size(), st.ModTime().UnixNano(), s.Ctimespec.Nano()}
 }
 
 type cachedPoint struct {
@@ -57,7 +52,7 @@ func (p *panel) pointPath(id string) (string, error) {
 func pointMetadata(z *zip.Reader) (pointMeta, error) {
 	var m pointMeta
 	e := json.Unmarshal([]byte(z.Comment), &m)
-	if e != nil || m.Format != 1 || m.At == nil || !worldName.MatchString(m.World) || (m.Reason != "manual" && m.Reason != "empty" && m.Reason != "before-restore") {
+	if e != nil || m.Format != 1 || m.At == nil || !localWorldName(m.World) || (m.Reason != "manual" && m.Reason != "empty" && m.Reason != "before-restore") {
 		return m, errors.New("恢复点信息不完整")
 	}
 	f, e := z.Open("level.dat")
@@ -136,7 +131,7 @@ func worldFiles(folder string) (map[string]fileMark, error) {
 			}
 			return nil
 		}
-		if strings.Contains(name, `\`) {
+		if strings.Contains(filepath.ToSlash(name), `\`) {
 			return errors.New("存档文件名中含有不支持的反斜杠")
 		}
 		st, e := d.Info()
@@ -175,7 +170,7 @@ func captureFiles(folder, temp string) (string, map[string]fileMark, error) {
 		}
 		target := filepath.Join(temp, fmt.Sprintf("world-%d", attempt))
 		if e == nil {
-			_, e = run("", 120*time.Second, "/bin/cp", "-cRp", folder, target)
+			e = cloneWorld(folder, target, before)
 			if e == nil {
 				after, e := worldFiles(folder)
 				if e != nil && !os.IsNotExist(e) {
@@ -289,6 +284,14 @@ func (p *panel) writePoint(folder, reason string) (string, error) {
 	if e != nil {
 		return "", e
 	}
+	resolvedBase, e := filepath.EvalSymlinks(base)
+	if e != nil {
+		return "", e
+	}
+	rel, e := filepath.Rel(folder, resolvedBase)
+	if e == nil && (rel == "." || filepath.IsLocal(rel)) {
+		return "", invalid("恢复点目录请放在当前世界目录之外")
+	}
 	temp, e := os.MkdirTemp(base, ".制作中-")
 	if e != nil {
 		return "", e
@@ -325,6 +328,9 @@ func (p *panel) backup(name string) error {
 }
 
 func (p *panel) backupWorld(name, emptyPID string) error {
+	if reason := p.worldLayout(name); reason != "" {
+		return invalid(reason)
+	}
 	folder, e := p.folder(name)
 	if e != nil {
 		return e
@@ -436,11 +442,10 @@ func unpackWorld(path, target string) error {
 	if _, e = pointMetadata(&z.Reader); e != nil {
 		return e
 	}
-	var disk syscall.Statfs_t
-	if e = syscall.Statfs(target, &disk); e != nil {
+	left, e := availableBytes(target)
+	if e != nil {
 		return e
 	}
-	left := uint64(disk.Bavail) * uint64(disk.Bsize)
 	for _, f := range z.File {
 		if f.UncompressedSize64 > left {
 			return errors.New("磁盘剩余空间不足，无法展开所选恢复点")
@@ -454,7 +459,11 @@ func unpackWorld(path, target string) error {
 		if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00") || root == "session.lock" || (!mode.IsRegular() && !mode.IsDir()) {
 			return errors.New("恢复点含有无效的存档路径")
 		}
-		dest := filepath.Join(target, filepath.FromSlash(name))
+		local, err := filepath.Localize(name)
+		if err != nil {
+			return fmt.Errorf("无效的恢复点路径：%w", err)
+		}
+		dest := filepath.Join(target, local)
 		if mode.IsDir() {
 			if e = os.MkdirAll(dest, 0700); e != nil {
 				return e
@@ -491,6 +500,12 @@ func unpackWorld(path, target string) error {
 	return checkLevel(f)
 }
 func (p *panel) restore(name, id string, wasOnline bool) error {
+	if reason := p.worldLayout(name); reason != "" {
+		return invalid(reason)
+	}
+	if runtime.GOOS == "windows" {
+		return invalid("Windows 请停服后手动解压恢复点，保留原世界备份")
+	}
 	source, e := p.pointPath(id)
 	if e != nil {
 		return e

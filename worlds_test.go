@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -74,7 +75,7 @@ type fixtureGame struct {
 func (f *fixtureGame) Status() gameStatus {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return gameStatus{Online: f.online, Count: f.players, Limit: 20, Names: []string{}, Version: "1.21.1"}
+	return gameStatus{Online: f.online, Managed: f.online, PlayersKnown: f.online, Count: f.players, Limit: 20, Names: []string{}, Version: "1.21.1"}
 }
 func (f *fixtureGame) Session() (bool, error) { return f.Status().Online, nil }
 func (f *fixtureGame) Holder(folder string) (string, error) {
@@ -195,11 +196,13 @@ func TestLiveRulesFlightAndSave(t *testing.T) {
 	g.online = true
 	base := object{"mode": "survival", "difficulty": "hard", "keepInventory": true, "allowFlight": false, "protectExplosionBlocks": false}
 	path := filepath.Join(p.game, "local/panel-world-rules.json")
+	stamp := time.Now().Add(-time.Second).Truncate(time.Second)
 	writeSample := func(r object) {
 		data := maps.Clone(r)
 		data["world"] = "world"
 		data["savedAllowFlight"] = r["allowFlight"]
 		put(t, path, encode(t, data))
+		must(t, os.Chtimes(path, stamp, stamp))
 	}
 	writeSample(base)
 	desired := maps.Clone(base)
@@ -294,6 +297,12 @@ func TestBackupRestoreAndFailedLaunch(t *testing.T) {
 	put(t, player, "later")
 	if e = p.restore("world", id, false); e == nil || len(g.sent) != 1 {
 		t.Fatal("stale confirmation")
+	}
+	if runtime.GOOS == "windows" {
+		if e := p.restore("world", id, true); e == nil || !g.online || len(g.sent) != 1 {
+			t.Fatal("不支持的恢复必须在停服前拒绝", e)
+		}
+		return
 	}
 	g.failLaunches = 1
 	if e = p.restore("world", id, true); e == nil || !g.online || read(t, player) != "later" {

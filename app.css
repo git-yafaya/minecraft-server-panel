@@ -39,7 +39,7 @@
   }
 }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
+[hidden], [data-unavailable], :root[data-binding=pending] :is([data-capability], [data-edition]) { display: none !important; }
 body { margin: 0; color: var(--ink); background: var(--bg); }
 h1, h2, p, dl, dd { margin: 0; }
 h1 { font-size: 1.35rem; line-height: 1.25; letter-spacing: -.035em; }
@@ -53,6 +53,9 @@ button:not(:disabled):hover { background: var(--soft); border-color: var(--muted
 button:disabled { opacity: .43; cursor: not-allowed; }
 input, select { min-width: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+::selection { background: var(--accent); color: var(--on-accent); }
+.skip-link { position: fixed; inset: 6px auto auto 10px; z-index: 4; transform: translateY(-150%); padding: 8px 16px; border-radius: 5px; background: var(--paper); color: var(--accent); }
+.skip-link:focus { transform: none; }
 
 /* 控制台的浮层取终端配色，设置和玩家窗口沿用卡片配色。 */
 .console select {
@@ -141,14 +144,18 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 #dismissNotice { flex: none; color: inherit; background: transparent; border: 0; font: 1.2rem/1 system-ui; padding: 4px 7px; }
 #dismissNotice:hover { background: #ffffff20; }
 
-/* 页首保留分区和实时状态，三页共用同一组服务器控件。 */
+/* 顶栏保留服名和连接状态，主要操作集中在概览。 */
 .site-head { position: sticky; top: 0; z-index: 2; background: var(--paper); border-bottom: 1px solid var(--border); }
 .bar, main { width: min(1360px, calc(100% - clamp(24px, 6vw, 88px))); margin-inline: auto; }
-.bar { min-height: 76px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
+.bar { min-height: 68px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(7rem, .6fr); align-items: center; gap: 20px; }
 .identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .identity > div { min-width: 0; }
 .identity h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mark { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--brand-bg); color: var(--brand-ink); font: 600 23px/1 var(--mono); }
+.mark { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--brand-bg); color: var(--brand-ink); }
+.mark i { position: relative; width: 23px; height: 25px; background: currentColor; clip-path: polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
+.mark i::before, .mark i::after { content: ""; position: absolute; inset: 0; background: var(--brand-bg); }
+.mark i::before { opacity: .25; clip-path: polygon(0 25%,50% 50%,50% 100%,0 75%); }
+.mark i::after { opacity: .5; clip-path: polygon(100% 25%,50% 50%,50% 100%,100% 75%); }
 #version { margin-top: 2px; font-size: .76rem; }
 .view-nav { display: flex; height: 100%; gap: 20px; align-items: stretch; }
 .view-nav a {
@@ -164,30 +171,70 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 }
 .status.up { color: var(--good); }
 #sync { font-size: .74rem; font-variant-numeric: tabular-nums; }
-main { padding-block: var(--gap) 14px; }
-.overview { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 16px 22px; }
-.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.metrics > div { min-width: 0; padding-inline: clamp(12px, 2.4vw, 34px); border-right: 1px solid var(--border); }
-.metrics > div:first-child { padding-left: 0; }
-.metrics dt, .power h2 { color: var(--muted); font-size: .8rem; font-weight: 500; }
+main { padding-block: clamp(16px, 3vw, 36px) 20px; }
+main:focus:not(:focus-visible) { outline: 0; }
+.workspace-heading, .overview-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.workspace-heading { margin-bottom: 16px; }
+#viewTitle { font-size: clamp(1.4rem, 2.7vw, 2rem); line-height: 1.25; }
+.text-link, .world-nav a { color: var(--accent); font-size: .86rem; font-weight: 600; text-underline-offset: 3px; }
+.connection-issue, #worldProgress:not(:empty) { margin-block: 12px; padding: 10px 14px; border-inline-start: 3px solid var(--caution); background: var(--paper); color: var(--ink); font-size: .86rem; }
+.overview { padding: 20px clamp(16px, 2vw, 32px); }
+.summary-name { min-width: 0; }
+.summary-name h3 { margin: 2px 0; font-size: clamp(1.2rem, 2.2vw, 1.6rem); line-height: 1.3; overflow-wrap: anywhere; }
+#controlHint { margin: 4px 0 16px; }
+#controlHint[hidden] + .metrics { margin-top: 16px; }
+.metrics { display: flex; padding-top: 14px; border-top: 1px solid var(--border); }
+.metrics > div { flex: 1; min-width: 0; }
+@media (min-width: 651px) {
+  .metrics > div:not([data-unavailable]) ~ div { padding-inline-start: clamp(10px, 2vw, 28px); border-inline-start: 1px solid var(--border); }
+}
+.metrics dt { color: var(--muted); font-size: .8rem; font-weight: 500; }
 .metrics dd { margin-top: 3px; font: 600 clamp(1.25rem, 2vw, 1.75rem)/1.2 var(--mono); letter-spacing: -.05em; }
 .metrics dd small { margin-left: .35em; font: 500 .76rem var(--mono); letter-spacing: 0; color: var(--muted); }
-.power { padding-left: clamp(16px, 3vw, 44px); }
-#powerActions { display: flex; gap: 7px; margin-top: 5px; }
-#powerActions button { min-width: 54px; min-height: 30px; padding: 3px 11px; }
-#worldProgress:not(:empty) { grid-column: 1 / -1; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--border); }
+#powerActions { flex: none; display: flex; gap: 8px; }
+#powerActions button { min-width: 60px; min-height: 36px; }
 #worldProgress:empty { display: none; }
 
 #workspace { display: grid; align-items: start; gap: var(--gap); margin-top: var(--gap); }
+#workspace[data-view=overview] { grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr); grid-template-areas: "daily daily" "routes people"; }
+#workspace[data-view=overview]:has(.people[data-unavailable]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "daily" "routes"; }
+#workspace:not([data-view=overview]) { margin-top: 0; }
 #workspace[data-view=console], #workspace[data-view=access] { grid-template-columns: minmax(0, 1fr) minmax(290px, 30%); }
 #workspace[data-view=console] { grid-template-areas: "console routes" "console people"; grid-template-rows: auto 1fr; }
 #workspace[data-view=access] { grid-template-areas: "admins people" "admins activity"; grid-template-rows: auto 1fr; }
+#workspace[data-view=access]:has(.admins[data-unavailable]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "people"; grid-template-rows: auto; }
 #workspace[data-view=world] { grid-template-columns: minmax(0, 1fr); }
 .console { grid-area: console; }
 .routes { grid-area: routes; }
 .people { grid-area: people; }
 .activity { grid-area: activity; }
 .admins { grid-area: admins; }
+.daily { grid-area: daily; }
+.daily h3, .setup-view h3 { margin: 0; font-size: 1.08rem; }
+.daily-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; }
+.daily-links a { flex: 1 1 10rem; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--ink); text-decoration: none; }
+.daily-links a::after { content: "→" / ""; grid-area: 1 / 2 / 3; align-self: center; color: var(--accent); }
+.daily-links strong { font-size: .9rem; }
+.daily-links small { color: var(--muted); font-size: .79rem; }
+.setup-view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--gap); }
+.binding-data, #featureSupport { margin: 12px 0; }
+.binding-data > div, #featureSupport li { display: flex; justify-content: space-between; gap: 16px; padding-block: 9px; border-bottom: 1px solid var(--border); font-size: .88rem; }
+.binding-data dt { flex: none; color: var(--muted); }
+.binding-data dd { text-align: right; overflow-wrap: anywhere; }
+#featureSupport { padding: 0; list-style: none; }
+#featureSupport li:last-child { border-bottom: 0; }
+#featureSupport small { color: var(--muted); }
+#featureSupport .supported { color: var(--good); font-weight: 600; }
+.world-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: var(--gap); }
+.world-nav a { display: inline-flex; align-items: center; padding: 7px 14px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+.world-nav a[aria-current] { background: var(--brand-bg); color: var(--brand-ink); }
+.replace-world summary, .local-frp summary { width: fit-content; cursor: pointer; font-size: .88rem; font-weight: 600; }
+.replace-world .hint, .replace-world button, .local-frp button { margin-top: 8px; }
+.settings-grid:has(> [data-unavailable]), .monitor-view:has(.lag-card[data-unavailable]) { grid-template-columns: minmax(0, 1fr); }
+.command-hint { padding: 6px 15px; color: var(--term-muted); font-size: .8rem; }
+@media (hover: hover) {
+  .daily-links a:hover, .world-nav a:not([aria-current]):hover { background: var(--soft); color: var(--accent); }
+}
 footer { padding-top: 15px; font-size: .74rem; }
 
 /* 日志、输入、快捷查询在同一块终端中。 */
@@ -456,7 +503,8 @@ dialog::backdrop { background: #071b1580; }
   #workspace[data-view=console], #workspace[data-view=access] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #workspace[data-view=console] { grid-template-areas: "console console" "routes people"; }
   #workspace[data-view=access] { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-  .view-nav { gap: 13px; }
+  .view-nav { gap: 10px; }
+  .view-nav a { font-size: .85rem; }
 }
 @media (max-width: 650px) {
   .bar { min-height: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding-top: 9px; }
@@ -466,14 +514,19 @@ dialog::backdrop { background: #071b1580; }
   #version, #sync { font-size: .68rem; }
   .connection { grid-column: 2; grid-row: 1; }
   .view-nav { grid-column: 1 / -1; justify-content: space-between; gap: 0; margin-top: 5px; }
-  .view-nav a { justify-content: center; flex: 1; min-height: 40px; }
-  .overview { grid-template-columns: 1fr; padding: 13px 14px; }
-  .metrics > div { padding-inline: 9px; }
-  .metrics > div:last-child { border: 0; }
-  .metrics dt, .power h2 { font-size: .73rem; }
+  .view-nav { overflow-x: auto; }
+  .view-nav a { justify-content: center; flex: 1 0 auto; min-height: 44px; padding-inline: 5px; }
+  #worldDraftBadge { font-size: 0; }
+  #worldDraftBadge::after { content: "•"; font-size: .85rem; }
+  .overview { padding: 15px; }
+  .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .metrics > div { padding: 0; border: 0; }
+  .metrics dt { font-size: .73rem; }
   .metrics dd { font-size: 1.25rem; }
-  .power { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 0 0; margin-top: 10px; border-top: 1px solid var(--border); }
-  #powerActions { margin: 0; }
+  .daily-links { flex-direction: column; }
+  .daily-links a { flex-basis: auto; }
+  #workspace[data-view=overview], .setup-view { grid-template-columns: minmax(0, 1fr); }
+  #workspace[data-view=overview] { grid-template-areas: "daily" "routes" "people"; }
   #workspace[data-view=console], #workspace[data-view=access], .settings-grid { grid-template-columns: minmax(0, 1fr); }
   #workspace[data-view=console] { grid-template-areas: "console" "routes" "people"; }
   #workspace[data-view=access] { grid-template-areas: "people" "admins" "activity"; grid-template-rows: auto; }
@@ -490,6 +543,12 @@ dialog::backdrop { background: #071b1580; }
   .address button { min-height: 44px; }
   #powerActions button, .command button, .inputrow button, #ops button,
   .world-summary button, .settings-form button { min-height: 38px; }
+}
+@media (pointer: coarse) {
+  /* 紧凑的日志与表格按钮在触屏上也保留足够的命中区域。 */
+  button, select, summary, .segments label span, input:is([type=search], [type=text], [type=number]) { min-height: 44px !important; }
+  .text-link, .world-nav a, .latency-link { display: inline-flex; align-items: center; min-height: 44px; }
+  summary, .segments label span { align-content: center; }
 }
 
 #entryDialog { width: min(39rem, 95vw); padding: 0; overflow: hidden; }

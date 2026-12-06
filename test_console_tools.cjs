@@ -40,6 +40,20 @@ test('a player name fills a single literal command argument', () => {
   assert.equal(fillPlayerTarget(template, 'A"B'), 'data get entity "A\\"B" Health');
 });
 
+test('Velocity 与 Nukkit 终端日志按可见文字搜索，并保留原始导出行', () => {
+  const velocity = '> [23:17:52 INFO]: \x1b[1m\x1b[36mVelocity \x1b[0m\x1b[36m3.4.0-SNAPSHOT (git-30227934-b563)\x1b[0m';
+  const nukkit = '> > \r  \r\x1b[36m23:17:57\x1b[m [\x1b[m\x1b[34mINFO \x1b[m\x1b[m] There are 0/20 players online:';
+  const [first, second] = [velocity, nukkit].map(line => parseConsoleLine(line));
+  assert.equal(first.time, '23:17:52');
+  assert.equal(first.message, 'Velocity 3.4.0-SNAPSHOT (git-30227934-b563)');
+  assert.equal(second.time, '23:17:57');
+  assert.equal(second.message, 'There are 0/20 players online:');
+  assert.equal(filteredConsoleLines([first,second], 'INFO', 'Velocity 3.4')[0].raw, velocity);
+  assert.equal(filteredConsoleLines([first,second], 'INFO', 'players')[0].raw, nukkit);
+  assert.equal(parseConsoleLine('> > ').text, '');
+  assert.equal(parseConsoleLine('> 保留正文里的 >').message, '> 保留正文里的 >');
+});
+
 test('favorites preserve command syntax and read only saved panel keys, newest first', () => {
   assert.equal(browser.favoriteText('  //wand '), '//wand');
   assert.equal(browser.favoriteText('data get entity <玩家> Pos'), 'data get entity <玩家> Pos');

@@ -54,13 +54,13 @@ func (p *panel) entrySettings() (entrySettings, error) {
 var hostLabel = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 var entryID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-func gameAddress(raw string) (string, error) {
+func gameAddress(raw, defaultPort string) (string, error) {
 	raw = strings.TrimSpace(raw)
-	problem := invalid("游戏地址请填写域名或 IP，可附端口，例如 mc.example.com:25565")
+	problem := invalid("游戏地址请填写域名或 IP，可附端口，例如 mc.example.com:" + defaultPort)
 	if raw == "" || len(raw) > 260 {
 		return "", problem
 	}
-	host, port := raw, "25565"
+	host, port := raw, defaultPort
 	if h, p, err := net.SplitHostPort(raw); err == nil {
 		host, port = h, p
 		if strings.HasPrefix(raw, "[") {
@@ -105,7 +105,7 @@ func cleanEntryText(s string, limit int, required bool) (string, error) {
 	}
 	return s, nil
 }
-func (s *entrySettings) validate() error {
+func (s *entrySettings) validate(defaultPort string) error {
 	var err error
 	if s.Title, err = cleanEntryText(s.Title, 48, true); err != nil {
 		return invalid("入口区域标题：" + err.Error())
@@ -133,7 +133,7 @@ func (s *entrySettings) validate() error {
 		if entry.Note, err = cleanEntryText(entry.Note, 240, false); err != nil {
 			return invalid(entry.Name + "的进服说明：" + err.Error())
 		}
-		if entry.Address, err = gameAddress(entry.Address); err != nil {
+		if entry.Address, err = gameAddress(entry.Address, defaultPort); err != nil {
 			return invalid(entry.Name + "：" + err.Error())
 		}
 		if entry.Relay != "" {
@@ -172,7 +172,11 @@ func (p *panel) saveEntries(b object) (entrySettings, error) {
 	if json.Unmarshal(raw, &s) != nil || s.Revision < 0 {
 		return s, invalid("入口设置格式无效")
 	}
-	if e = s.validate(); e != nil {
+	defaultPort := "25565"
+	if p.serverEdition() == "bedrock" {
+		defaultPort = "19132"
+	}
+	if e = s.validate(defaultPort); e != nil {
 		return s, e
 	}
 	previous := s.Revision

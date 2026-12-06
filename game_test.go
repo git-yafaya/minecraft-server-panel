@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -141,5 +143,51 @@ func TestRosterFreshnessOrderAndCommands(t *testing.T) {
 	}
 	if _, e = p.folder("other"); !errors.As(e, new(inputError)) {
 		t.Fatal(e)
+	}
+}
+
+func TestBedrockStatusRequiresEchoAndReadsActualPlayerCount(t *testing.T) {
+	const adv = "MCPE;晨星;600;1.20.0;2;12;123;"
+	for _, valid := range []bool{false, true} {
+		l, e := net.ListenPacket("udp4", "127.0.0.1:0")
+		must(t, e)
+		go func() {
+			var b [1500]byte
+			n, a, e := l.ReadFrom(b[:])
+			if e != nil || n != 33 {
+				return
+			}
+			pong := make([]byte, 35)
+			pong[0] = 28
+			copy(pong[1:9], b[1:9])
+			copy(pong[17:33], b[9:25])
+			pong[34] = byte(len(adv))
+			if !valid {
+				pong[1] ^= 1
+			}
+			_, _ = l.WriteTo(append(pong, []byte(adv)...), a)
+		}()
+		g, ok := raknetStatus(l.LocalAddr().String())
+		l.Close()
+		if ok != valid || ok && (!g.PlayersKnown || g.Count != 2 || g.PublicName != "晨星") {
+			t.Fatal(g, ok)
+		}
+	}
+}
+
+func TestNetherNetStatusUsesSignalingMetadata(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/join" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"protocol":2177,"name":"晨星","version":"1.26.50","players":0,"maxPlayers":20}`)
+	}))
+	defer server.Close()
+	g := &localGame{address: strings.TrimPrefix(server.URL, "http://")}
+	s, ok := g.bedrockStatus()
+	if !ok || !s.PlayersKnown || s.Count != 0 || s.Limit != 20 || s.PublicName != "晨星" || g.tryRakNet {
+		t.Fatal(s, ok)
 	}
 }

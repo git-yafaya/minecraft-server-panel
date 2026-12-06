@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -78,7 +77,7 @@ type logCursor struct {
 	offset int64
 }
 
-func cursorFor(st os.FileInfo) logCursor { return logCursor{st.Sys().(*syscall.Stat_t).Ino, st.Size()} }
+func cursorFor(st os.FileInfo) logCursor { return logCursor{mark(st).inode, st.Size()} }
 func logUpdate(path, cursor string) (object, error) {
 	f, e := os.Open(path)
 	if errors.Is(e, os.ErrNotExist) {

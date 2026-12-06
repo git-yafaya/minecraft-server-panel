@@ -1,0 +1,151 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+)
+
+type serverCapabilities struct {
+	Players     bool `json:"players"`
+	Worlds      bool `json:"worlds"`
+	Startup     bool `json:"startup"`
+	Rules       bool `json:"rules"`
+	Ranks       bool `json:"ranks"`
+	Chunky      bool `json:"chunky"`
+	Profile     bool `json:"profile"`
+	JoinCheck   bool `json:"joinCheck"`
+	RoutesProbe bool `json:"routesProbe"`
+	Restore     bool `json:"restore"`
+}
+type serverCompatibility struct {
+	Edition      string             `json:"edition"`
+	Entry        string             `json:"entry"`
+	WorldReason  string             `json:"worldReason,omitempty"`
+	Capabilities serverCapabilities `json:"capabilities"`
+}
+
+func (p *panel) serverEdition() string {
+	if g, ok := p.control.(*localGame); ok {
+		return g.edition
+	}
+	return "java"
+}
+func (p *panel) worldLayout(name string) string {
+	if p.serverEdition() != "java" || !exists(filepath.Join(p.game, "server.properties")) {
+		return "未找到可核对的 Java 存档配置"
+	}
+	if _, err := os.Lstat(filepath.Join(p.game, "level.dat")); !os.IsNotExist(err) {
+		return "服务端根目录含有独立世界数据，无法确认单一存档目录"
+	}
+	if !localWorldName(name) {
+		return "当前存档路径不在服务端根目录的直属子目录内"
+	}
+	if _, err := requireFolder(filepath.Join(p.game, name)); err != nil {
+		return "尚未找到完整的 Java 世界目录和 level.dat"
+	}
+	for _, sibling := range []string{name + "_nether", name + "_the_end", "bukkit.yml", "spigot.yml", "config/paper-global.yml"} {
+		if _, err := os.Lstat(filepath.Join(p.game, sibling)); !os.IsNotExist(err) {
+			return "服务端可能使用多个存档目录，单目录操作无法涵盖全部维度"
+		}
+	}
+	return ""
+}
+
+// Restart Manager 会登记待查询的文件。界面共享短时结果，实际存档操作单独重读运行锁。
+func (g *localGame) observedWorldLock(folder string) string {
+	probe := &g.worldProbe
+	probe.Lock()
+	defer probe.Unlock()
+	if probe.path == folder && time.Since(probe.checked) < 15*time.Second {
+		return probe.reason
+	}
+	probe.path, probe.checked, probe.reason = folder, time.Now(), ""
+	if st, err := os.Lstat(filepath.Join(folder, "session.lock")); err != nil || !st.Mode().IsRegular() || st.Size() == 8 {
+		probe.reason = "尚未确认此世界采用可核对的 Java 存档锁"
+		return probe.reason
+	}
+	pid, err := g.Holder(folder)
+	if err != nil || pid != "" && !g.ownsPID(pid) {
+		probe.reason = "无法核对世界锁占用者与受管进程的归属"
+	}
+	return probe.reason
+}
+func (p *panel) compatibility() serverCompatibility {
+	settings, _ := p.settings()
+	var build serverBuild
+	if p.serverEdition() == "java" {
+		build = p.configuredBuild()
+	}
+	return p.compatibilityFor(settings, build)
+}
+func (p *panel) compatibilityFor(settings map[string]string, build serverBuild) serverCompatibility {
+	c := serverCompatibility{Edition: p.serverEdition()}
+	if g, ok := p.control.(*localGame); ok {
+		c.Entry = g.entry
+		c.Capabilities.Players = g.query
+	} else {
+		c.Capabilities.Players = true
+	}
+	if c.Edition != "java" {
+		c.WorldReason = "当前服务端使用独立存档格式"
+		return c
+	}
+	a := &c.Capabilities
+	c.WorldReason = p.worldLayout(settings["name"])
+	if local, ok := p.control.(*localGame); ok && runtime.GOOS == "windows" && c.WorldReason == "" {
+		c.WorldReason = local.observedWorldLock(filepath.Join(p.game, settings["name"]))
+	}
+	a.Worlds = c.WorldReason == ""
+	a.Restore = a.Worlds && runtime.GOOS != "windows"
+	a.Startup = localWorldName(settings["name"]) && settings["view"] != "" && settings["simulation"] != "" && exists(filepath.Join(p.game, settings["name"], "level.dat"))
+	a.RoutesProbe = a.Players
+	bridge := func(script, snapshot string) bool {
+		return exists(filepath.Join(p.game, "kubejs/server_scripts", script)) || exists(filepath.Join(p.game, "local", snapshot))
+	}
+	a.Rules = bridge("panel_player_network.js", "panel-world-rules.json")
+	a.Ranks = bridge("panel_rank_bridge.js", "panel-ranks.json")
+	a.Chunky = bridge("panel_chunky.js", "panel-chunky-status.json")
+	a.Profile = build.loader == "Forge" || build.loader == "NeoForge"
+	a.JoinCheck = a.Profile
+	return c
+}
+
+func (p *panel) checkAction(action string) error {
+	// 基础进程操作不依赖世界解析或可选的 Java 数据。
+	switch action {
+	case "start-server", "stop-server", "restart-server", "command", "cancel-empty-restart", "cancel-empty-backup":
+		return nil
+	}
+	c := p.compatibility()
+	a := c.Capabilities
+	allowed := true
+	switch action {
+	case "backup-world", "new-world":
+		allowed = a.Worlds
+	case "restore-world":
+		allowed = a.Restore
+	case "schedule-empty-restart", "schedule-empty-backup":
+		allowed = a.Worlds && a.Players
+	case "op", "deop":
+		allowed = c.Edition == "java"
+	case "profile-server":
+		allowed = a.Profile
+	case "save-rules":
+		allowed = a.Rules
+	case "save-rank":
+		allowed = a.Ranks
+	case "start-chunky", "cancel-chunky":
+		allowed = a.Chunky
+	case "save-startup", "save-distances":
+		allowed = a.Startup
+	}
+	if !allowed {
+		if (action == "backup-world" || action == "new-world" || action == "restore-world") && c.WorldReason != "" {
+			return invalid(c.WorldReason)
+		}
+		return invalid("此实例或当前平台不支持这项操作")
+	}
+	return nil
+}

@@ -14,11 +14,15 @@ import (
 )
 
 func worldSettings(props map[string]string) (map[string]string, error) {
-	world := map[string]string{"name": props["level-name"], "view": props["view-distance"], "simulation": props["simulation-distance"]}
-	if !worldName.MatchString(world["name"]) || world["view"] == "" || world["simulation"] == "" {
-		return nil, errors.New("存档配置不完整或目录名不受支持")
+	name, supplied := props["level-name"]
+	if !supplied {
+		name = "world"
 	}
-	return world, nil
+	// 存档名只能标识当前根目录下的普通子目录；启动外部配置的服务仍可使用进程控制。
+	return map[string]string{"name": name, "view": props["view-distance"], "simulation": props["simulation-distance"]}, nil
+}
+func localWorldName(name string) bool {
+	return filepath.IsLocal(name) && filepath.Base(name) == name && !strings.ContainsAny(name, `/\`) && !strings.HasPrefix(name, ".") && !strings.ContainsRune(name, 0)
 }
 func (p *panel) settings() (map[string]string, error) {
 	props, err := p.serverProperties()
@@ -27,17 +31,26 @@ func (p *panel) settings() (map[string]string, error) {
 	}
 	return worldSettings(props)
 }
-func (p *panel) folder(expected string) (string, error) {
-	set, e := p.settings()
+func (p *panel) currentWorld(expected string) error {
+	s, e := p.settings()
 	if e != nil {
-		return "", e
+		return e
 	}
-	if set["name"] != expected {
-		return "", invalid("当前存档已变化，请刷新面板")
+	if s["name"] != expected {
+		return invalid("当前存档已变化，请刷新面板")
+	}
+	return nil
+}
+func (p *panel) folder(expected string) (string, error) {
+	if err := p.currentWorld(expected); err != nil {
+		return "", err
+	}
+	if p.serverEdition() != "java" || !localWorldName(expected) {
+		return "", invalid("此实例没有可安全操作的 Java 存档目录")
 	}
 	folder := filepath.Join(p.game, expected)
-	_, e = requireFolder(folder)
-	return folder, e
+	_, err := requireFolder(folder)
+	return folder, err
 }
 func (p *panel) properties(updates map[string]string) error {
 	path := filepath.Join(p.game, "server.properties")
@@ -174,9 +187,9 @@ type worldReading struct {
 	SavedFlight *bool
 }
 
-func (p *panel) readWorld(name string, newer int64) worldReading {
+func (p *panel) readWorld(name string, notBefore int64) worldReading {
 	var data object
-	stamp, e := stableJSON(filepath.Join(p.game, "local/panel-world-rules.json"), newer, &data)
+	stamp, e := stableJSON(filepath.Join(p.game, "local/panel-world-rules.json"), notBefore, &data)
 	if e != nil || str(data["world"]) != name {
 		return worldReading{}
 	}
@@ -220,7 +233,8 @@ func (p *panel) saveRules(body object) error {
 	if e != nil {
 		return e
 	}
-	current := p.readWorld(name, 0).Rules
+	before := p.readWorld(name, 0)
+	current := before.Rules
 	if current == nil {
 		return errors.New("尚未读到当前世界的规则，请稍后保存")
 	}
@@ -240,10 +254,10 @@ func (p *panel) saveRules(body object) error {
 			changed = append(changed, k)
 		}
 	}
+	// 文件系统可能给相邻两次写入相同的时间戳，命令回执还须匹配变更后的实际规则。
+	since := before.At.UnixNano()
 	if _, has := rules["allowFlight"]; has && (len(changed) == 0 || (len(changed) == 1 && changed[0] == "allowFlight")) {
-		var since int64
 		if len(changed) > 0 {
-			since = time.Now().UnixNano()
 			if e = p.control.Send(ruleCommand("allowFlight", rules["allowFlight"])); e != nil {
 				return e
 			}
@@ -266,7 +280,6 @@ func (p *panel) saveRules(body object) error {
 		if e = p.control.Send("save-all flush"); e != nil {
 			return e
 		}
-		since := time.Now().UnixNano()
 		saved := false
 		e = waitFor(45*time.Second, "未确认全部规则生效并落盘", func() (bool, error) {
 			err := completeLines(f, func(l string) { saved = saved || serverSaid(l, "Saved the game") })
@@ -300,7 +313,7 @@ func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 	cmd := "stop"
 	if onlyEmpty {
 		g := p.control.Status()
-		if !g.Online || g.Count != 0 {
+		if !g.Online || !g.PlayersKnown || g.Count != 0 {
 			return errPlayersJoined
 		}
 		cmd = "execute unless entity @a run stop"
@@ -354,36 +367,54 @@ func (p *panel) launchWorld(folder string) error {
 		if e != nil {
 			return false, e
 		}
-		return validPID(pid) && p.control.Status().Online, nil
+		if !validPID(pid) || !p.control.Status().Online {
+			return false, nil
+		}
+		if g, ok := p.control.(*localGame); ok && !g.ownsPID(pid) {
+			return false, errors.New("无法核对新启动进程的存档锁归属")
+		}
+		return true, nil
 	})
 }
 func (p *panel) power(name, action string) error {
-	folder, e := p.folder(name)
-	if e != nil {
-		return e
+	if err := p.currentWorld(name); err != nil {
+		return err
+	}
+	live, err := p.control.Session()
+	if err != nil {
+		return err
 	}
 	if action == "start-server" {
-		pid, e := p.runtimePID(folder)
-		if e != nil {
-			return e
-		}
-		if pid != "" {
-			return errors.New("游戏服进程仍在运行")
+		if live {
+			return errors.New("游戏进程仍在运行")
 		}
 	} else {
-		if e = p.stopWorld(folder, false); e != nil {
-			return e
+		if !live {
+			return errors.New("当前实例没有可控制的运行进程")
+		}
+		cmd := "stop"
+		if g, ok := p.control.(*localGame); ok {
+			cmd = g.stopCommand
+		}
+		p.setProgress("正在正常关闭服务端")
+		if err = p.control.Send(cmd); err != nil {
+			return err
+		}
+		err = waitFor(120*time.Second, "服务端尚未退出，请查看控制台", func() (bool, error) { live, err := p.control.Session(); return !live, err })
+		if err != nil {
+			return err
 		}
 		if action == "stop-server" {
 			p.setProgress("游戏服已停止，可从面板再次开服")
 			return nil
 		}
 	}
-	p.setProgress("正在启动 " + name)
-	if e = p.launchWorld(folder); e != nil {
-		return e
+	p.setProgress("正在启动服务端")
+	if err = p.control.Launch(p.game); err != nil {
+		return err
 	}
-	p.setProgress("当前存档已上线")
+	// 进程确认后即释放操作槽，长时间加载的整合包仍能从面板正常停服。
+	p.setProgress("服务端进程已启动，可在控制台查看加载进度")
 	return nil
 }
 func (p *panel) restartSettings(name string, updates map[string]string, heap *heapConfig, offline bool) error {
@@ -465,12 +496,10 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 	p.setProgress("启动设置已保存，当前存档已上线")
 	return nil
 }
-func moveToTrash(path string) error {
-	_, err := run("", 30*time.Second, "/usr/bin/trash", path)
-	return err
-}
-
 func (p *panel) newWorld(name string, retire func(string) error) error {
+	if why := p.worldLayout(name); why != "" {
+		return invalid(why)
+	}
 	old, e := p.folder(name)
 	if e != nil {
 		return e
@@ -532,6 +561,6 @@ func (p *panel) newWorld(name string, retire func(string) error) error {
 	if e = retire(old); e != nil {
 		return e
 	}
-	p.setProgress("新档已开启，旧档已移到废纸篓")
+	p.setProgress("新档已开启，旧档已保留在" + retiredLocation)
 	return nil
 }

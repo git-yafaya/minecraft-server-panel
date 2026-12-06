@@ -3,9 +3,11 @@
 (() => {
   const list = byId('entryList'), dialog = byId('entryDialog'), drafts = byId('entryDrafts');
   const feedback = byId('entryFeedback'), refresh = byId('refreshFrp');
+  const relayDetails = refresh.closest('details');
   const clients = {tencent:'自建 frpc', sakura:'樱花 frpc'};
   const rows = new Map();
   let settings, draftRevision, originalDraft, saving = false, pollTimer, requestNumber = 0;
+  let active = false, probeEnabled = false;
 
   const clock = at => new Date(at).toLocaleTimeString('zh-CN', {hour12:false});
   const button = text => { const b = make('button', text); b.type = 'button'; return b; };
@@ -38,15 +40,17 @@
     return row;
   }
   async function measure(row, force) {
-    if (row.probe.disabled || row.abort.signal.aborted) return;
+    const signal = row.abort.signal;
+    if (!active || !probeEnabled || row.probe.disabled || signal.aborted) return;
     clearTimeout(row.timer);
     row.probe.disabled = true;
     row.reading.dataset.state = '';
     row.reading.textContent = '正在检测游戏入口…';
     try {
       const r = await fetch('/api/probe', {method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({route:row.el.dataset.route, force}), signal:row.abort.signal});
+        body:JSON.stringify({route:row.el.dataset.route, force}), signal});
       const data = await r.json();
+      if (signal.aborted) return;
       if (!r.ok) throw new Error(data.error || '未收到测速结果');
       if (data.address !== row.address.textContent) {
         row.reading.textContent = '入口地址已更新，正在同步…';
@@ -56,9 +60,9 @@
       row.reading.dataset.state = data.online ? 'up' : 'down';
       row.reading.textContent = (data.online ? '可达 · ' + data.ms + ' ms' : '不通 · ' + data.error) + ' · ' + clock(data.checked);
     } catch (error) {
-      if (!row.abort.signal.aborted) row.reading.textContent = '检测未完成 · ' + error.message;
+      if (!signal.aborted) row.reading.textContent = '检测未完成 · ' + error.message;
     } finally {
-      if (!row.abort.signal.aborted) {
+      if (!signal.aborted) {
         row.probe.disabled = false;
         row.timer = setTimeout(() => measure(row, false), 60000);
       }
@@ -86,6 +90,7 @@
       row.copy.setAttribute('aria-label', '复制' + entryLabel(entry.name) + '地址');
       row.probe.setAttribute('aria-label', '测速' + entryLabel(entry.name));
       if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] || null);
+      row.probe.hidden = row.reading.hidden = !probeEnabled;
       if (!existing) { rows.set(entry.id, row); void measure(row, false); }
     });
     byId('editEntries').disabled = false;
@@ -112,14 +117,21 @@
   }
   async function load(force = false) {
     clearTimeout(pollTimer);
+    if (!active) return false;
     const number = ++requestNumber;
     refresh.disabled = true;
     try {
-      const r = await fetch('/api/routes' + (force ? '?refresh=1' : ''));
+      const query = !relayDetails.open || relayDetails.hidden ? '?frp=0' : force ? '?refresh=1' : '';
+      const r = await fetch('/api/routes' + query);
       if (!r.ok) throw new Error('无法读取入口设置');
       const data = await r.json();
       if (number !== requestNumber) return;
-      applySettings(data.settings); drawFrp(data.frp);
+      applySettings(data.settings);
+      if (typeof data.frpSupported === 'boolean') {
+        relayDetails.hidden = !data.frpSupported;
+        byId('entryTemplate').content.querySelector('[name=relay]').closest('label').hidden = !data.frpSupported;
+      }
+      if (data.frp && !relayDetails.hidden && relayDetails.open) drawFrp(data.frp);
       return true;
     } catch {
       if (number !== requestNumber) return;
@@ -135,9 +147,11 @@
     }
   }
   refresh.onclick = () => load(true);
+  relayDetails.ontoggle = () => { if (relayDetails.open && !relayDetails.hidden) void load(); };
 
   function appendDraft(entry) {
     const field = byId('entryTemplate').content.firstElementChild.cloneNode(true);
+    field.querySelector('[name=address]').placeholder = profile?.edition === 'bedrock' ? 'mc.example.com:19132' : 'mc.example.com:25565';
     field.dataset.id = entry.id;
     for (const input of field.querySelectorAll('[name]')) input.value = entry[input.name] || '';
     const name = field.querySelector('[name=name]'), remove = field.querySelector('.remove-entry');
@@ -219,5 +233,24 @@
       byId('closeEntries').disabled = byId('reloadEntries').disabled = byId('saveEntries').disabled = false;
     }
   };
-  void load();
+  window.updateRoutesView = () => {
+    const visible = !document.hidden && !list.closest('.routes').hidden && profile !== undefined;
+    const canProbe = hasCapability('routesProbe');
+    if (active === visible && probeEnabled === canProbe) return;
+    active = visible;
+    probeEnabled = canProbe;
+    clearTimeout(pollTimer);
+    requestNumber++;
+    for (const row of rows.values()) {
+      clearTimeout(row.timer);
+      row.abort.abort();
+      row.abort = new AbortController();
+      row.probe.hidden = row.reading.hidden = !probeEnabled;
+      row.probe.disabled = false;
+      if (active && probeEnabled) void measure(row, false);
+    }
+    if (active) void load();
+  };
+  document.addEventListener('visibilitychange', window.updateRoutesView);
+  window.updateRoutesView();
 })();

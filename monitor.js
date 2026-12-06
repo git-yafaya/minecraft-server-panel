@@ -147,7 +147,8 @@ async function updatePlayerHistory() {
   clearTimeout(networkTimer);
   networkRequest?.abort();
   networkRequest = null;
-  if (byId('networkHistory').hidden) { networkUrl = ''; return; }
+  if (byId('networkHistory').hidden || !hasCapability('players')) { networkUrl = ''; return; }
+  if (document.hidden) return;
   const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
   const minutes = document.querySelector('[name=networkWindow]:checked').value;
   const url = '/api/player-history?' + new URLSearchParams({name, minutes});
@@ -359,7 +360,7 @@ function drawIncidentLog(center = false) {
   const end = expanded ? log.lines.length : Math.min(log.lines.length, log.index + 6);
   toggle.textContent = expanded ? '收起日志' : '展开更多行';
   byId('incidentLogSource').textContent = log.source + ' · 告警前 ' + (log.index - from) + ' 行 / 后 ' + (end - log.index - 1) + ' 行';
-  const rows = log.lines.slice(from, end).map((raw, i) => make('div', raw, from + i === log.index ? 'incident-line marked' : 'incident-line'));
+  const rows = log.lines.slice(from, end).map((raw, i) => make('div', consoleText(raw), from + i === log.index ? 'incident-line marked' : 'incident-line'));
   const scroll = list.scrollTop;
   list.replaceChildren(...rows);
   const mark = rows[log.index - from];
@@ -412,7 +413,7 @@ async function updateMonitorView() {
   clearTimeout(trendTimer);
   trendRequest?.abort();
   trendRequest = null;
-  if (byId('workspace').dataset.view !== 'performance') return;
+  if (document.hidden || profile === undefined || byId('workspace').dataset.view !== 'performance') return;
   const at = new URLSearchParams(location.hash.split('?')[1]).get('at');
   const focused = at !== null;
   const minutes = document.querySelector('[name=trendWindow]:checked').value;
@@ -460,7 +461,7 @@ async function updateMonitorView() {
       const event = data.warning;
       byId('incidentSummary').textContent = trendDate.format(event.at) + ' · 落后 ' + (event.behindMs / 1000).toFixed(3) + ' 秒（' + event.ticks + ' tick）';
       repeat = data.now < data.end;
-      byId('trendStatus').textContent = '告警前后各 ' + (data.end - event.at) / 60000 + ' 分钟，每 ' + data.interval + ' 秒采样。顶栏显示实时读数。' +
+      byId('trendStatus').textContent = '告警前后各 ' + (data.end - event.at) / 60000 + ' 分钟，每 ' + data.interval + ' 秒采样。' +
         (repeat ? '后续采样会自动补入。' : '');
       drawIncidentLog(firstLog);
     } else {
@@ -522,5 +523,6 @@ chart.onpointerup = chart.onpointercancel = event => {
 };
 new ResizeObserver(drawTrend).observe(chart);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTrend);
+document.addEventListener('visibilitychange', () => { updateMonitorView(); updatePlayerHistory(); });
 updateMonitorView();
 updatePlayerHistory();
