@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -100,10 +101,15 @@ func (g *localGame) managed(command string) (supervisorReply, error) {
 	if err = conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		return reply, err
 	}
-	if err = json.NewEncoder(conn).Encode(supervisorRequest{record.Token, g.root, command}); err != nil {
-		return reply, err
+	err = json.NewEncoder(conn).Encode(supervisorRequest{record.Token, g.root, command})
+	if err == nil {
+		err = json.NewDecoder(io.LimitReader(conn, 4096)).Decode(&reply)
 	}
-	if err = json.NewDecoder(io.LimitReader(conn, 4096)).Decode(&reply); err != nil {
+	if err != nil {
+		// 停服后监管器可能恰在状态探测期间关闭连接，下次探测以进程锁为准。
+		if command == "" && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)) {
+			return reply, errSupervisorTransition
+		}
 		return reply, err
 	}
 	if reply.Error != "" {
