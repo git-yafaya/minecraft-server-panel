@@ -333,7 +333,11 @@ func entryArgs(root, path string, supplied []string, auto bool) ([]string, error
 			return nil, errors.New("请在 command 中明确指定可用的 shell 及脚本")
 		}
 		if st.Mode()&0111 == 0 {
-			args = []string{"/bin/bash", path}
+			interpreter, err := scriptInterpreter(path)
+			if err != nil {
+				return nil, err
+			}
+			args = append(interpreter, path)
 		}
 		if auto && filepath.Base(path) == "run.sh" {
 			args = append(args, "nogui")
@@ -344,6 +348,34 @@ func entryArgs(root, path string, supplied []string, auto bool) ([]string, error
 		}
 	}
 	return append(args, supplied...), nil
+}
+
+// 缺少执行位时按 shebang 启动；没有声明的旧脚本沿用 Bash，精简主机回退到 sh。
+func scriptInterpreter(path string) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	line, err := bufio.NewReader(io.LimitReader(f, 512)).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	if declaration, ok := strings.CutPrefix(line, "#!"); ok {
+		declaration = strings.TrimSpace(declaration)
+		parts := strings.Fields(declaration)
+		if len(parts) > 0 && filepath.IsAbs(parts[0]) {
+			// 内核将解释器以后的内容作为一个可选参数传递，例如 env 的 -S 参数。
+			if arg := strings.TrimSpace(declaration[len(parts[0]):]); arg != "" {
+				return []string{parts[0], arg}, nil
+			}
+			return parts[:1], nil
+		}
+	}
+	if exists("/bin/bash") {
+		return []string{"/bin/bash"}, nil
+	}
+	return []string{"/bin/sh"}, nil
 }
 
 func jarEngine(path string) string {

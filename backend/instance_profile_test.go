@@ -365,3 +365,17 @@ func TestSelectedJarSkipsUnrelatedForgeLaunchScript(t *testing.T) {
 		t.Fatal(build)
 	}
 }
+
+func TestScriptWithoutExecuteBitUsesDeclaredInterpreter(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("POSIX 脚本入口")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "run.sh")
+	put(t, path, "#!/usr/bin/env -S sh -e\nexit 0\n")
+	args, err := entryArgs(dir, path, nil, true)
+	must(t, err)
+	if !slices.Equal(args, []string{"/usr/bin/env", "-S sh -e", path, "nogui"}) {
+		t.Fatal(args)
+	}
+}
