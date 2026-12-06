@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const code = fs.readFileSync(require.resolve('./chunky_bridge.js'), 'utf8');
+const code = fs.readFileSync(require.resolve('../bridges/chunky_bridge.js'), 'utf8');
 
 function fixture(installed = true) {
   let now = 100000, count = 0, tick, join, live = null, saved = null;

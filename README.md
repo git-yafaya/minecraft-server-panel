@@ -13,16 +13,16 @@
 - **世界设置 → 空服维护**安排一次保存并重启。面板核对游戏服在线人数，空服满 60 秒后再由游戏线程核对一次。等待期间有玩家加入会重新计时，进入重启阶段前可取消。关闭浏览器后计划继续，退出面板进程或更换游戏进程会取消等待中的计划。
 - **性能记录 → 卡顿诊断**在线运行游戏自带的 `perf start`，采集接下来的 10 秒。报告显示 tick 工作和等待的占比、平均工作耗时、最长 tick 周期以及耗时最多的末级环节。每个百分比的分母标在界面上。诊断摘要保留 24 小时，时段内可选最近 12 份。点开历史告警时，仅展示采样与告警落后时段重合的报告。原始 ZIP 由游戏保存在 `debug/profiling/`。
 
-- **世界设置 → 存档恢复点**可以在线或停服备份。在线时会执行 `save-all flush`，落盘时可能短暂卡顿。面板在同一磁盘上复制世界，复制期间有写入会重试，ZIP 完成并校验后才出现在列表。全新绑定默认保存到服务端的 `.mc-panel/存档恢复点/`，本机旧服沿用与游戏服相邻的 `存档恢复点/`。备份包含所选世界目录内的维度、玩家和配置。手动选择恢复点并确认后，面板先检查整份备份，再为当前进度另存一份。在线恢复会停服并重新开服，停服时恢复则保持停服。
+- **世界设置 → 存档恢复点**可以在线或停服备份。在线时会执行 `save-all flush`，落盘时可能短暂卡顿。面板在同一磁盘上复制世界，复制期间有写入会重试，ZIP 完成并校验后才出现在列表。新绑定默认保存到服务端的 `.mc-panel/存档恢复点/`。备份包含所选世界目录内的维度、玩家和配置。手动选择恢复点并确认后，面板先检查整份备份，再为当前进度另存一份。在线恢复会停服并重新开服，停服时恢复则保持停服。
 - **等空服再备份**安排一次在线备份。连续空服 60 秒后，游戏线程再次确认无人在线，才保存并制作恢复点。玩家抢先加入会重新计时。可以在执行前取消，关闭网页仍有效。退出面板进程或更换游戏进程会取消等待。空服重启和备份同时安排时先备份。停服时可直接点「立即备份」。
 - **世界设置 → Chunky 区块预生成**按主世界的 X、Z 方块坐标和半径生成圆形区域。连续空服 60 秒后开始，玩家加入时暂停并保存进度，在途区块可能需要片刻才完成。面板备份期间预生成也会让出磁盘。任务属于当前存档，取消会保留已生成的区块，面板不会接管已有的手动任务。
-- **接入 Chunky**。本服使用服务端 Chunky 1.4.23 和 KubeJS。将 `chunky_bridge.js` 复制到 `kubejs/server_scripts/panel_chunky.js`，在正常开服时加载。缺少 Chunky 时，面板会显示不可用。空服备份独立工作。托管任务和进度回执写入游戏目录的 `local/panel-chunky-*.json`。[Chunky 文档](https://github.com/pop4959/Chunky/wiki/Pregeneration)
+- **接入 Chunky**。本服使用服务端 Chunky 1.4.23 和 KubeJS。将 `bridges/chunky_bridge.js` 复制到 `kubejs/server_scripts/panel_chunky.js`，在正常开服时加载。缺少 Chunky 时，面板会显示不可用。空服备份独立工作。托管任务和进度回执写入游戏目录的 `local/panel-chunky-*.json`。[Chunky 文档](https://github.com/pop4959/Chunky/wiki/Pregeneration)
 
 - **概览 → 联机入口 → 导出朋友进服自检页**会下载独立 HTML。把文件发给朋友，用浏览器打开，选择客户端的 `logs/latest.log` 或 `mods` 文件夹。页面离线对照服务端最近成功启动的模组清单，显示游戏、加载器和模组版本、单端模组以及日志里的握手失败通道。日志包含内置模组，目录检查读取顶层 JAR。更新整合包并正常启动后，重新导出即可。
 
 概览显示服务端状态、在线玩家和联机入口。切换到控制台、性能记录、玩家与权限或世界设置时，会保留输入中的命令和未保存的设置。
 
-- **性能记录**每 15 秒在本机采集 TPS、每 tick 用时和 进程常驻内存，保留最近 24 小时。可选 15 分钟、1 小时或 24 小时，悬停、拖动曲线或用时间滑杆可查看单次读数。参考线标出 20 / 18 TPS 和 50 ms，异常采样另有颜色提示。时间轴按真实采样时段绘制，缺测处留白。卡顿表读取当前游戏日志中的 `Can't keep up!` 警告，按所选时段列出最近 20 条及落后的秒数和 tick 数。记录保存在绑定时选用的 `performance.sqlite3`，关闭网页后面板进程继续采集。
+- **性能记录**每 15 秒在本机采集 TPS、每 tick 用时和进程常驻内存，保留最近 24 小时。可选 15 分钟、1 小时或 24 小时，悬停、拖动曲线或用时间滑杆可查看单次读数。参考线标出 20 / 18 TPS 和 50 ms，异常采样另有颜色提示。时间轴按真实采样时段绘制，缺测处留白。卡顿表读取当前游戏日志中的 `Can't keep up!` 警告，按所选时段列出最近 20 条及落后的秒数和 tick 数。记录保存在绑定时选用的 `performance.sqlite3`，关闭网页后面板进程继续采集。
 - **卡顿详情**点记录即可查看告警前后各 2 分钟的采样，图中虚线标记告警时刻。旁边显示游戏日志前后各 5 行，可展开至各 30 行。面板会查找当前日志和按日期轮换的压缩日志，历史采样缺失时会标明。详情地址可直接打开，告警保留 24 小时。
 - **指令收藏**在控制台输入指令，展开「指令收藏」并点「收藏当前输入」。收藏存放在当前浏览器，可点击条目填入草稿，也可以移除。执行仍需点「发送」。
 - **掉线原因**在「玩家与权限 → 玩家记录」切换到「掉线原因」。面板从当前与轮换日志提取断开原因，在本机保留 24 小时，列出总次数和最新 30 条。点开一条可看原文、该次连接最后确认的入口名称，以及掉线前 5 分钟的玩家 KeepAlive 延迟和全服 TPS。两条曲线共用时间轴，可点图或拖动滑杆对照各自的采样时间。后台每 15 秒记录已有读数，未采到的部分留白，重连后另算。悬空踢出记录可跳到飞行设置。
@@ -30,7 +30,7 @@
 - **模组飞行兼容**在「世界设置 → 游戏规则」开启并点「保存规则」，即可在线允许全服玩家持续悬空。生存飞行能力仍来自游戏机制。当前世界保存选择，`server.properties` 的 `allow-flight` 同步为启动默认值。单独切换飞行时只提交世界附属数据的变更，面板核对运行值和已写入的设置文件。
 
 - **服务器控制**可在游戏服关闭时一键启动当前存档，也可保存并停服或单独重启。停服后本机管理面板继续运行。日志滚动和死亡不掉落使用双段选择器，后者点「保存规则」生效。
-- **性能**约每 5 秒显示当前世界 游戏进程的常驻内存（RSS）、游戏服实际 TPS 和平均每 tick 用时。常驻内存包含 Java 堆及原生内存等常驻页面。离线或未采到的指标显示为「—」。
+- **性能**约每 5 秒显示当前游戏进程的常驻内存（RSS）、游戏服实际 TPS 和平均每 tick 用时。常驻内存包含 Java 堆及原生内存等常驻页面。离线或未采到的指标显示为「—」。
 - **开服内存**在「世界设置 → 启动设置」中选择 GiB 或 MiB 填写初始堆和最大堆，和区块距离一起保存并重启当前存档。停服时可保存并开服。面板更新游戏服 `user_jvm_args.txt` 的独立 `-Xms`、`-Xmx` 行，支持 M、G 单位并保留其他参数。启动失败且进程已退出时会还原原设置。
 - **保护与环境**沿用当前世界的火焰自然蔓延、生物改动地形规则。全服爆炸方块保护默认关闭。开启后，经过 NeoForge 标准爆炸事件的爆炸会保留受影响方块，实体伤害继续按游戏规则结算。保护状态随存档保存，点「保存规则」在线应用。[KubeJS 爆炸事件实现](https://github.com/KubeJS-Mods/KubeJS/blob/2101/src/main/java/dev/latvian/mods/kubejs/level/ExplosionKubeEvent.java)
 - **概览 → 联机入口 → 编辑入口**可添加、修改或移除游戏入口，也可编辑区域标题、面板说明、线路标签和进服说明。保存后即可复制新地址、分别测速。域名、IPv4 和 IPv6 均可使用，省略端口时 Java 使用 25565，基岩版使用 19132。首次使用时入口列表为空。设置保存在面板的 SQLite 数据库中，停服时也可编辑，多页同时修改会提示载入最新版本。朋友自检页导出当时的入口名称、地址、标签及进服说明。
@@ -44,17 +44,32 @@
 
 [UI/UX、性能与兼容性验收记录](docs/审查与验收.md)
 
+## 源码目录
+
+| 目录 | 内容 |
+| --- | --- |
+| `backend/` | Go 服务、命令入口和同包 Go 测试 |
+| `web/` | 随二进制嵌入的网页、样式、脚本和图标 |
+| `bridges/` | 可选 KubeJS 游戏侧桥接脚本 |
+| `tests/` | Node.js 前端、桥接与分发包测试 |
+| `scripts/` | 构建发行 ZIP 的脚本 |
+| `release/` | 随 ZIP 提供的启动器和使用说明 |
+| `docs/` | 项目审查与验收记录 |
+| `.build/`、`dist/` | 本地开发二进制和发行 ZIP 输出 |
+
+在这份本机工作区，从仓库根的 `启动面板.command` 管理 `../服务端/[1.21.1]新生异土服务端` 时，历史与入口设置位于 `data/performance.sqlite3`，恢复点位于 `../备份/存档恢复点/`。沿用旧目录布局的安装仍可读取原数据库和恢复点。
+
 ## 构建和验证
 
 源码需要 Go 1.24 或更高版本、C 编译器及 CGO。macOS 使用 Xcode 命令行工具，Linux 使用 GCC 或 Clang，Windows 使用 MinGW-w64 GCC。从本机源码构建：
 
 ```sh
-go build -o mc-panel .
-./mc-panel -game "/path/to/server"
+go build -o .build/mc-panel ./backend
+./.build/mc-panel -game "/path/to/server"
 ```
 
-在 Bash 运行 `bash release/package.sh` 可生成当前平台的 `dist/MC-Server-Panel-<系统>-<架构>.zip`。macOS 也可运行 `bash release/package-macos.sh`。开发验证使用 `go test -race ./...`、`go vet ./...` 和 `node --test test_*.cjs`。测试使用临时服务端，分发包测试使用独立的端口和设置目录。
+在 Bash 运行 `bash scripts/package.sh` 可生成当前平台的 `dist/MC-Server-Panel-<系统>-<架构>.zip`。macOS 也可运行 `bash scripts/package-macos.sh`。开发验证使用 `go test -race ./...`、`go vet ./...` 和 `node --test tests/test_*.cjs`。测试使用临时服务端，分发包测试使用独立的端口和设置目录。
 
-玩家网络采集使用整合包自带的 KubeJS。重新部署时，把本目录的 `player_network.js` 复制到游戏服的 `kubejs/server_scripts/panel_player_network.js`，再在控制台执行 `kubejs reload server-scripts`。玩家和规则采集文件分别为 `local/panel-player-network.json` 和 `local/panel-world-rules.json`，超过 15 秒自动回退到游戏服提供的在线名单。
+玩家网络采集使用整合包自带的 KubeJS。重新部署时，把 `bridges/player_network.js` 复制到游戏服的 `kubejs/server_scripts/panel_player_network.js`，再在控制台执行 `kubejs reload server-scripts`。玩家和规则采集文件分别为 `local/panel-player-network.json` 和 `local/panel-world-rules.json`，超过 15 秒自动回退到游戏服提供的在线名单。
 
-**部署指令权限**。将 [FTB Ranks 2101.1.5（NeoForge 1.21.1）](https://www.curseforge.com/minecraft/mc-mods/ftb-ranks-forge/files/8878560) 放在游戏服 `mods/`，把 `rank_bridge.js` 复制到 `kubejs/server_scripts/panel_rank_bridge.js`。全新安装时可用内容为 `{}` 的 `defaultconfigs/ftbranks/ranks.snbt` 作为空白模板，已有配置沿用原文件。正常重启游戏服后，管理员卡片显示「FTB Ranks 已连接」。面板从运行中的游戏服读取指令，按 UUID 在当前存档保存每人的授权。指令权限变化可在线生效，开新档时使用新档自己的授权配置。[FTB Ranks 配置说明](https://docs.feed-the-beast.com/mod-docs/1.21.1/mods/suite/Ranks/Configuration/)
+**部署指令权限**。将 [FTB Ranks 2101.1.5（NeoForge 1.21.1）](https://www.curseforge.com/minecraft/mc-mods/ftb-ranks-forge/files/8878560) 放在游戏服 `mods/`，把 `bridges/rank_bridge.js` 复制到 `kubejs/server_scripts/panel_rank_bridge.js`。全新安装时可用内容为 `{}` 的 `defaultconfigs/ftbranks/ranks.snbt` 作为空白模板，已有配置沿用原文件。正常重启游戏服后，管理员卡片显示「FTB Ranks 已连接」。面板从运行中的游戏服读取指令，按 UUID 在当前存档保存每人的授权。指令权限变化可在线生效，开新档时使用新档自己的授权配置。[FTB Ranks 配置说明](https://docs.feed-the-beast.com/mod-docs/1.21.1/mods/suite/Ranks/Configuration/)

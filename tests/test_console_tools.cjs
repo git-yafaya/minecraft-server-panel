@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const browser = {TextEncoder};
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'console_tools.js'), 'utf8'), browser);
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'web', 'console_tools.js'), 'utf8'), browser);
 const {parseConsoleLine, filteredConsoleLines, fillPlayerTarget} = browser;
 const prefix = '[0512月2026 00:55:19.322] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: ';
 

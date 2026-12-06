@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { jarManifest, readClientLog, compareClient } = require('./joincheck.js');
+const { jarManifest, readClientLog, compareClient } = require('../web/joincheck.js');
 
 const server = {minecraft:{name:'Minecraft', version:'1.21.1'}, neoforge:{name:'NeoForge', version:'21.1.265'},
   common:{name:'Common', version:'2'}, host_addon:{name:'Host add-on', version:'1'}};

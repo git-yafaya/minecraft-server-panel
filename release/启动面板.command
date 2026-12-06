@@ -46,8 +46,13 @@ if (( $# == 1 )); then
   selected=$1
 elif ! "$bind_only" && [[ -f $current ]]; then
   selected=$(<"$current")
+  if [[ ! -d $selected && $selected == "${MC_PANEL_LEGACY_PREVIOUS_GAME:-}" && -d ${MC_PANEL_LEGACY_GAME:-} ]]; then
+    selected=$MC_PANEL_LEGACY_GAME
+  fi
 elif ! "$bind_only" && [[ -n $active ]]; then
   selected=$active
+elif ! "$bind_only" && [[ -d ${MC_PANEL_LEGACY_GAME:-} ]]; then
+  selected=$MC_PANEL_LEGACY_GAME
 else
   selected=$(/usr/bin/osascript -e 'POSIX path of (choose folder with prompt "选择包含开服程序的 Minecraft 服务端目录")') || exit 1
 fi
@@ -70,9 +75,9 @@ elif [[ -f $record ]]; then
   database=$(field database "$saved")
   backups=$(field backups "$saved")
   [[ $database == /* && $backups == /* ]] || fail '已保存的面板数据路径无效。'
-elif [[ -n ${MC_PANEL_LEGACY_GAME:-} && $game == "$MC_PANEL_LEGACY_GAME" && -f ${MC_PANEL_LEGACY_DB:-} ]]; then
+elif [[ -n ${MC_PANEL_LEGACY_GAME:-} && $game == "$MC_PANEL_LEGACY_GAME" && ${MC_PANEL_LEGACY_DB:-} == /* ]]; then
   database="$MC_PANEL_LEGACY_DB"
-  backups="$(dirname "$game")/存档恢复点"
+  backups="${MC_PANEL_LEGACY_BACKUPS:-$(dirname "$game")/存档恢复点}"
 else
   database="$game/.mc-panel/performance.sqlite3"
   backups="$game/.mc-panel/存档恢复点"

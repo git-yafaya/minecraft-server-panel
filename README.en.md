@@ -18,13 +18,13 @@ The header and browser tab use the first visible line of the `motd` in `server.p
 
 **性能记录 → 卡顿诊断** starts Minecraft's built-in 10-second `perf start` capture. Its report shows average tick work, next-tick waiting time, maximum tick cycle length (including waits), and the most expensive leaf sections of the tick workload. The panel retains summaries for 24 hours and shows up to 12 in the chosen time window. A historical lag warning shows only captures that overlapped its delay. Minecraft keeps the original ZIP under `debug/profiling/`.
 
-Under **世界设置 → 存档恢复点**, back up the world while online or offline. Online backups use `save-all flush`, which can cause a short hitch. The panel copies the whole world on the same disk, retries if it changes during the copy, and verifies the ZIP before listing it. Fresh bindings use `.mc-panel/存档恢复点/` inside the game folder. The original local installation keeps its sibling backup folder. Select a point and confirm to restore. The panel validates the archive and saves a separate copy of the current progress before switching. Online restores stop and reopen the game. Offline restores leave it stopped.
+Under **世界设置 → 存档恢复点**, back up the world while online or offline. Online backups use `save-all flush`, which can cause a short hitch. The panel copies the whole world on the same disk, retries if it changes during the copy, and verifies the ZIP before listing it. Fresh bindings use `.mc-panel/存档恢复点/` inside the game folder. Select a point and confirm to restore. The panel validates the archive and saves a separate copy of the current progress before switching. Online restores stop and reopen the game. Offline restores leave it stopped.
 
 **等空服再备份** schedules one verified backup after 60 continuously empty seconds. The game thread checks the player list again before saving. A new login restarts the wait. Closing the browser keeps the plan active. Stopping the panel or switching game processes cancels a pending plan. A queued backup takes priority over a queued empty restart. Use the immediate backup when the game is offline.
 
 **世界设置 → Chunky 区块预生成** generates a circle in the overworld using center X, center Z and a radius in blocks. The game waits for 60 empty seconds, pauses on login and drains in-flight chunks. It yields to panel backups and resumes from its checkpoint. Cancelling keeps generated chunks. Existing manual Chunky tasks remain under their owner's control.
 
-For this NeoForge integration, install server-side Chunky and KubeJS and copy `chunky_bridge.js` to `kubejs/server_scripts/panel_chunky.js` before starting the game normally. Tested with Chunky 1.4.23. The panel disables pregeneration when Chunky is missing. Queued backups work independently. Job records and replies live under `local/panel-chunky-*.json`. [Chunky documentation](https://github.com/pop4959/Chunky/wiki/Pregeneration)
+For this NeoForge integration, install server-side Chunky and KubeJS and copy `bridges/chunky_bridge.js` to `kubejs/server_scripts/panel_chunky.js` before starting the game normally. Tested with Chunky 1.4.23. The panel disables pregeneration when Chunky is missing. Queued backups work independently. Job records and replies live under `local/panel-chunky-*.json`. [Chunky documentation](https://github.com/pop4959/Chunky/wiki/Pregeneration)
 
 
 Under **概览 → 联机入口**, export the standalone join-check HTML and send the file to players. They can open it offline and choose their instance's `logs/latest.log` or `mods` folder. The page compares game, loader, and mod versions against the server's last successful startup, with separate lists for handshake failures and one-sided mods. Logs include bundled mods. Folder checks read top-level JAR metadata. Export a fresh file after starting an updated pack.
@@ -59,10 +59,27 @@ The world card shows the current folder, view distance and simulation distance. 
 
 The shortcuts query players, tick performance, difficulty, inventory retention, game time, world age and the allowlist. Select a preset to prepare a world save, time or weather change, game rule, announcement or player mode command. Player presets also support position and level queries and allowlist edits. Enter a name or choose an online player. Edit it and press Send to run it.
 
-Build from source with Go 1.24 or newer and a C compiler (Xcode Command Line Tools, GCC/Clang on Linux, or MinGW-w64 GCC on Windows). Run `go build -o mc-panel .` and `./mc-panel -game "/path/to/server"`. On Windows use `go build -o mc-panel.exe .`. Run `bash release/package.sh` in Bash to build the native release ZIP with the embedded frontend and optional bridges. The macOS packaging command `bash release/package-macos.sh` is also supported. Run `go test -race ./...`, `go vet ./...` and `node --test test_*.cjs` for development checks.
+## Source layout
 
-The player list shows the game server's KeepAlive latency and identifies each relay from its active loopback connection. New logins can show a pending latency, and unmatched routes show as unknown. To redeploy the collector, copy `player_network.js` into the game's `kubejs/server_scripts/panel_player_network.js` and run `kubejs reload server-scripts` in the console. KubeJS updates `local/panel-player-network.json` and `local/panel-world-rules.json` about every five seconds. After 15 seconds without a fresh sample the panel falls back to the server list.
+| Directory | Contents |
+| --- | --- |
+| `backend/` | Go service, executable entry point and Go package tests |
+| `web/` | Embedded pages, styles, scripts and icons |
+| `bridges/` | Optional KubeJS scripts that run on the game server |
+| `tests/` | Node.js tests for the frontend, bridges and release ZIP |
+| `scripts/` | Release build scripts |
+| `release/` | Launchers and instructions shipped in the ZIP |
+| `docs/` | Project review and verification notes |
+| `.build/`, `dist/` | Local development binaries and release ZIP output |
+
+When the root macOS source launcher opens `../服务端/[1.21.1]新生异土服务端` in this workspace, it stores history and route settings in `data/performance.sqlite3` and restore points in `../备份/存档恢复点/`. Installations using the previous directory layout can still use their original database and backups.
+
+## Build and test
+
+Build from source with Go 1.24 or newer and a C compiler (Xcode Command Line Tools, GCC/Clang on Linux, or MinGW-w64 GCC on Windows). Run `go build -o .build/mc-panel ./backend` and `./.build/mc-panel -game "/path/to/server"`. On Windows use `go build -o .build/mc-panel.exe ./backend`. Run `bash scripts/package.sh` in Bash to build the native release ZIP with the embedded frontend and optional bridges. The macOS packaging command `bash scripts/package-macos.sh` is also supported. Run `go test -race ./...`, `go vet ./...` and `node --test tests/test_*.cjs` for development checks.
+
+The player list shows the game server's KeepAlive latency and identifies each relay from its active loopback connection. New logins can show a pending latency, and unmatched routes show as unknown. To redeploy the collector, copy `bridges/player_network.js` into the game's `kubejs/server_scripts/panel_player_network.js` and run `kubejs reload server-scripts` in the console. KubeJS updates `local/panel-player-network.json` and `local/panel-world-rules.json` about every five seconds. After 15 seconds without a fresh sample the panel falls back to the server list.
 
 **Per-player command grants.** Open 指令权限 next to a player, select command roots, then save. Aliases share their canonical command (e.g. `/tp` and `/teleport`). Grants include the root’s subcommands and supplement ordinary player commands. Confirming the first save for an OP replaces their native OP. Clearing an existing selection revokes that player’s panel grants. A previously seen player can also receive selected commands directly via 按指令授权. 授予 OP grants full operator access.
 
-Install [FTB Ranks 2101.1.5 for NeoForge 1.21.1](https://www.curseforge.com/minecraft/mc-mods/ftb-ranks-forge/files/8878560) under the game’s `mods/` and copy `rank_bridge.js` to `kubejs/server_scripts/panel_rank_bridge.js`. For a fresh installation an empty `{}` in `defaultconfigs/ftbranks/ranks.snbt` gives new worlds a neutral template. Keep existing rank files on established installations. Restart the game normally once to load the mod. The panel reads the live command catalog and saves grants by UUID in the current world. Subsequent permission edits take effect online. New worlds have their own assignments. [FTB Ranks configuration](https://docs.feed-the-beast.com/mod-docs/1.21.1/mods/suite/Ranks/Configuration/)
+Install [FTB Ranks 2101.1.5 for NeoForge 1.21.1](https://www.curseforge.com/minecraft/mc-mods/ftb-ranks-forge/files/8878560) under the game’s `mods/` and copy `bridges/rank_bridge.js` to `kubejs/server_scripts/panel_rank_bridge.js`. For a fresh installation an empty `{}` in `defaultconfigs/ftbranks/ranks.snbt` gives new worlds a neutral template. Keep existing rank files on established installations. Restart the game normally once to load the mod. The panel reads the live command catalog and saves grants by UUID in the current world. Subsequent permission edits take effect online. New worlds have their own assignments. [FTB Ranks configuration](https://docs.feed-the-beast.com/mod-docs/1.21.1/mods/suite/Ranks/Configuration/)

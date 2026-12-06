@@ -1,4 +1,5 @@
 /.build/
-/dist/
+/dist
+/data/
 .DS_Store
 /performance.sqlite3*

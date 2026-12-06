@@ -9,7 +9,7 @@ const net = require('node:net');
 const exec = require('node:util').promisify(require('node:child_process').execFile);
 
 const arch = process.arch === 'x64' ? 'amd64' : process.arch;
-const archive = path.join(__dirname, 'dist', 'MC-Server-Panel-macOS-' + arch + '.zip');
+const archive = path.join(__dirname, '..', 'dist', 'MC-Server-Panel-macOS-' + arch + '.zip');
 async function freePort() {
   const server = net.createServer();
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));

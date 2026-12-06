@@ -7,6 +7,7 @@ const http = require('node:http');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 
+const webDir = path.join(__dirname, '..', 'web');
 const chrome = process.env.CHROME_BIN || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/chromium', '/usr/bin/google-chrome',
@@ -158,16 +159,16 @@ test('Chromium 通过概览、接入能力、控制台与备份流程并保护�
     const url = req.url;
     if (url === '/') {
       res.setHeader('Content-Type','text/html; charset=utf-8');
-      return res.end(fs.readFileSync(path.join(__dirname,'index.html'),'utf8')
+      return res.end(fs.readFileSync(path.join(webDir,'index.html'),'utf8')
         .replace('<script defer', '<script src="/fixture.js"></script><script defer')
         .replace('</head>','<script defer src="/check.js"></script></head>'));
     }
     if (!/^\/[\w.]+$/.test(url)) { res.writeHead(404); return res.end(); }
-    if (url === '/favicon.png') { res.setHeader('Content-Type','image/png'); return res.end(fs.readFileSync(path.join(__dirname,'favicon.png'))); }
+    if (url === '/favicon.png') { res.setHeader('Content-Type','image/png'); return res.end(fs.readFileSync(path.join(webDir,'favicon.png'))); }
     res.setHeader('Content-Type',url.endsWith('.css')?'text/css':'application/javascript');
     if (url === '/fixture.js') return res.end('('+fakeServer+')()');
     if (url === '/check.js') return res.end('('+checkInteractions+')()');
-    const file = path.join(__dirname,url.slice(1));
+    const file = path.join(webDir,url.slice(1));
     if (['.js','.css'].includes(path.extname(file)) && fs.existsSync(file)) return res.end(fs.readFileSync(file));
     res.writeHead(404); res.end();
   });

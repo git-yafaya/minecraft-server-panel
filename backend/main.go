@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -26,10 +25,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"mc-panel/web"
 )
 
-//go:embed favicon.png index.html app.css app.js workspace.js routes.js console_tools.js rank_editor.js monitor.js joincheck.html joincheck.js
-var assets embed.FS
 var static = map[string]string{"/favicon.png": "favicon.png", "/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/workspace.js": "workspace.js", "/routes.js": "routes.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
 var modLine = regexp.MustCompile(`^\s+(.+?)\s+(\S+)\s+\(([a-z][a-z0-9_]+)\)\s*$`)
 
@@ -88,11 +87,11 @@ func (p *panel) joinCheck() ([]byte, string, error) {
 	if e != nil {
 		return nil, "", e
 	}
-	page, e := assets.ReadFile("joincheck.html")
+	page, e := web.Assets.ReadFile("joincheck.html")
 	if e != nil {
 		return nil, "", e
 	}
-	script, e := assets.ReadFile("joincheck.js")
+	script, e := web.Assets.ReadFile("joincheck.js")
 	if e != nil {
 		return nil, "", e
 	}
@@ -395,7 +394,7 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 			return
 		}
 		if asset, ok := static[path]; ok {
-			b, e := assets.ReadFile(asset)
+			b, e := web.Assets.ReadFile(asset)
 			if e != nil {
 				fail(503, e.Error())
 				return

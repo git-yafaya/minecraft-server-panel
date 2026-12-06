@@ -19,7 +19,7 @@ test('flight compatibility inherits startup settings and applies explicit world 
       }})},
     LevelEvents:{afterExplosion() {}}, ServerEvents:{tick() {}}
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'player_network.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'bridges', 'player_network.js'), 'utf8'), context);
   const changes = [];
   const settings = {
     contains:(key, type) => key === 'allowFlight' && type === 1 && override !== undefined,
