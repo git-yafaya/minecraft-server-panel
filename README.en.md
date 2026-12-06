@@ -2,17 +2,19 @@
 
 [简体中文](README.md)
 
-Extract the matching ZIP on the game host. On macOS, double-click **启动面板.command**. On Windows, double-click **start-panel.cmd**. On Linux, run `./start-panel.sh "/path/to/server"`. Select the game directory and open **概览 → 接入信息** to check the detected entry point. Start the game from the overview. For a headless host, run `ssh -N -L 8765:127.0.0.1:8765 user@server` from your computer and open [the local panel](http://127.0.0.1:8765).
+Extract the ZIP for the game host. On macOS double-click **启动面板.command**, on Windows double-click **start-panel.cmd**, or on Linux run `./start-panel.sh`. In the browser, choose or enter the game server's root directory. Check the launch file, server name and optional modpack name and version, then click **确认并接入**. Start the game from the overview. For a headless host, run `ssh -N -L 8765:127.0.0.1:8765 user@server` from your computer and open [the local panel](http://127.0.0.1:8765).
 
-Java servers, Bedrock executables and custom foreground programs can be managed on their native hosts. Logs, process status, memory, stdin commands and graceful shutdown are available for managed processes. Choose from numbered entries at first setup when automatic detection is ambiguous. For custom arguments, a different Java executable or a proxy, create `.mc-panel/launch.json` inside the game directory, for example:
+Reopening the panel restores the last confirmed server for that panel port. Use **切换服务端** in the header to return to a recent server or add another directory. The previous server's game and active jobs continue when you switch.
+
+Java servers, Bedrock executables and custom foreground programs can be managed on their native hosts. Logs, process status, memory, stdin commands and graceful shutdown are available for managed processes. If the launch file is in a subdirectory, enter its path relative to the game directory. For custom arguments, a different Java executable or a proxy, create `.mc-panel/launch.json` inside the game directory.
 
 ```json
 {"edition":"custom","command":["java","-Xmx512M","-jar","velocity.jar"],"stopCommand":"shutdown"}
 ```
 
-Each instance keeps its history, routes and restore points in its own `.mc-panel/`. Use a separate panel port per instance, e.g. `./mc-panel -game "/srv/second" -port 8766`. Leave the panel terminal running on Linux and Windows. Closing the browser does not stop the game. The overview shows the functions supported by that instance. World backups require an identifiable, single-directory Java world. Use the server's own tools for split worlds and Bedrock. Restore ZIPs manually while offline on Windows. The following sections cover compatible servers and optional mod integrations.
+Each instance keeps its history, routes and restore points in its own `.mc-panel/`. To run a second independent panel, use another port, for example `./mc-panel -manage -port 8766`. Leave the panel terminal running on Linux and Windows. Closing the browser does not stop the game. The overview shows the functions supported by that instance. World backups require an identifiable, single-directory Java world. Use the server's own tools for split worlds and Bedrock. Restore ZIPs manually while offline on Windows. The following sections cover compatible servers and optional mod integrations.
 
-The header and browser tab use the first visible line of the `motd` in `server.properties`. For an announcement such as `新生异土 | Minecraft 1.21.1`, the header shows the name and versions on separate lines. The panel reads the game and loader versions from the argument file referenced by `run.sh`, including while the game is offline. Other launchers can supply version information through their startup logs. Route probes check the locally advertised name. Each friend self-check uses the name at export and versions from the last complete startup list.
+The header and browser tab use the server name confirmed during setup. The panel suggests a name from the `motd` or `server-name` in `server.properties` and reads the modpack name and version from supported pack manifests. Game and loader versions come from argument files referenced by the launch script or from existing startup logs. Route probes check the locally advertised name. The friend self-check uses the name and version details available at export.
 
 **世界设置 → 空服维护** queues one restart after 60 seconds with zero players. A join resets the countdown. The game checks for players again in the command that stops it. The plan can be cancelled while waiting and survives closing the browser. Exiting the panel process or switching game processes cancels the pending plan.
 
@@ -72,11 +74,11 @@ The shortcuts query players, tick performance, difficulty, inventory retention, 
 | `docs/` | Project review and verification notes |
 | `.build/`, `dist/` | Local development binaries and release ZIP output |
 
-When the root macOS source launcher opens `../服务端/[1.21.1]新生异土服务端` in this workspace, it stores history and route settings in `data/performance.sqlite3` and restore points in `../备份/存档恢复点/`. Installations using the previous directory layout can still use their original database and backups.
+Each server stores its confirmed setup in `.mc-panel/profile.json`. The panel keeps the list of recent servers in the user's configuration directory. Set `MC_PANEL_HOME` to choose another location for that list. After an upgrade, confirm the suggested game directory once. The panel reuses history database and restore point paths previously saved for that directory.
 
 ## Build and test
 
-Build from source with Go 1.24 or newer and a C compiler (Xcode Command Line Tools, GCC/Clang on Linux, or MinGW-w64 GCC on Windows). Run `go build -o .build/mc-panel ./backend` and `./.build/mc-panel -game "/path/to/server"`. On Windows use `go build -o .build/mc-panel.exe ./backend`. Run `bash scripts/package.sh` in Bash to build the native release ZIP with the embedded frontend and optional bridges. The macOS packaging command `bash scripts/package-macos.sh` is also supported. Run `go test -race ./...`, `go vet ./...` and `node --test tests/test_*.cjs` for development checks.
+Build from source with Go 1.24 or newer and a C compiler (Xcode Command Line Tools, GCC/Clang on Linux, or MinGW-w64 GCC on Windows). Run `go build -o .build/mc-panel ./backend` and `./.build/mc-panel -manage -open`. On Windows use `go build -o .build/mc-panel.exe ./backend`. Run `bash scripts/package.sh` in Bash to build the native release ZIP with the embedded frontend and optional bridges. The macOS packaging command `bash scripts/package-macos.sh` is also supported. Run `go test -race ./...`, `go vet ./...` and `node --test tests/test_*.cjs` for development checks.
 
 The player list shows the game server's KeepAlive latency and identifies each relay from its active loopback connection. New logins can show a pending latency, and unmatched routes show as unknown. To redeploy the collector, copy `bridges/player_network.js` into the game's `kubejs/server_scripts/panel_player_network.js` and run `kubejs reload server-scripts` in the console. KubeJS updates `local/panel-player-network.json` and `local/panel-world-rules.json` about every five seconds. After 15 seconds without a fresh sample the panel falls back to the server list.
 

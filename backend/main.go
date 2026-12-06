@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"mime"
 	"net"
@@ -16,20 +15,18 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"mc-panel/web"
 )
 
-var static = map[string]string{"/favicon.png": "favicon.png", "/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/workspace.js": "workspace.js", "/routes.js": "routes.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
+var static = map[string]string{"/favicon.png": "favicon.png", "/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/workspace.js": "workspace.js", "/instances.js": "instances.js", "/routes.js": "routes.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
 var modLine = regexp.MustCompile(`^\s+(.+?)\s+(\S+)\s+\(([a-z][a-z0-9_]+)\)\s*$`)
 
 func (p *panel) joinCheck() ([]byte, string, error) {
@@ -82,7 +79,7 @@ func (p *panel) joinCheck() ([]byte, string, error) {
 	if name == "" {
 		name = p.control.Status().PublicName
 	}
-	identity := build.identity(name)
+	identity := p.displayIdentity(build, name)
 	b, e := json.Marshal(object{"identity": identity, "mods": mods, "exported": time.Now().Format(time.RFC3339), "entryTitle": settings.Title, "entries": publicEntries})
 	if e != nil {
 		return nil, "", e
@@ -184,12 +181,8 @@ func (p *panel) state(q url.Values) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	identity := build.identity(serverName)
+	identity := p.displayIdentity(build, serverName)
 	if compat.Edition != "java" {
-		identity.Name = serverName
-		if identity.Name == "" {
-			identity.Name = filepath.Base(p.game)
-		}
 		if compat.Edition == "bedrock" {
 			identity.Software = "Minecraft Bedrock"
 		} else {
@@ -299,59 +292,29 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 var stampNumber = regexp.MustCompile(`^[0-9]{1,13}$`)
 
 func (p *panel) httpHandler(lifetime context.Context) http.Handler {
+	handler := p.instanceHandler(lifetime)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if panelRequest(w, r, p.port) {
+			handler.ServeHTTP(w, r)
+		}
+	})
+}
+
+func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Server", "mc-panel-go")
-		h.Set("Cache-Control", "no-store")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
-		send := func(code int, mime string, b []byte) {
-			if strings.HasPrefix(mime, "text/") || mime == "application/json" {
-				mime += "; charset=utf-8"
-			}
-			h.Set("Content-Type", mime)
-			h.Set("Content-Length", strconv.Itoa(len(b)))
-			w.WriteHeader(code)
-			_, _ = w.Write(b)
-		}
-		respond := func(code int, v any) {
-			b, e := json.Marshal(v)
-			if e != nil {
-				send(503, "application/json", []byte(`{"error":"无法编码响应"}`))
-				return
-			}
-			send(code, "application/json", b)
-		}
-		fail := func(code int, s string) { respond(code, object{"error": s}) }
-		port := strconv.Itoa(p.port)
-		if r.Host != "127.0.0.1:"+port && r.Host != "localhost:"+port {
-			fail(403, "仅允许本机访问")
-			return
-		}
+		send := func(code int, kind string, data []byte) { sendPanelResponse(w, code, kind, data) }
+		respond := func(code int, v any) { panelJSON(w, code, v) }
+		fail := func(code int, msg string) { panelError(w, code, msg) }
 		path := r.URL.Path
 		switch r.Method {
 		case http.MethodPost:
-			if r.Header.Get("Origin") != "http://"+r.Host {
-				fail(403, "仅允许本机面板发起操作")
-				return
-			}
 			if (path != "/api/action" && path != "/api/probe" && path != "/api/routes") || r.URL.RawQuery != "" {
 				fail(404, "接口不存在")
 				return
 			}
-			kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-			if kind != "application/json" {
-				fail(415, "需要 JSON 请求")
-				return
-			}
-			if r.ContentLength <= 0 || r.ContentLength > 16384 {
-				fail(400, "请求大小无效")
-				return
-			}
-			raw, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
-			var b object
-			if e != nil || decode(raw, &b) != nil || b == nil {
-				fail(400, "需要 JSON 对象")
+			b, ok := panelBody(w, r)
+			if !ok {
 				return
 			}
 			if path == "/api/probe" {
@@ -393,22 +356,7 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 			fail(405, "不支持的请求方法")
 			return
 		}
-		if asset, ok := static[path]; ok {
-			b, e := web.Assets.ReadFile(asset)
-			if e != nil {
-				fail(503, e.Error())
-				return
-			}
-			kind := "text/javascript"
-			switch filepath.Ext(asset) {
-			case ".png":
-				kind = "image/png"
-			case ".html":
-				kind = "text/html"
-			case ".css":
-				kind = "text/css"
-			}
-			send(200, kind, b)
+		if serveAsset(w, path) {
 			return
 		}
 		if path == "/api/binding" {
@@ -517,7 +465,8 @@ func openBrowser(address string) {
 
 func serve() error {
 	port := flag.Int("port", 8765, "本机面板端口")
-	game := flag.String("game", ".", "服务端根目录")
+	game := flag.String("game", "", "首次接入时建议的服务端根目录")
+	flag.Bool("manage", false, "通过网页选择并切换服务端")
 	database := flag.String("db", "", "性能数据库，默认保存在服务端的 .mc-panel 内")
 	backups := flag.String("backups", "", "存档恢复点目录")
 	launchConfig := flag.String("launch-config", "", "优先使用的启动 JSON，默认读取 .mc-panel/launch.json")
@@ -527,6 +476,9 @@ func serve() error {
 	flag.Parse()
 	if *port < 0 || *port > 65535 || flag.NArg() != 0 {
 		return errors.New("用法：mc-panel -game 服务端目录 [-port 8765]")
+	}
+	if !*setup && !*check {
+		return serveInstances(*port, *game, *database, *backups, *launchConfig, *openPage)
 	}
 	dir, e := filepath.Abs(*game)
 	if e == nil {
@@ -550,72 +502,28 @@ func serve() error {
 	if e != nil {
 		return e
 	}
-	if *check || *setup {
-		fmt.Printf("已识别服务端 %s（%s）\n", dir, control.address)
-		return nil
-	}
-	if *database == "" {
-		*database = filepath.Join(dir, ".mc-panel", "performance.sqlite3")
-	}
-	dbPath, e := filepath.Abs(*database)
-	if e != nil {
-		return e
-	}
-	listener, e := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)))
-	if e != nil {
-		return e
-	}
-	defer listener.Close()
-	panelLock, e := lockPanelDirectory(dir)
-	if e != nil {
-		return e
-	}
-	defer panelLock.Close()
-	if e := os.MkdirAll(filepath.Dir(dbPath), 0700); e != nil {
-		return wrap("无法创建面板数据目录", e)
-	}
-	db, e := openHistory(dbPath)
-	if e != nil {
-		return e
-	}
-	defer db.Close()
-	p := newPanel(dir, db, listener.Addr().(*net.TCPAddr).Port, control)
-	p.database = dbPath
-	p.backupDir = filepath.Join(dir, ".mc-panel", "存档恢复点")
-	_, p.gamePort, _ = net.SplitHostPort(control.address)
-	if *backups != "" {
-		p.backupDir, e = filepath.Abs(*backups)
-		if e != nil {
-			return e
-		}
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer stop()
-	server := &http.Server{Handler: p.httpHandler(ctx), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
-	collector := make(chan struct{})
-	go func() { defer close(collector); p.collect(ctx) }()
+	fmt.Printf("已识别服务端 %s（%s）\n", dir, control.address)
+	return nil
+}
+
+func servePanelHTTP(ctx context.Context, stop context.CancelFunc, listener net.Listener, handler http.Handler, openPage bool, suffix string) error {
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	finished := make(chan error, 1)
 	go func() { finished <- server.Serve(listener) }()
-	address := "http://" + listener.Addr().String()
+	address := "http://" + listener.Addr().String() + suffix
 	fmt.Println(address)
-	if *openPage {
+	if openPage {
 		go openBrowser(address)
 	}
 	select {
 	case <-ctx.Done():
-	case e = <-finished:
+	case e := <-finished:
 		stop()
 		if !errors.Is(e, http.ErrServerClosed) {
 			return e
 		}
 	}
-	if err := server.Shutdown(context.Background()); err != nil {
-		return err
-	}
-	<-collector
-	// 已受理的存档任务要先收尾，退出面板不能中断目录交换或写入。
-	p.operation <- struct{}{}
-	return nil
+	return server.Shutdown(context.Background())
 }
 func main() {
 	if len(os.Args) == 5 && os.Args[1] == "-supervise" {

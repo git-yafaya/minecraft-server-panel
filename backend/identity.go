@@ -119,8 +119,10 @@ type cachedBuildLog struct {
 }
 
 type serverIdentity struct {
-	Name     string `json:"name"`
-	Software string `json:"software"`
+	Name        string `json:"name"`
+	Software    string `json:"software"`
+	PackName    string `json:"packName"`
+	PackVersion string `json:"packVersion"`
 }
 
 var filenameUnsafe = regexp.MustCompile(`[[:cntrl:]<>:"/\\|?*]`)
@@ -141,10 +143,22 @@ func (b serverBuild) identity(name string) serverIdentity {
 	if b.loader != "" {
 		software += " · " + strings.TrimSpace(b.loader+" "+b.version)
 	}
-	return serverIdentity{name, software}
+	return serverIdentity{Name: name, Software: software}
 }
 
-var launchArgFile = regexp.MustCompile(`(?:^|[ \t"'])@["']?(?:\./)?(libraries/net/(neoforged/neoforge|minecraftforge/forge)/([A-Za-z0-9][A-Za-z0-9._+-]*)/unix_args\.txt)(?:[ \t"']|$)`)
+func (p *panel) displayIdentity(build serverBuild, name string) serverIdentity {
+	profile := p.instanceProfile
+	if profile != nil && profile.Name != "" {
+		name = profile.Name
+	}
+	id := build.identity(name)
+	if profile != nil {
+		id.PackName, id.PackVersion = profile.PackName, profile.PackVersion
+	}
+	return id
+}
+
+var launchArgFile = regexp.MustCompile(`(?:^|[ \t"'])@["']?(?:\./)?(libraries/net/(neoforged/neoforge|minecraftforge/forge)/([A-Za-z0-9][A-Za-z0-9._+-]*)/(?:unix|win)_args\.txt)(?:[ \t"']|$)`)
 var fmlVersion = regexp.MustCompile(`--fml\.(mcVersion|neoForgeVersion|forgeVersion)(?:[\s,=]+)["']?([A-Za-z0-9][A-Za-z0-9._+-]*)`)
 var fabricStartup = regexp.MustCompile(`Loading Minecraft (\S+) with (Fabric|Quilt) Loader (\S+)`)
 var vanillaStartup = regexp.MustCompile(`Starting minecraft server version ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
@@ -164,10 +178,62 @@ func (b *serverBuild) readFML(text string) {
 	}
 }
 
+func (p *panel) launchScriptText() string {
+	name := "run.sh"
+	if control, ok := p.control.(*localGame); ok {
+		name = ""
+		for _, arg := range control.args {
+			path := arg
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(control.root, path)
+			}
+			switch strings.ToLower(filepath.Ext(path)) {
+			case ".sh", ".command", ".cmd", ".bat":
+				rel, err := filepath.Rel(control.root, path)
+				if err == nil && filepath.IsLocal(rel) && validInstanceEntry(control.root, filepath.ToSlash(rel)) {
+					name = rel
+				}
+			}
+			if name != "" || arg == "-jar" {
+				break
+			}
+		}
+	}
+	if name == "" {
+		return ""
+	}
+	data, err := regularData(filepath.Join(p.game, name), 256<<10)
+	if err != nil {
+		return ""
+	}
+	script := strings.ReplaceAll(string(data), `\`, "/")
+	// 包装脚本常设置环境后 exec sh ./run.sh；只跟随本目录里明确调用的标准脚本。
+	if name != "run.sh" && name != "run.bat" && name != "run.cmd" {
+		for line := range strings.SplitSeq(script, "\n") {
+			command, _, _ := strings.Cut(line, "#")
+			fields := strings.Fields(command)
+			for i, f := range fields {
+				run := strings.TrimPrefix(strings.Trim(f, "\"'"), "./")
+				if run != "run.sh" && run != "run.bat" && run != "run.cmd" {
+					continue
+				}
+				if i > 0 {
+					prev := filepath.Base(strings.Trim(fields[i-1], "\"'"))
+					if prev != "exec" && prev != "sh" && prev != "bash" && !strings.EqualFold(prev, "call") {
+						continue
+					}
+				}
+				if b, err := regularData(filepath.Join(p.game, run), 256<<10); err == nil {
+					return script + "\n" + strings.ReplaceAll(string(b), `\`, "/")
+				}
+			}
+		}
+	}
+	return script
+}
 func (p *panel) configuredBuild() serverBuild {
 	var b serverBuild
-	launcher, _ := os.ReadFile(filepath.Join(p.game, "run.sh"))
-	for line := range strings.SplitSeq(string(launcher), "\n") {
+	for line := range strings.SplitSeq(p.launchScriptText(), "\n") {
 		command, _, _ := strings.Cut(line, "#")
 		m := launchArgFile.FindStringSubmatch(strings.TrimSpace(command))
 		if m == nil {

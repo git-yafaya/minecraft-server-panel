@@ -334,7 +334,7 @@ function refreshState() {
 }
 async function poll() {
   clearTimeout(pollTimer);
-  if (document.hidden || polling) return;
+  if (!hasPanelInstance() || document.hidden || polling) return;
   polling = true;
   const revision = actionRevision;
   try {
@@ -342,11 +342,11 @@ async function poll() {
     const workspace = byId('workspace').dataset;
     const wantBackups = workspace.view === 'world' && ['backups','chunks'].includes(workspace.section);
     const wantAccess = workspace.view === 'access' && !byId('adminCard').hidden && hasCapability('operators');
-    const response = await fetch('/api/state?cursor=' + encodeURIComponent(cursor) + (wantAccess ? '&access=1' : '&access=0') +
+    const response = await panelRequest('/api/state?cursor=' + encodeURIComponent(cursor) + (wantAccess ? '&access=1' : '&access=0') +
       (wantDisconnects ? '&disconnects=1' : '') + (wantBackups ? '&backups=1' : ''));
     if (!response.ok) throw new Error((await response.json()).error || '无法读取服务端状态');
     const data = await response.json();
-    if (revision !== actionRevision) return;
+    if (revision !== actionRevision || !hasPanelInstance()) return;
     if (pendingWorld === 'sync') {
       pendingWorld = '';
       syncButton.button.textContent = syncButton.label;
@@ -387,7 +387,7 @@ async function poll() {
     drawActivity();
     cursor = log.cursor;
   } catch (error) {
-    if (revision !== actionRevision) return;
+    if (revision !== actionRevision || !hasPanelInstance()) return;
     connected = false;
     lastDisconnects = null;
     drawActivity();
@@ -417,7 +417,7 @@ async function poll() {
     if (rankState) drawOps(rankOps, {...rankState, ready:false, message:'面板连接中断'}, {name:rankWorld, busy:true});
   } finally {
     polling = false;
-    if (!document.hidden) pollTimer = setTimeout(poll, pollAgain ? 0 : 1500);
+    if (!document.hidden && hasPanelInstance()) pollTimer = setTimeout(poll, pollAgain ? 0 : 1500);
     pollAgain = false;
   }
 }
@@ -433,7 +433,7 @@ async function submit(body, button, feedback, label = '处理中…') {
   button.setAttribute('aria-busy', 'true');
   button.textContent = label;
   try {
-    const response = await fetch('/api/action', {
+    const response = await panelRequest('/api/action', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
     });
     const result = await response.json();
@@ -758,7 +758,7 @@ byId('exportJoinCheck').onclick = async event => {
   const button = event.currentTarget;
   button.disabled = true;
   try {
-    const response = await fetch('/api/join-check.html');
+    const response = await panelRequest('/api/join-check.html');
     if (!response.ok) throw Error((await response.json()).error);
     const url = URL.createObjectURL(await response.blob());
     const link = make('a'); link.href = url;

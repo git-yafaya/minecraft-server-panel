@@ -1,0 +1,187 @@
+package main
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+type instanceRecord struct {
+	Dir  string `json:"dir"`
+	Name string `json:"name"`
+}
+
+type instanceStore struct {
+	home string
+	port int
+	db   *sql.DB
+}
+
+func openInstanceStore(home string, port int) (*instanceStore, error) {
+	if home == "" {
+		home = os.Getenv("MC_PANEL_HOME")
+	}
+	if home == "" {
+		var base string
+		var err error
+		if runtime.GOOS == "windows" {
+			base, err = os.UserCacheDir() // Windows 的本地用户目录 LOCALAPPDATA。
+		} else {
+			base, err = os.UserConfigDir()
+		}
+		if err != nil {
+			return nil, err
+		}
+		app := "MC Server Panel"
+		if runtime.GOOS == "linux" {
+			app = "mc-panel"
+		}
+		home = filepath.Join(base, app)
+	}
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.MkdirAll(home, 0700); err != nil {
+		return nil, err
+	}
+	path := filepath.ToSlash(filepath.Join(home, "instances.sqlite3"))
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "_busy_timeout=5000"}
+	db, err := sql.Open("sqlite3", u.String())
+	if err != nil {
+		return nil, err
+	}
+	s := &instanceStore{home, port, db}
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS instances(
+		dirKey TEXT PRIMARY KEY, dir TEXT NOT NULL, name TEXT NOT NULL, db TEXT NOT NULL, backups TEXT NOT NULL, lastUsed INTEGER NOT NULL);
+		CREATE TABLE IF NOT EXISTS panels(port INTEGER PRIMARY KEY, dirKey TEXT NOT NULL);`)
+	if err == nil {
+		err = s.importLegacy()
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *instanceStore) close() error { return s.db.Close() }
+
+func instanceKey(dir string) string {
+	dir = filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		// 采用文件系统返回的大小写，也能区分启用了大小写敏感的两个游戏目录。
+		if canonical, err := filepath.EvalSymlinks(dir); err == nil {
+			return canonical
+		}
+	}
+	return dir
+}
+
+// 旧版 macOS 按规范目录的 SHA-256 保存绑定，只有目录和文件名互相匹配才继承路径。
+func (s *instanceStore) importLegacy() error {
+	entries, err := os.ReadDir(filepath.Join(s.home, "servers"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		file := entry.Name()
+		if !entry.Type().IsRegular() || len(file) != 64+len(".json") || !strings.HasSuffix(file, ".json") {
+			continue
+		}
+		var old struct{ Game, Database, Backups string }
+		if err := readJSON(filepath.Join(s.home, "servers", file), &old); err != nil {
+			continue
+		}
+		sum := sha256.Sum256([]byte(old.Game))
+		if file != hex.EncodeToString(sum[:])+".json" || !filepath.IsAbs(old.Game) || !filepath.IsAbs(old.Database) || !filepath.IsAbs(old.Backups) {
+			continue
+		}
+		if _, err = s.db.Exec("INSERT OR IGNORE INTO instances VALUES(?,?,?,?,?,0)", instanceKey(old.Game), old.Game, filepath.Base(old.Game), old.Database, old.Backups); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *instanceStore) current() string {
+	var dir string
+	err := s.db.QueryRow("SELECT dir FROM instances JOIN panels USING (dirKey) WHERE port=?", s.port).Scan(&dir)
+	if err == nil {
+		return dir
+	}
+	if !errors.Is(err, sql.ErrNoRows) || s.port != 8765 {
+		return ""
+	}
+	// 旧启动器只记全局目录，用于默认端口首次打开网页时的建议。
+	file := "当前服务端"
+	switch runtime.GOOS {
+	case "linux":
+		file = "current"
+	case "windows":
+		file = "current.txt"
+	}
+	b, err := os.ReadFile(filepath.Join(s.home, file))
+	dir = strings.TrimRight(string(b), "\r\n")
+	if err != nil || !filepath.IsAbs(dir) {
+		return ""
+	}
+	return dir
+}
+
+func (s *instanceStore) recent() []instanceRecord {
+	result := []instanceRecord{}
+	rows, err := s.db.Query("SELECT dir,name FROM instances WHERE lastUsed>0 ORDER BY lastUsed DESC,dir")
+	if err != nil {
+		return result
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var record instanceRecord
+		if rows.Scan(&record.Dir, &record.Name) != nil {
+			break
+		}
+		result = append(result, record)
+	}
+	return result
+}
+
+func (s *instanceStore) paths(dir string) (db, backups string) {
+	if err := s.db.QueryRow("SELECT db,backups FROM instances WHERE dirKey=?", instanceKey(dir)).Scan(&db, &backups); err == nil {
+		return db, backups
+	}
+	base := filepath.Join(dir, ".mc-panel")
+	return filepath.Join(base, "performance.sqlite3"), filepath.Join(base, "存档恢复点")
+}
+
+func (s *instanceStore) remember(dir, name, db, backups string) error {
+	if !filepath.IsAbs(dir) || !filepath.IsAbs(db) || !filepath.IsAbs(backups) {
+		return errors.New("实例、历史库和恢复点需要使用绝对路径")
+	}
+	if name == "" {
+		name = filepath.Base(dir)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	key := instanceKey(dir)
+	if _, err = tx.Exec("INSERT OR REPLACE INTO instances VALUES(?,?,?,?,?,?)", key, dir, name, db, backups, time.Now().UnixNano()); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("INSERT OR REPLACE INTO panels VALUES(?,?)", s.port, key); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

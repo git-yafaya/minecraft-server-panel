@@ -13,9 +13,10 @@ import (
 )
 
 type maintenancePlan struct {
-	mu    sync.Mutex
-	state object
-	stop  context.CancelFunc
+	workers sync.WaitGroup
+	mu      sync.Mutex
+	state   object
+	stop    context.CancelFunc
 }
 
 func (m *maintenancePlan) snapshot() object {
@@ -84,7 +85,9 @@ func (p *panel) schedule(ctx context.Context, name string, m *maintenancePlan) e
 	ctx, stop := context.WithCancel(ctx)
 	m.stop = stop
 	m.state = object{"id": id, "world": name, "phase": "waiting", "message": "正在核对游戏服人数"}
+	m.workers.Add(1)
 	go func() {
+		defer m.workers.Done()
 		defer stop()
 		if e := p.watchEmpty(ctx, m, folder, pid, id, cursorFor(st), 60*time.Second, 2*time.Second); e != nil {
 			m.update(ctx, id, "error", "空服计划未完成："+e.Error())

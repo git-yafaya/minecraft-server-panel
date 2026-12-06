@@ -29,6 +29,7 @@ function fakeServer() {
   let polls = 0;
   window.fetch = async (url, options) => {
     requests.push(url);
+    if (url === '/api/instances') return Response.json({error:'旧版面板'}, {status:404});
     if (url.startsWith('/api/state')) {
       if (window.testDisconnected) return Response.json({error:'模拟状态读取失败'}, {status:503});
       const count = ++polls === 1 ? 400 : 1;
@@ -152,12 +153,105 @@ async function checkInteractions() {
   } catch (error) { document.body.dataset.testResult = error.message; }
 }
 
-test('Chromium 通过概览、接入能力、控制台与备份流程并保护草稿', {skip:!chrome && '未安装 Chromium，可用 CHROME_BIN 指定'}, async t => {
+function fakeManager() {
+  const first = '/test/云杉 A+%', other = '/test/矿镇 B';
+  const stored = JSON.parse(sessionStorage.getItem('mockInstances') || 'null') || {active:'', profiles:{
+    [other]:{dir:other,entry:'run.sh',entries:['run.sh'],name:'矿镇',packName:'',packVersion:'',confirmed:true}
+  }};
+  const events = [], legacyFetch = window.fetch;
+  window.managerFixture = {first,other,stored,events};
+  window.fetch = async (url, options={}) => {
+    const pin = new Headers(options.headers).get('X-MC-Instance');
+    const body = options.body && JSON.parse(options.body);
+    events.push({url,pin,body});
+    if (url === '/api/instances') {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      return Response.json({active:stored.active,recent:Object.values(stored.profiles).map(({dir,name})=>({dir,name})),initialDir:first,canBrowse:true});
+    }
+    if (pin !== encodeURIComponent(stored.active)) return Response.json({code:'instance_changed'}, {status:412});
+    if (url === '/api/instances/browse') return Response.json({dir:''});
+    if (url === '/api/instances/inspect') {
+      if (body.dir !== first && !stored.profiles[body.dir]) return Response.json({error:'找不到该目录'}, {status:400});
+      return Response.json(stored.profiles[body.dir] || {dir:first,entry:'',entries:[],name:'',packName:'',packVersion:'',confirmed:false});
+    }
+    if (url === '/api/instances/select') {
+      if (body.name === '模拟失败') return Response.json({error:'入口暂时不可用'}, {status:400});
+      if (body.entry) stored.profiles[body.dir] = {...body, entries:[body.entry],confirmed:true};
+      if (!stored.profiles[body.dir]) return Response.json({error:'请先确认资料'}, {status:400});
+      stored.active = body.dir;
+      sessionStorage.setItem('mockInstances',JSON.stringify(stored));
+      sessionStorage.setItem('lastSelection',JSON.stringify({pin,body}));
+      return Response.json({active:stored.active});
+    }
+    const profile = stored.profiles[stored.active];
+    if (profile) {
+      Object.assign(window.fixture.state.identity, {name:profile.name,packName:profile.packName,packVersion:profile.packVersion});
+      window.fixture.state.world.directory = profile.dir;
+      window.fixture.state.compatibility.entry = profile.entry;
+    }
+    return legacyFetch(url,options);
+  };
+}
+
+async function checkInstances() {
+  const get = id => document.getElementById(id), wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+  const check = (ok, message) => { if (!ok) throw Error(message); };
+  const {first,other,stored,events} = window.managerFixture;
+  try {
+    await wait(100);
+    const phase = sessionStorage.getItem('browserStep');
+    if (!phase) {
+      check(events.length===1 && events[0].url==='/api/instances','首次确认前应只发服务端列表请求');
+      check(get('instanceDialog').open && get('instanceDir').value==='/test/启动器建议','启动器目录应进入待确认表单');
+      get('closeInstance').click(); check(!get('instanceDialog').open && get('mainContent').hidden,'取消接入不能管理未确认目录');
+      get('openSetup').click(); get('browseInstance').click(); await wait(20);
+      check(get('instanceDir').value===first && !events.some(e=>e.url.endsWith('/inspect')),'取消原生选目录应保留原输入');
+      get('instanceDir').value='/test/不存在'; get('inspectInstance').click(); await wait(20);
+      check(get('instanceFeedback').textContent.includes('找不到') && get('instanceDir').value.endsWith('不存在'),'错误应保留目录');
+      get('instanceDir').value=first; get('inspectInstance').click(); await wait(20);
+      check(!get('manualEntryLabel').hidden && !get('instanceProfile').hidden && !events.some(e=>e.url.endsWith('/select')),'缺少识别信息应允许手填并等待确认');
+      get('manualEntry').value='start.sh'; get('instanceName').value='模拟失败'; get('instancePack').value='稻谷'; get('instancePackVersion').value='2.0';
+      get('selectInstance').click(); await wait(20);
+      check(get('instanceFeedback').textContent.includes('入口暂时不可用') && get('instancePackVersion').value==='2.0','提交失败应保留编辑');
+      get('instanceName').value='云杉服'; sessionStorage.setItem('browserStep','edit'); get('selectInstance').click();
+      return;
+    }
+    const last = JSON.parse(sessionStorage.getItem('lastSelection'));
+    if (phase === 'edit') {
+      check(last.pin==='' && last.body.entry==='start.sh' && !get('instanceDialog').open,'首次确认应使用空实例头并完整重载');
+      location.hash='overview?section=setup'; await wait(40);
+      check(get('bindingName').textContent==='云杉服' && get('bindingPack').textContent==='稻谷' && get('bindingPackVersion').textContent==='2.0' && get('bindingSoftware').textContent==='NeoForge','服名、整合包、版本和运行端应分别显示');
+      get('editInstance').click(); await wait(20);
+      check(get('inspectedDir').textContent===first && get('instanceEntry').value==='start.sh','已确认资料应能重新编辑');
+      get('instanceName').value='云杉二服'; get('instancePack').value=''; get('instancePackVersion').value='';
+      sessionStorage.setItem('browserStep','switch'); get('selectInstance').click(); return;
+    }
+    if (phase === 'switch') {
+      check(last.pin===encodeURIComponent(first) && get('serverName').textContent==='云杉二服' && last.body.packName==='' && last.body.packVersion==='','已确认资料可保存为空整合包并刷新');
+      location.hash='console'; await wait(20);
+      get('command').value='say 未提交草稿'; get('switchInstance').click();
+      check(!get('instanceDraftWarning').hidden,'切换前应提示草稿清空');
+      sessionStorage.setItem('browserStep','stale');
+      get('recentInstances').querySelector('button').click(); return;
+    }
+    check(last.pin===encodeURIComponent(first) && Object.keys(last.body).length===1 && last.body.dir===other,'最近服务端应用已确认资料直接切换');
+    check(get('serverName').textContent==='矿镇' && get('command').value==='' && location.hash==='#overview','切换后必须清除旧草稿和分区');
+    check(events.filter(e=>e.url!=='/api/instances').every(e=>e.pin===encodeURIComponent(other)),'所有状态和入口请求都应绑定当前页目录');
+    stored.active=first; await poll();
+    check(get('instanceChanged').open,'旧页应提示刷新');
+    const count=events.length;
+    await panelRequest('/api/action',{method:'POST',body:'{}'}).then(()=>{throw Error('旧页不应发送操作');},()=>{});
+    check(events.length===count && !window.fixture.errors.length,'旧页须在发出请求前阻止写入');
+    document.body.dataset.testResult = 'passed';
+  } catch(error) { document.body.dataset.testResult = error.message; }
+}
+
+async function runBrowserTest(t, manager = false) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(),'mc-panel-ui-test-'));
   t.after(()=>fs.rmSync(profile,{recursive:true,force:true}));
   const server = http.createServer((req,res) => {
     const url = req.url;
-    if (url === '/') {
+    if (new URL(url, 'http://localhost').pathname === '/') {
       res.setHeader('Content-Type','text/html; charset=utf-8');
       return res.end(fs.readFileSync(path.join(webDir,'index.html'),'utf8')
         .replace('<script defer', '<script src="/fixture.js"></script><script defer')
@@ -166,8 +260,8 @@ test('Chromium 通过概览、接入能力、控制台与备份流程并保护�
     if (!/^\/[\w.]+$/.test(url)) { res.writeHead(404); return res.end(); }
     if (url === '/favicon.png') { res.setHeader('Content-Type','image/png'); return res.end(fs.readFileSync(path.join(webDir,'favicon.png'))); }
     res.setHeader('Content-Type',url.endsWith('.css')?'text/css':'application/javascript');
-    if (url === '/fixture.js') return res.end('('+fakeServer+')()');
-    if (url === '/check.js') return res.end('('+checkInteractions+')()');
+    if (url === '/fixture.js') return res.end('('+fakeServer+')();' + (manager ? '('+fakeManager+')();' : ''));
+    if (url === '/check.js') return res.end('('+(manager ? checkInstances : checkInteractions)+')()');
     const file = path.join(webDir,url.slice(1));
     if (['.js','.css'].includes(path.extname(file)) && fs.existsSync(file)) return res.end(fs.readFileSync(file));
     res.writeHead(404); res.end();
@@ -175,7 +269,11 @@ test('Chromium 通过概览、接入能力、控制台与备份流程并保护�
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const {stdout} = await promisify(execFile)(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking',
-    '--user-data-dir='+profile,'--virtual-time-budget=26000','--dump-dom','http://127.0.0.1:'+server.address().port+'/'],
+    '--user-data-dir='+profile,'--virtual-time-budget=26000','--dump-dom','http://127.0.0.1:'+server.address().port+'/' +
+      (manager ? '?setup=1&dir=' + encodeURIComponent('/test/启动器建议') : '')],
     {timeout:25000,maxBuffer:4*1024*1024});
   assert.equal(stdout.match(/data-test-result="([^"]*)"/)?.[1],'passed');
-});
+}
+const browserOptions = {skip:!chrome && '未安装 Chromium，可用 CHROME_BIN 指定'};
+test('Chromium 通过概览、接入能力、控制台与备份流程并保护草稿', browserOptions, t => runBrowserTest(t));
+test('首次明确确认、最近服务端切换和旧页隔离均通过真实浏览器重载', browserOptions, t => runBrowserTest(t, true));

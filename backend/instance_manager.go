@@ -1,0 +1,468 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type managedPanel struct {
+	*panel
+	lock    *os.File
+	handler http.Handler
+	stop    context.CancelFunc
+	done    chan struct{}
+}
+
+func (s *managedPanel) start(ctx context.Context) {
+	ctx, s.stop = context.WithCancel(ctx)
+	s.done = make(chan struct{})
+	s.handler = s.instanceHandler(ctx)
+	go func() { defer close(s.done); s.collect(ctx) }()
+}
+
+func (s *managedPanel) stopCollection() {
+	s.stop()
+	<-s.done
+	s.plan.workers.Wait()
+	s.backupPlan.workers.Wait()
+	s.operation <- struct{}{}
+	<-s.operation
+}
+
+func (s *managedPanel) close() {
+	if s.stop != nil {
+		s.stopCollection()
+	}
+	s.db.Close()
+	s.lock.Close()
+}
+
+func (s *managedPanel) hasWork() bool {
+	return s.busy() || s.plan.pending() || s.backupPlan.pending()
+}
+
+type instanceManager struct {
+	mu                                                sync.RWMutex
+	ctx                                               context.Context
+	port                                              int
+	initial, initialDB, initialBackups, initialConfig string
+	store                                             *instanceStore
+	active                                            string
+	sessions                                          map[string]*managedPanel
+	picker                                            []string
+	picking                                           chan struct{}
+}
+
+func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedPanel, error) {
+	dbPath, backups := m.store.paths(profile.Dir)
+	if profile.Dir == m.initial {
+		if m.initialDB != "" {
+			dbPath = m.initialDB
+		}
+		if m.initialBackups != "" {
+			backups = m.initialBackups
+		}
+	}
+	lock, err := lockPanelDirectory(profile.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	db, err := openHistory(dbPath)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	p := newPanel(profile.Dir, db, m.port, g)
+	p.database, p.backupDir = dbPath, backups
+	_, p.gamePort, _ = net.SplitHostPort(g.address)
+	return &managedPanel{panel: p, lock: lock}, nil
+}
+
+// 保留正在处理操作、等空服或仍在运行游戏的实例。其余实例在切走后释放数据库和目录锁。
+func (m *instanceManager) releaseIdle() {
+	for dir, s := range m.sessions {
+		if dir == m.active || s.hasWork() {
+			continue
+		}
+		running, err := s.control.Session()
+		if err != nil || running {
+			continue
+		}
+		s.close()
+		delete(m.sessions, dir)
+	}
+}
+
+func (m *instanceManager) activate(profile instanceProfile, edited bool) error {
+	profile.Name = strings.TrimSpace(profile.Name)
+	if profile.Name == "" {
+		return invalid("请输入这份服务端的服名")
+	}
+	if entry, ok := relativeEntry(profile.Entry); ok {
+		profile.Entry = entry
+	}
+	if profile.Entry != configuredLaunchEntry {
+		profile.LaunchConfig = ""
+	}
+	g, err := prepareInstance(profile)
+	if err != nil {
+		return err
+	}
+	s := m.sessions[profile.Dir]
+	fresh := s == nil
+	changedEntry := !fresh && (s.instanceProfile.Entry != profile.Entry || s.instanceProfile.LaunchConfig != profile.LaunchConfig)
+	if changedEntry {
+		if s.hasWork() {
+			return invalid("这份服务端有正在执行的操作，请完成后再改启动文件，仍可切换服务端")
+		}
+		running, err := s.control.Session()
+		if err != nil {
+			return err
+		}
+		if running {
+			return invalid("请先停服再更换这份服务端的启动文件，仍可切换服务端")
+		}
+	}
+	if fresh {
+		s, err = m.open(profile, g)
+		if err != nil {
+			return err
+		}
+	}
+	committed := false
+	defer func() {
+		if fresh && !committed {
+			s.close()
+		}
+	}()
+	if err := m.persistSelection(profile, s, edited); err != nil {
+		return err
+	}
+	if changedEntry {
+		s.stopCollection()
+		s.control = g
+		s.observed = observedGame{}
+		_, s.gamePort, _ = net.SplitHostPort(g.address)
+	}
+	profile.Confirmed = true
+	s.instanceProfile = &profile
+	if fresh || changedEntry {
+		s.start(m.ctx)
+	}
+	m.sessions[profile.Dir] = s
+	m.active = profile.Dir
+	if instanceKey(profile.Dir) == instanceKey(m.initial) {
+		m.initialConfig = ""
+	}
+	committed = true
+	m.releaseIdle()
+	return nil
+}
+
+// 当前实例和显示资料分开存储，记忆库写入失败时一起退回上一个选择。
+func (m *instanceManager) persistSelection(profile instanceProfile, s *managedPanel, edited bool) error {
+	remember := func() error { return m.store.remember(profile.Dir, profile.Name, s.database, s.backupDir) }
+	if !edited {
+		return remember()
+	}
+	path := filepath.Join(profile.Dir, ".mc-panel", "profile.json")
+	previous, err := regularData(path, 65536)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err = saveInstanceProfile(profile); err != nil {
+		return err
+	}
+	if err = remember(); err == nil {
+		return nil
+	}
+	var rollback error
+	if previous == nil {
+		rollback = os.Remove(path)
+	} else {
+		rollback = atomicWrite(path, previous)
+	}
+	return errors.Join(wrap("无法记住本次切换，请重试", err), rollback)
+}
+
+func (m *instanceManager) matches(w http.ResponseWriter, r *http.Request, required bool) bool {
+	values := r.Header.Values("X-MC-Instance")
+	if len(values) == 0 && !required {
+		return true
+	}
+	if len(values) == 1 {
+		dir, err := url.PathUnescape(values[0])
+		if err == nil && dir == m.active {
+			return true
+		}
+	}
+	panelJSON(w, http.StatusPreconditionFailed, object{"code": "instance_changed", "error": "面板已切换服务端，请刷新页面后再操作"})
+	return false
+}
+
+func (m *instanceManager) inspectDir(value string) (instanceProfile, error) {
+	if !filepath.IsAbs(value) {
+		return instanceProfile{}, invalid("请填写服务端在面板主机上的绝对路径")
+	}
+	dir, err := instanceDirectory(value)
+	if err != nil {
+		return instanceProfile{}, err
+	}
+	if instanceKey(dir) == instanceKey(m.initial) && m.initialConfig != "" {
+		return inspectInstanceWithConfig(dir, m.initialConfig)
+	}
+	return inspectInstance(dir)
+}
+
+func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/api/instances" {
+		m.mu.RLock()
+		defer m.mu.RUnlock()
+		panelJSON(w, 200, object{"active": m.active, "initialDir": m.initial, "recent": m.store.recent(), "canBrowse": len(m.picker) > 0})
+		return
+	}
+	if r.Method != http.MethodPost || r.URL.RawQuery != "" {
+		panelError(w, 405, "不支持的接入请求")
+		return
+	}
+	b, ok := panelBody(w, r)
+	if !ok {
+		return
+	}
+	if r.URL.Path == "/api/instances/select" {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if !m.matches(w, r, true) {
+			return
+		}
+		profile, err := m.inspectDir(str(b["dir"]))
+		if err != nil {
+			panelError(w, 400, err.Error())
+			return
+		}
+		edited := len(b) != 1
+		if edited {
+			for _, k := range []string{"entry", "name", "packName", "packVersion"} {
+				if _, ok := b[k].(string); !ok {
+					panelError(w, 400, "请确认启动文件、服名和整合包资料")
+					return
+				}
+			}
+			profile.Entry = str(b["entry"])
+			profile.Name = strings.TrimSpace(str(b["name"]))
+			profile.PackName = strings.TrimSpace(str(b["packName"]))
+			profile.PackVersion = strings.TrimSpace(str(b["packVersion"]))
+		} else if !profile.Confirmed {
+			panelError(w, 400, "请先确认这份服务端的启动文件和服名")
+			return
+		}
+		if err = m.activate(profile, edited); err != nil {
+			panelError(w, checkInput(err), err.Error())
+			return
+		}
+		panelJSON(w, 200, object{"active": m.active})
+		return
+	}
+	m.mu.RLock()
+	if !m.matches(w, r, false) {
+		m.mu.RUnlock()
+		return
+	}
+	if r.URL.Path == "/api/instances/inspect" {
+		defer m.mu.RUnlock()
+		profile, err := m.inspectDir(str(b["dir"]))
+		if err != nil {
+			panelError(w, 400, err.Error())
+			return
+		}
+		panelJSON(w, 200, struct {
+			instanceProfile
+			ConfigPath string `json:"configPath,omitempty"`
+		}{profile, profile.LaunchConfig})
+		return
+	}
+	m.mu.RUnlock()
+	switch r.URL.Path {
+	case "/api/instances/browse":
+		select {
+		case m.picking <- struct{}{}:
+			defer func() { <-m.picking }()
+		default:
+			panelError(w, 409, "已有目录选择窗口打开")
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		end := context.AfterFunc(m.ctx, cancel)
+		defer end()
+		dir, err := pickGameDirectory(ctx, m.picker)
+		if err != nil {
+			panelError(w, 400, err.Error())
+			return
+		}
+		panelJSON(w, 200, object{"dir": dir})
+	default:
+		panelError(w, 404, "接入接口不存在")
+	}
+}
+
+func (m *instanceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !panelRequest(w, r, m.port) {
+		return
+	}
+	if r.URL.Path == "/api/instances" || strings.HasPrefix(r.URL.Path, "/api/instances/") {
+		m.instanceRequest(w, r)
+		return
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	s := m.sessions[m.active]
+	if r.Method == http.MethodGet && r.URL.Path == "/api/binding" {
+		ok := true
+		for _, session := range m.sessions {
+			if session.hasWork() {
+				ok = false
+				break
+			}
+		}
+		b := object{"pid": os.Getpid(), "canQuit": ok, "game": m.active}
+		if s != nil {
+			b["database"], b["backups"], b["gamePort"] = s.database, s.backupDir, s.gamePort
+		}
+		panelJSON(w, 200, b)
+		return
+	}
+	if r.Method == http.MethodGet && serveAsset(w, r.URL.Path) {
+		return
+	}
+	if !m.matches(w, r, r.Method == http.MethodPost) {
+		return
+	}
+	if s == nil {
+		panelError(w, 409, "请先选择并确认服务端")
+		return
+	}
+	s.handler.ServeHTTP(w, r)
+}
+
+func serveInstances(port int, initial, db, backups, config string, openPage bool) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		if db == "" && backups == "" && config == "" && port != 0 && reuseManager(port, initial, openPage) {
+			return nil
+		}
+		return err
+	}
+	defer listener.Close()
+	port = listener.Addr().(*net.TCPAddr).Port
+	store, err := openInstanceStore("", port)
+	if err != nil {
+		return err
+	}
+	defer store.close()
+	for _, path := range []*string{&initial, &db, &backups, &config} {
+		if *path != "" {
+			*path, err = filepath.Abs(*path)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if initial == "" && (db != "" || backups != "" || config != "") {
+		return errors.New("指定启动配置、数据库或恢复点时，请用 -game 给出对应的服务端目录")
+	}
+	remembered := store.current()
+	suffix := setupQuery(initial)
+	if initial == "" {
+		initial = remembered
+	}
+	if real, err := filepath.EvalSymlinks(initial); initial != "" && err == nil {
+		initial = real
+	}
+	m := &instanceManager{ctx: ctx, port: port, initial: initial, initialDB: db, initialBackups: backups, initialConfig: config, store: store, sessions: map[string]*managedPanel{}, picker: pickerCommand(), picking: make(chan struct{}, 1)}
+	if remembered != "" {
+		if profile, e := m.inspectDir(remembered); e == nil && profile.Confirmed {
+			if e = m.activate(profile, false); e != nil {
+				log.Printf("需要重新确认服务端：%v", e)
+			}
+		}
+	}
+	cleanupDone := make(chan struct{})
+	go func() {
+		defer close(cleanupDone)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				m.mu.Lock()
+				m.releaseIdle()
+				m.mu.Unlock()
+			}
+		}
+	}()
+	err = servePanelHTTP(ctx, stop, listener, m, openPage, suffix)
+	stop()
+	<-cleanupDone
+	for _, s := range m.sessions {
+		s.close()
+	}
+	return err
+}
+
+func reuseManager(port int, dir string, openPage bool) bool {
+	address := "http://127.0.0.1:" + strconv.Itoa(port)
+	client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(address + "/api/instances")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var info struct {
+		Active *string `json:"active"`
+	}
+	if resp.StatusCode != 200 || resp.Header.Get("Server") != "mc-panel-go" || json.NewDecoder(resp.Body).Decode(&info) != nil || info.Active == nil {
+		return false
+	}
+	if dir != "" {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return false
+		}
+		address += setupQuery(abs)
+	}
+	fmt.Println(address)
+	if openPage {
+		openBrowser(address)
+	}
+	return true
+}
+
+func setupQuery(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return "/?" + url.Values{"setup": {"1"}, "dir": {dir}}.Encode()
+}

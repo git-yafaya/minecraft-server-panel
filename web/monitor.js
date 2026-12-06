@@ -125,7 +125,7 @@ async function loadDisconnectChart(box, at, name) {
   box.dataset.state = 'loading';
   box.textContent = '正在读取掉线前的采样…';
   try {
-    const response = await fetch('/api/disconnect?' + new URLSearchParams({at, name}));
+    const response = await panelRequest('/api/disconnect?' + new URLSearchParams({at, name}));
     if (response.status === 404) {
       box.dataset.state = 'expired';
       box.textContent = '这条掉线记录已过期或不存在';
@@ -148,7 +148,7 @@ async function updatePlayerHistory() {
   networkRequest?.abort();
   networkRequest = null;
   if (byId('networkHistory').hidden || !hasCapability('players')) { networkUrl = ''; return; }
-  if (document.hidden) return;
+  if (document.hidden || !hasPanelInstance()) return;
   const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
   const minutes = document.querySelector('[name=networkWindow]:checked').value;
   const url = '/api/player-history?' + new URLSearchParams({name, minutes});
@@ -166,7 +166,7 @@ async function updatePlayerHistory() {
   const request = new AbortController();
   networkRequest = request;
   try {
-    const response = await fetch(url, {signal:request.signal});
+    const response = await panelRequest(url, {signal:request.signal});
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (request.signal.aborted) return;
@@ -413,7 +413,7 @@ async function updateMonitorView() {
   clearTimeout(trendTimer);
   trendRequest?.abort();
   trendRequest = null;
-  if (document.hidden || profile === undefined || byId('workspace').dataset.view !== 'performance') return;
+  if (document.hidden || !hasPanelInstance() || profile === undefined || byId('workspace').dataset.view !== 'performance') return;
   const at = new URLSearchParams(location.hash.split('?')[1]).get('at');
   const focused = at !== null;
   const minutes = document.querySelector('[name=trendWindow]:checked').value;
@@ -444,7 +444,7 @@ async function updateMonitorView() {
   trendRequest = request;
   let repeat = true;
   try {
-    const response = await fetch(url, {signal:request.signal});
+    const response = await panelRequest(url, {signal:request.signal});
     if (focused && (response.status === 400 || response.status === 404)) {
       repeat = false;
       throw new Error('这条卡顿记录已过期或不存在');

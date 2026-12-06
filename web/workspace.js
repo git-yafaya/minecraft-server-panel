@@ -60,10 +60,16 @@ function drawOverview({game, world, identity}) {
     !game.online ? '已检测到游戏进程，正在等待服务端响应。' : '';
   setText('controlHint', hint);
   byId('controlHint').hidden = !hint;
+  setText('overviewPack', identity.packName || '未设置');
+  setText('overviewPackVersion', identity.packVersion || '未设置');
+  setText('bindingName', identity.name || '未填写');
+  setText('bindingPack', identity.packName || '未设置');
+  setText('bindingPackVersion', identity.packVersion || '未设置');
+  setText('bindingSoftware', identity.software || '未识别');
   setText('bindingEdition', profile ? editionNames[profile.edition] || profile.edition : 'Java 版（旧版接口）');
   setText('bindingEntry', profile?.entry || '面板未报告启动入口');
   setText('bindingDir', world.directory || '面板未报告目录');
-  setText('bindingGuide', external ? hint : '更换绑定时，先等当前备份或维护任务完成，再通过启动器或启动命令选择新的服务端目录。');
+  setText('bindingGuide', external ? hint : '');
 }
 
 function showView(focus = false) {
@@ -126,12 +132,11 @@ function showView(focus = false) {
 }
 document.querySelector('.skip-link').onclick = event => {
   event.preventDefault();
-  byId('mainContent').focus();
+  byId(hasPanelInstance() ? 'mainContent' : 'instanceLanding').focus();
 };
 window.addEventListener('hashchange', () => {
   if (playerDialog.open) playerDialog.close();
   showView(true);
   window.scrollTo(0, 0);
 });
-showView();
-poll();
+void loadInstances();

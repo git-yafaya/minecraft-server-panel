@@ -6,10 +6,14 @@ const {existsSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
-const exec = require('node:util').promisify(require('node:child_process').execFile);
+const {execFile, spawn} = require('node:child_process');
+const exec = require('node:util').promisify(execFile);
+const delay = require('node:timers/promises').setTimeout;
 
+const platform = {darwin:'macOS', linux:'Linux', win32:'Windows'}[process.platform];
 const arch = process.arch === 'x64' ? 'amd64' : process.arch;
-const archive = path.join(__dirname, '..', 'dist', 'MC-Server-Panel-macOS-' + arch + '.zip');
+const archive = path.join(__dirname, '..', 'dist', 'MC-Server-Panel-' + platform + '-' + arch + '.zip');
+
 async function freePort() {
   const server = net.createServer();
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
@@ -18,46 +22,151 @@ async function freePort() {
   return port;
 }
 
-test('macOS 分发包能绑定、退出并换服，保留各服数据', {
-  skip: process.platform !== 'darwin' || !existsSync(archive) ? '先在本机打包' : false
+async function waitFor(check, message) {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await delay(100);
+  }
+  assert.fail(message);
+}
+
+test('分发包首次接入、同窗口换服、退出后重开，保留各服数据', {
+  skip: !existsSync(archive) ? '请先构建本机架构的发行包' : false
 }, async t => {
   const tmp = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'mc-panel-release-')));
   const dir = path.join(tmp, 'MC-Server-Panel');
   const port = await freePort();
+  const url = 'http://127.0.0.1:' + port;
   const env = {...process.env, MC_PANEL_HOME:path.join(tmp, '设置'), MC_PANEL_PORT:String(port),
     MC_PANEL_NO_OPEN:'1', SCREENDIR:path.join(tmp, 'screens')};
+  delete env.MC_PANEL_BINARY;
   await fs.mkdir(env.SCREENDIR, {mode:0o700});
-  const launch = (name, ...args) => exec(path.join(dir, name + '.command'), args, {env});
+  const get = async route => {
+    const response = await fetch(url + route, {signal:AbortSignal.timeout(3000)});
+    assert.equal(response.status, 200, route);
+    return response.json();
+  };
+  const post = (route, body, active) => fetch(url + route, {method:'POST', signal:AbortSignal.timeout(5000),
+    headers:{Origin:url, 'Content-Type':'application/json', 'X-MC-Instance':encodeURIComponent(active)},
+    body:JSON.stringify(body)});
+  const request = async (route, body, active) => {
+    const response = await post(route, body, active);
+    const data = await response.json();
+    assert.equal(response.status, 200, data.error);
+    return data;
+  };
+
+  const mac = process.platform === 'darwin', windows = process.platform === 'win32';
+  const launcher = windows ? 'powershell.exe' : path.join(dir, mac ? '启动面板.command' : 'start-panel.sh');
+  const launchArgs = windows ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'start-panel.ps1')] : [];
+  let child, running = false;
+  async function start() {
+    if (mac) await exec(launcher, [], {env});
+    else {
+      child = spawn(launcher, launchArgs, {env, stdio:'ignore'});
+      let launchError;
+      child.on('error', error => { launchError = error; });
+      try {
+        await waitFor(async () => {
+          if (launchError) throw launchError;
+          assert.equal(child.exitCode, null, '启动器在面板就绪前已退出');
+          try { return (await get('/api/binding')).pid > 0; } catch { return false; }
+        }, '发行包未启动面板');
+      } catch (error) {
+        if (child.pid && child.exitCode === null) {
+          if (windows) await exec('taskkill', ['/PID', String(child.pid), '/T', '/F']);
+          else child.kill();
+        }
+        throw error;
+      }
+    }
+    running = true;
+  }
+  async function stop() {
+    if (!running) return;
+    if (mac) await exec(path.join(dir, '退出面板.command'), [], {env});
+    else {
+      const binding = await get('/api/binding');
+      process.kill(binding.pid);
+      await waitFor(() => child.exitCode !== null || child.signalCode, '面板未能退出');
+    }
+    running = false;
+  }
+  async function choose(game) {
+    const file = mac ? path.join(dir, '绑定服务端.command') : launcher;
+    const {stdout} = await exec(file, [...launchArgs, game], {env, timeout:10000});
+    const result = new URL(stdout.match(/http:\/\/127\.0\.0\.1:\d+\S*/)[0]);
+    assert.equal(result.searchParams.get('setup'), '1');
+    assert.equal(result.searchParams.get('dir'), game);
+  }
   t.after(async () => {
-    if (existsSync(path.join(dir, '退出面板.command'))) await launch('退出面板');
-    await fs.rm(tmp, {recursive:true, force:true});
+    try { await stop(); }
+    finally { await fs.rm(tmp, {recursive:true, force:true}); }
   });
-  await exec('/usr/bin/ditto', ['-x', '-k', archive, tmp]);
-  const url = 'http://127.0.0.1:' + port;
-  const first = path.join(tmp, '第一份 服务端'), second = path.join(tmp, '第二份 服务端');
+  if (mac) await exec('/usr/bin/ditto', ['-x', '-k', archive, tmp]);
+  else if (windows) await exec('tar.exe', ['-xf', archive, '-C', tmp]);
+  else await exec('unzip', ['-q', archive, '-d', tmp]);
+
+  const first = path.join(tmp, '第一份 # 服务端'), second = path.join(tmp, '第二份 服务端');
+  const entry = windows ? 'start.cmd' : 'start.sh';
   for (const game of [first, second]) {
     await fs.mkdir(path.join(game, 'world'), {recursive:true});
-    await fs.writeFile(path.join(game, 'world', 'level.dat'), require('node:zlib').gzipSync(Buffer.from([10, 0, 0, 0])));
     await fs.writeFile(path.join(game, 'ops.json'), '[]');
-    await fs.writeFile(path.join(game, 'start.sh'), 'exit 0\n');
+    await fs.writeFile(path.join(game, entry), windows ? '@exit /b 0\r\n' : 'exit 0\n');
     await fs.writeFile(path.join(game, 'server.properties'),
-      'level-name=world\nview-distance=16\nsimulation-distance=12\nserver-port=' + await freePort() + '\n');
+      'level-name=world\nserver-port=' + await freePort() + '\n');
   }
-  await assert.rejects(launch('绑定服务端', path.join(first, 'world')), /未找到启动入口/);
-  await launch('绑定服务端', first);
-  await launch('启动面板');
-  const get = async route => (await fetch(url + route)).json();
-  assert.equal((await get('/api/binding')).game, first);
-  await assert.rejects(launch('绑定服务端', second), /当前面板正在管理/);
+  async function confirm(game, name, active) {
+    const profile = await request('/api/instances/inspect', {dir:game}, active);
+    assert.equal(profile.confirmed, false);
+    assert.equal(profile.entry, entry);
+    const selected = await request('/api/instances/select', {dir:game, entry:profile.entry,
+      name, packName:'', packVersion:''}, active);
+    assert.equal(selected.active, game);
+    const binding = await get('/api/binding');
+    assert.equal(binding.game, game);
+    assert.equal(binding.database, path.join(game, '.mc-panel', 'performance.sqlite3'));
+    assert.equal(binding.backups, path.join(game, '.mc-panel', '存档恢复点'));
+  }
+
+  await start();
+  const unbound = await get('/api/binding');
+  assert.ok(unbound.pid > 0 && unbound.canQuit);
+  assert.equal(unbound.game, '');
+  assert.deepEqual((await get('/api/instances')).recent, []);
+  if (mac) {
+    const {stdout} = await exec(path.join(dir, '绑定服务端.command'), [], {env});
+    assert.ok(stdout.includes(url + '/?setup=1'));
+  }
+  await stop();
+  await start();
+  const pid = (await get('/api/binding')).pid;
+  await choose(first);
+  assert.equal((await get('/api/binding')).game, '');
+  assert.equal((await post('/api/instances/inspect', {dir:path.join(first, 'missing')}, '')).status, 400);
+  const empty = path.join(first, 'world');
+  const noEntry = await request('/api/instances/inspect', {dir:empty}, '');
+  assert.deepEqual(noEntry.entries, []);
+  assert.equal((await post('/api/instances/select', {dir:empty, entry:'', name:'空目录', packName:'', packVersion:''}, '')).status, 400);
+  assert.equal((await post('/api/instances/select', {dir:first}, '')).status, 400);
+  await confirm(first, '第一台', '');
+
   const settings = (await get('/api/routes')).settings;
   settings.title = '第一份服务端的入口';
-  const saved = await fetch(url + '/api/routes', {method:'POST', headers:{Origin:url, 'Content-Type':'application/json'}, body:JSON.stringify(settings)});
-  assert.equal(saved.status, 200);
-  for (const [game, title] of [[second, '联机入口'], [first, settings.title]]) {
-    await launch('退出面板');
-    await launch('绑定服务端', game);
-    await launch('启动面板');
-    assert.equal((await get('/api/binding')).game, game);
-    assert.equal((await get('/api/routes')).settings.title, title);
-  }
+  await request('/api/routes', settings, first);
+  await choose(second);
+  assert.equal((await get('/api/binding')).game, first);
+  await confirm(second, '第二台', first);
+  assert.equal((await get('/api/binding')).pid, pid);
+  assert.equal((await post('/api/routes', settings, first)).status, 412);
+  assert.equal((await get('/api/routes')).settings.title, '联机入口');
+
+  await stop();
+  await start();
+  assert.equal((await get('/api/binding')).game, second);
+  const instances = await get('/api/instances');
+  assert.deepEqual(instances.recent, [{dir:second, name:'第二台'}, {dir:first, name:'第一台'}]);
+  assert.equal((await request('/api/instances/select', {dir:first}, second)).active, first);
+  assert.equal((await get('/api/routes')).settings.title, settings.title);
 });

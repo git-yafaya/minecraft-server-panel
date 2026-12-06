@@ -24,32 +24,78 @@ type launchConfig struct {
 func bindGame(root string) (*localGame, error) { return bindGameConfig(root, "") }
 
 func bindGameConfig(root, override string) (*localGame, error) {
-	p := &panel{game: root}
-	props, err := p.serverProperties()
+	selected := ""
+	if override == "" {
+		saved, err := savedInstance(root)
+		if err != nil {
+			return nil, err
+		}
+		if saved != nil {
+			root, err = instanceDirectory(root)
+			if err != nil {
+				return nil, err
+			}
+			var ok bool
+			if selected, ok = relativeEntry(saved.Entry); !ok {
+				return nil, invalid("已保存的启动入口需要是服务端目录内的相对路径")
+			}
+			override = saved.LaunchConfig
+		}
+	}
+	return bindSelected(root, override, selected)
+}
+
+func readLaunchConfig(root, override string) (launchConfig, error) {
+	path := override
+	if path == "" {
+		path = filepath.Join(root, ".mc-panel", "launch.json")
+	}
+	var c launchConfig
+	f, err := os.Open(path)
+	if os.IsNotExist(err) && override == "" {
+		return c, nil
+	}
+	if err != nil {
+		return c, fmt.Errorf("读取启动配置：%w", err)
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() > 65536 {
+		return c, fmt.Errorf("启动配置需要是 64 KiB 以内的普通文件：%s", path)
+	}
+	decoder := json.NewDecoder(io.LimitReader(f, 65537))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&c); err != nil {
+		return c, fmt.Errorf("启动配置 %s：%w", path, err)
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return c, errors.New("启动配置只允许一个 JSON 对象")
+	}
+	return c, nil
+}
+
+func bindSelected(root, override, selected string) (*localGame, error) {
+	props, err := (&panel{game: root}).serverProperties()
 	if err != nil {
 		return nil, err
 	}
-	configPath := override
-	if configPath == "" {
-		configPath = filepath.Join(root, ".mc-panel", "launch.json")
+	ordinary := selected != "" && selected != configuredLaunchEntry
+	if ordinary {
+		override = ""
 	}
-	var c launchConfig
-	f, err := os.Open(configPath)
-	if err == nil {
-		defer f.Close()
-		decoder := json.NewDecoder(io.LimitReader(f, 65537))
-		decoder.DisallowUnknownFields()
-		if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() > 65536 {
-			return nil, fmt.Errorf("启动配置需要是 64 KiB 以内的普通文件：%s", configPath)
+	c, err := readLaunchConfig(root, override)
+	if err != nil {
+		return nil, err
+	}
+	if ordinary {
+		if !validInstanceEntry(root, selected) {
+			return nil, invalid("启动入口需要是服务端目录内已有的本机脚本、服务端 JAR 或可执行程序")
 		}
-		if err := decoder.Decode(&c); err != nil {
-			return nil, fmt.Errorf("启动配置 %s：%w", configPath, err)
+		// 自定义参数只属于原有命令；选择其他文件按该文件的启动方式执行。
+		if c.Command != nil {
+			c = launchConfig{}
 		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			return nil, errors.New("启动配置只允许一个 JSON 对象")
-		}
-	} else if override != "" || !os.IsNotExist(err) {
-		return nil, fmt.Errorf("读取启动配置：%w", err)
+	} else if selected == configuredLaunchEntry && c.Command == nil && override == "" {
+		return nil, invalid("所选的自定义启动配置已变化，请重新确认入口")
 	}
 
 	if c.Edition != "" && c.Edition != "java" && c.Edition != "bedrock" && c.Edition != "custom" {
@@ -57,7 +103,10 @@ func bindGameConfig(root, override string) (*localGame, error) {
 	}
 	var args []string
 	var entry string
-	if c.Command == nil {
+	if ordinary {
+		entry = selected
+		args, err = entryArgs(root, filepath.Join(root, filepath.FromSlash(selected)), nil, true)
+	} else if c.Command == nil {
 		args, entry, err = discoverLaunch(root, c.Edition)
 	} else if len(c.Command) == 0 || c.Command[0] == "" {
 		return nil, errors.New("启动配置 command 需为含程序及参数的非空字符串数组")
@@ -107,7 +156,7 @@ func bindGameConfig(root, override string) (*localGame, error) {
 			c.Edition = "custom"
 		case engine == "Nukkit" || isBedrockBinary(entry) || props["server-name"] != "" && props["tick-distance"] != "":
 			c.Edition = "bedrock"
-		case c.Command == nil || jar != "" || strings.EqualFold(filepath.Ext(entry), ".jar") || exists(filepath.Join(root, "server.properties")):
+		case (c.Command == nil && !ordinary) || jar != "" || exists(filepath.Join(root, "server.properties")):
 			c.Edition = "java"
 		default:
 			c.Edition = "custom"
@@ -133,7 +182,11 @@ func bindGameConfig(root, override string) (*localGame, error) {
 	if jar != "" {
 		entry = filepath.Base(jar)
 	}
-	g := &localGame{software: engine, root: root, configPath: override, edition: c.Edition, entry: filepath.Base(entry), args: args, stopCommand: c.StopCommand, query: c.Edition == "java" && exists(filepath.Join(root, "server.properties")) && !strings.EqualFold(props["enable-status"], "false")}
+	label := filepath.Base(entry)
+	if ordinary {
+		label = selected
+	}
+	g := &localGame{software: engine, root: root, configPath: override, edition: c.Edition, entry: label, args: args, stopCommand: c.StopCommand, query: c.Edition == "java" && exists(filepath.Join(root, "server.properties")) && !strings.EqualFold(props["enable-status"], "false")}
 	if c.Edition == "custom" {
 		if engine == "Velocity" {
 			addr, err := velocityAddress(root)

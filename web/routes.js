@@ -47,7 +47,7 @@
     row.reading.dataset.state = '';
     row.reading.textContent = '正在检测游戏入口…';
     try {
-      const r = await fetch('/api/probe', {method:'POST', headers:{'Content-Type':'application/json'},
+      const r = await panelRequest('/api/probe', {method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({route:row.el.dataset.route, force}), signal});
       const data = await r.json();
       if (signal.aborted) return;
@@ -122,7 +122,7 @@
     refresh.disabled = true;
     try {
       const query = !relayDetails.open || relayDetails.hidden ? '?frp=0' : force ? '?refresh=1' : '';
-      const r = await fetch('/api/routes' + query);
+      const r = await panelRequest('/api/routes' + query);
       if (!r.ok) throw new Error('无法读取入口设置');
       const data = await r.json();
       if (number !== requestNumber) return;
@@ -214,7 +214,7 @@
     byId('saveEntries').setAttribute('aria-busy','true');
     feedback.textContent = '正在保存…';
     try {
-      const r = await fetch('/api/routes', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+      const r = await panelRequest('/api/routes', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
       const result = await r.json();
       if (!r.ok) {
         byId('reloadEntries').hidden = r.status !== 409;
@@ -234,7 +234,7 @@
     }
   };
   window.updateRoutesView = () => {
-    const visible = !document.hidden && !list.closest('.routes').hidden && profile !== undefined;
+    const visible = hasPanelInstance() && !document.hidden && !list.closest('.routes').hidden && profile !== undefined;
     const canProbe = hasCapability('routesProbe');
     if (active === visible && probeEnabled === canProbe) return;
     active = visible;

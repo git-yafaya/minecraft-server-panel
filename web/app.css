@@ -147,7 +147,9 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 /* 顶栏保留服名和连接状态，主要操作集中在概览。 */
 .site-head { position: sticky; top: 0; z-index: 2; background: var(--paper); border-bottom: 1px solid var(--border); }
 .bar, main { width: min(1360px, calc(100% - clamp(24px, 6vw, 88px))); margin-inline: auto; }
-.bar { min-height: 68px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(7rem, .6fr); align-items: center; gap: 20px; }
+.bar { min-height: 68px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: clamp(10px, 2vw, 28px); }
+.header-actions { display: flex; align-items: center; justify-self: end; gap: 12px; }
+:root:is([data-session=loading],[data-session=unbound]) :is(.view-nav, .header-actions) { display: none; }
 .identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .identity > div { min-width: 0; }
 .identity h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -180,6 +182,10 @@ main:focus:not(:focus-visible) { outline: 0; }
 .connection-issue, #worldProgress:not(:empty) { margin-block: 12px; padding: 10px 14px; border-inline-start: 3px solid var(--caution); background: var(--paper); color: var(--ink); font-size: .86rem; }
 .overview { padding: 20px clamp(16px, 2vw, 32px); }
 .summary-name { min-width: 0; }
+.overview-pack { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: .85rem; }
+.overview-pack div { display: flex; gap: 6px; min-width: 0; }
+.overview-pack dt { flex: none; color: var(--muted); }
+.overview-pack dd { margin: 0; overflow-wrap: anywhere; }
 .summary-name h3 { margin: 2px 0; font-size: clamp(1.2rem, 2.2vw, 1.6rem); line-height: 1.3; overflow-wrap: anywhere; }
 #controlHint { margin: 4px 0 16px; }
 #controlHint[hidden] + .metrics { margin-top: 16px; }
@@ -482,7 +488,31 @@ button:is(.btn-primary,.btn-danger):hover:not(:disabled) { filter: brightness(.9
 .protections .keep-rule { margin: 9px 0 2px; }
 .protections .hint { font-size: .78rem; }
 
-#rankDialog, #playerDialog, #entryDialog, #confirmDialog { width: min(34rem, 94vw); max-height: 90dvh; overflow: auto; padding: 20px; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
+#rankDialog, #playerDialog, #entryDialog, #confirmDialog, .instance-dialog { width: min(34rem, 94vw); max-height: 90dvh; overflow: auto; padding: 20px; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
+.instance-welcome { margin: min(10vh, 72px) auto; max-width: 34rem; }
+.instance-welcome .hint, #instanceChanged .hint { margin-block: 10px 16px; }
+.instance-dialog { overscroll-behavior: contain; }
+.instance-dialog h3 { margin: 0; font-size: .9rem; }
+#instancePathForm, #instanceProfile, #recentGroup { margin-top: 18px; }
+.instance-fields, .instance-fields label { display: grid; gap: 5px; }
+.instance-fields { gap: 12px; }
+.instance-dialog label, .chosen-dir span { font-weight: 550; font-size: .85rem; }
+.instance-dialog input, .instance-dialog select { width: 100%; padding: 7px 9px; min-height: 36px; }
+.instance-path, .chosen-dir { display: flex; gap: 8px; align-items: center; }
+.instance-path { margin-top: 5px; }
+.instance-path button, .chosen-dir button { flex: none; }
+.chosen-dir { justify-content: space-between; align-items: start; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.chosen-dir p, #recentInstances small { overflow-wrap: anywhere; font: .82rem/1.5 var(--mono); color: var(--muted); }
+.instance-pack { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.instance-dialog form > .hint { margin: 8px 0 14px; }
+#recentInstances { max-height: 12rem; overflow-y: auto; margin: 7px 0; padding: 0; list-style: none; }
+#recentInstances button { display: grid; gap: 3px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 8px 2px; overflow-wrap: anywhere; }
+#instanceFeedback:not(:empty) { margin: 12px 0 0; }
+@media (max-width: 460px) {
+  .instance-pack { grid-template-columns: minmax(0,1fr); }
+  .header-actions { gap: 6px; }
+  #switchInstance { padding-inline: 7px; }
+}
 dialog::backdrop { background: #071b1580; }
 #playerDialog { width: min(27rem, 94vw); }
 #playerLogs { margin: 12px 0 16px; }
@@ -512,7 +542,7 @@ dialog::backdrop { background: #071b1580; }
   .mark { width: 33px; height: 33px; font-size: 19px; border-radius: 8px; }
   h1 { font-size: 1.08rem; }
   #version, #sync { font-size: .68rem; }
-  .connection { grid-column: 2; grid-row: 1; }
+  .header-actions { grid-column: 2; grid-row: 1; }
   .view-nav { grid-column: 1 / -1; justify-content: space-between; gap: 0; margin-top: 5px; }
   .view-nav { overflow-x: auto; }
   .view-nav a { justify-content: center; flex: 1 0 auto; min-height: 44px; padding-inline: 5px; }
