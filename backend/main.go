@@ -221,6 +221,9 @@ func (p *panel) state(q url.Values) (object, error) {
 	}
 	state := object{"compatibility": compat, "identity": identity, "world": world, "game": game, "log": logData, "maintenance": p.plan.snapshot()}
 	state["crashAlert"] = p.latestCrashAlert()
+	if q.Get("nextSchedule") == "1" {
+		state["nextSchedule"] = p.schedules.nextSummary(time.Now())
+	}
 	if includeAccess {
 		state["ops"] = ops
 		state["ranks"] = rankSnapshot{Members: []rankMember{}, Catalog: map[string][]string{}, Profiles: map[string]string{}}

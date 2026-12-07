@@ -184,6 +184,7 @@ async function poll() {
     const view = byId('workspace').dataset.view;
     const wantDisconnects = wantsPlayerDisconnects(), wantAccess = wantsPlayerPermissions();
     const params = new URLSearchParams({cursor, access:wantAccess ? '1' : '0'});
+    if (view === 'overview') params.set('nextSchedule','1');
     if (wantDisconnects) params.set('disconnects','1');
     if (wantsPlayerSessions()) params.set('sessions','1');
     if (view === 'backups') params.set('backups','1');

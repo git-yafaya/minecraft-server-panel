@@ -15,6 +15,31 @@ import (
 	"time"
 )
 
+func TestOverviewNextSchedule(t *testing.T) {
+	p, _ := testPanel(t)
+	now := time.Now()
+	earlier, later, expired := now.Add(time.Hour), now.Add(2*time.Hour), now.Add(-time.Hour)
+	p.schedules.tasks = map[string]scheduledTask{}
+	add := func(id string, enabled bool, at *time.Time) {
+		p.schedules.tasks[id] = scheduledTask{ID: id, NextAt: at, scheduleSpec: scheduleSpec{Name: id, Action: "backup", Enabled: enabled}}
+	}
+	add("past", true, &expired)
+	add("disabled", false, &earlier)
+	add("finished", true, nil)
+	if next := p.schedules.nextSummary(now); next != nil {
+		t.Fatalf("不应显示已结束或禁用的任务：%v", next)
+	}
+	add("later", true, &later)
+	add("b", true, &earlier)
+	add("a", true, &earlier)
+	state, err := p.state(url.Values{"nextSchedule": {"1"}})
+	must(t, err)
+	next := state["nextSchedule"].(object)
+	if next["name"] != "a" || next["action"] != "backup" || !next["nextAt"].(*time.Time).Equal(earlier) {
+		t.Fatalf("最近任务错误：%v", next)
+	}
+}
+
 func TestScheduleCalendarRules(t *testing.T) {
 	for _, tc := range []struct {
 		name, zone, after string

@@ -36,6 +36,24 @@ type scheduleBook struct {
 	workers sync.WaitGroup
 }
 
+func (b *scheduleBook) nextSummary(now time.Time) object {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var next scheduledTask
+	for _, task := range b.tasks {
+		if !task.Enabled || task.NextAt == nil || task.NextAt.Before(now) {
+			continue
+		}
+		if next.NextAt == nil || task.NextAt.Before(*next.NextAt) || (task.NextAt.Equal(*next.NextAt) && task.ID < next.ID) {
+			next = task
+		}
+	}
+	if next.NextAt == nil {
+		return nil
+	}
+	return object{"name": next.Name, "action": next.Action, "nextAt": next.NextAt, "now": now}
+}
+
 func (b *scheduleBook) active() (running, upcoming bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

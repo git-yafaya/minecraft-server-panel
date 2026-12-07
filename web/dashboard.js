@@ -157,6 +157,13 @@ function dashboardUptime(seconds) {
   function render() {
     if (current) drawIdentity(current);
     else if (current === null) { setText('dashboardUptime', '运行时长 —'); byId('controlHint').hidden = true; }
+    const schedule = current?.nextSchedule, item = byId('dashboardSchedule');
+    item.hidden = !schedule;
+    if (schedule) {
+      const link = item.firstElementChild;
+      write(link, '下次：' + scheduleActions[schedule.action] + ' · ' + scheduleRelative(schedule.nextAt, Date.parse(schedule.now)));
+      link.title = schedule.name + ' · ' + schedule.nextAt.replace('T',' ');
+    }
     drawMetrics();
     drawLogs();
     drawRoster(current?.game);
