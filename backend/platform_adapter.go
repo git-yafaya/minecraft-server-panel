@@ -306,6 +306,13 @@ func (p *panel) configuredBuild() serverBuild {
 		if disk := diskBuild(root); disk.loader != "" {
 			if logged.minecraft != "" {
 				disk.minecraft = logged.minecraft
+			} else if disk.loader == "Fabric" {
+				if raw, err := adapterData(p.game, "fabric-server-launcher.properties"); err == nil {
+					name := parsePropertyFile(raw).values["serverJar"]
+					if bundled := p.entryJarBuild(name); bundled.vanilla {
+						disk.minecraft = bundled.minecraft
+					}
+				}
 			}
 			return disk
 		}

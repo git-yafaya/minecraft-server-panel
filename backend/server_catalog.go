@@ -41,6 +41,8 @@ type serverRelease struct {
 	JavaMajor            int
 	jar                  string
 	file, vanilla        officialFile
+	localInstances       []instanceRecord
+	fabric               fabricProfile
 }
 
 func catalogBytes(ctx context.Context, rawURL string, payload []byte) ([]byte, error) {
@@ -180,8 +182,12 @@ func fabricLoaders(ctx context.Context, game string) ([]string, error) {
 		}
 		parts := strings.Split(v.Version, ".")
 		minor, _ := strconv.Atoi(parts[1])
-		// Fabric Meta 的可执行服务端入口最低支持 0.12。
-		if parts[0] == "0" && minor < 12 {
+		patch := 0
+		if len(parts) >= 3 {
+			patch, _ = strconv.Atoi(parts[2])
+		}
+		// 官方安装器在 0.12.5 及以前必须把库合并进启动 JAR，之后可使用独立 classpath。
+		if parts[0] == "0" && (minor < 12 || minor == 12 && patch <= 5) {
 			continue
 		}
 		if v.Stable {
@@ -388,6 +394,10 @@ func resolveServerRelease(ctx context.Context, engine, game, loader string) (ser
 		}
 		if r.file.URL == "" {
 			return r, errors.New("Fabric 未列出稳定安装器")
+		}
+		r.fabric, err = readFabricProfile(ctx, r.Game, r.Loader)
+		if err != nil {
+			return r, err
 		}
 	case "neoforge":
 		r.jar = "neoforge-" + loader + "-installer.jar"

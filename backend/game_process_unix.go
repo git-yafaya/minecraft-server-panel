@@ -11,6 +11,18 @@ import (
 
 func detachSupervisor(cmd *exec.Cmd)                 { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
 func serverCommand(args []string) (*exec.Cmd, error) { return exec.Command(args[0], args[1:]...), nil }
+
+func configureInstallerProcess(cmd *exec.Cmd) {
+	detachSupervisor(cmd)
+	// 安装器及其派生工具处在独立进程组，取消后才能安全清理暂存目录。
+	cmd.Cancel = func() error {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != syscall.ESRCH {
+			return err
+		}
+		return os.ErrProcessDone
+	}
+}
+
 func javaLockOwner(path string) (string, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {

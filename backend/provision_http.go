@@ -80,6 +80,10 @@ func (m *instanceManager) beginJob(stage string, run func(context.Context, *prov
 			if j.state.Stage != "config" {
 				advice = "，请检查网络和可用磁盘空间后重试"
 			}
+			var input inputError
+			if errors.As(err, &input) {
+				advice = ""
+			}
 			j.state.Error = provisionSteps[j.state.Stage] + "失败：" + err.Error() + advice
 		}
 	}()

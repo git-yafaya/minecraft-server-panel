@@ -18,6 +18,10 @@ import (
 func detachSupervisor(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200}
 }
+
+// 创建服务端目前仅在 macOS ARM64 开放。
+func configureInstallerProcess(_ *exec.Cmd) {}
+
 func serverCommand(args []string) (*exec.Cmd, error) {
 	ext := strings.ToLower(filepath.Ext(args[0]))
 	if ext != ".bat" && ext != ".cmd" {

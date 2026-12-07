@@ -64,12 +64,23 @@ func TestOfficialServerCatalogAndDownloads(t *testing.T) {
 	files[paperCatalog] = []byte(fmt.Sprintf(`{"data":{"project":{"versions":{"edges":[{"node":{"key":"26.3","builds":{"edges":[{"node":{"number":273,"download":{"url":%q,"size":%d,"checksums":{"sha256":"%x"}}}}]}}},{"node":{"key":"1.21.1","builds":{"edges":[]}}}]}}}}`,
 		paperURL, len(files[paperURL]), sha256.Sum256(files[paperURL])))
 	files[fabricCatalog+"/game"] = []byte(`[{"version":"26.4-rc-1","stable":false},{"version":"26.3","stable":true}]`)
-	files[fabricCatalog+"/loader/26.3"] = []byte(`[{"loader":{"version":"0.21.0"}},{"loader":{"version":"0.20.1","stable":true}},{"loader":{"version":"0.11.0"}}]`)
+	files[fabricCatalog+"/loader/26.3"] = []byte(`[{"loader":{"version":"0.21.0"}},{"loader":{"version":"0.20.2","stable":true}},{"loader":{"version":"0.11.0"}}]`)
 	files[fabricCatalog+"/installer"] = []byte(`[{"version":"2.0.0"},{"version":"1.1.2","stable":true}]`)
-	files[fabricCatalog+"/loader/26.3/0.20.1/1.1.2/server/jar"] = addonJar(t, map[string]string{
+	files[fabricCatalog+"/loader/26.3/0.20.2/1.1.2/server/jar"] = addonJar(t, map[string]string{
 		"META-INF/MANIFEST.MF": "Main-Class: net.fabricmc.installer.ServerLauncher\n",
-		"install.properties":   "game-version=26.3\nfabric-loader-version=0.20.1\n",
+		"install.properties":   "game-version=26.3\nfabric-loader-version=0.20.2\n",
 	})
+	const loaderMain = "net.fabricmc.loader.impl.launch.server.FabricServerLauncher"
+	asm := []byte("approved release library")
+	files["https://maven.neoforged.net/releases/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar"] = asm
+	local := t.TempDir()
+	put(t, filepath.Join(local, "fabric-server-launcher.properties"), "serverJar=server.jar")
+	for _, loader := range []string{"0.20.2", "0.21.0"} {
+		files[fabricCatalog+"/loader/26.3/"+loader+"/server/json"] = []byte(fmt.Sprintf(`{"id":"fabric-loader-%s-26.3","inheritsFrom":"26.3","mainClass":"net.fabricmc.loader.impl.launch.knot.KnotServer","libraries":[{"name":"org.ow2.asm:asm:9.10.1","sha256":"%x","size":%d},{"name":"net.fabricmc:fabric-loader:%s"}]}`, loader, sha256.Sum256(asm), len(asm), loader))
+	}
+	localLoader := filepath.Join("libraries", "net", "fabricmc", "fabric-loader", "0.20.2", "fabric-loader-0.20.2.jar")
+	body := addonJar(t, map[string]string{"META-INF/MANIFEST.MF": "Main-Class: " + loaderMain + "\n", "fabric.mod.json": `{"id":"fabricloader","version":"0.20.2"}`})
+	put(t, filepath.Join(local, localLoader), string(body))
 	files[neoCatalog+"/maven-metadata.xml"] = []byte(`<metadata><versioning><versions>
 		<version>21.1.265</version><version>26.3.0.119</version><version>21.1.300-beta</version>
 		<version>21.1.99</version><version>26.4.0.0-alpha.1+snapshot-1</version>
@@ -84,7 +95,7 @@ func TestOfficialServerCatalogAndDownloads(t *testing.T) {
 	}{
 		{"vanilla", "", "26.3", "", "", 25},
 		{"paper", "", "26.3", "", "cache/mojang_26.3.jar", 25},
-		{"fabric", "", "26.3", "0.20.1", ".fabric/server/26.3-server.jar", 25},
+		{"fabric", "", "26.3", "0.20.2", ".fabric/server/26.3-server.jar", 25},
 		{"neoforge", "1.21.1", "1.21.1", "21.1.265", "libraries/net/minecraft/server/1.21.1/server-1.21.1.jar", 21},
 	} {
 		t.Run(tc.engine, func(t *testing.T) {
@@ -95,8 +106,19 @@ func TestOfficialServerCatalogAndDownloads(t *testing.T) {
 			}
 			dir := t.TempDir()
 			var progress downloadProgress
-			must(t, r.download(ctx, dir, t.TempDir(), func(p downloadProgress) { progress = p }))
+			cacheRoot := filepath.Join(t.TempDir(), "downloads")
+			if tc.engine == "fabric" {
+				put(t, filepath.Join(filepath.Dir(cacheRoot), localLoader), string(body))
+				if err := r.download(ctx, t.TempDir(), cacheRoot, nil); err == nil || !strings.Contains(err.Error(), "可信 Fabric") {
+					t.Fatal("accepted shared unverified loader", err)
+				}
+				r.localInstances = []instanceRecord{{Dir: local}}
+			}
+			must(t, r.download(ctx, dir, cacheRoot, func(p downloadProgress) { progress = p }))
 			expected := int64(len(files[r.file.URL]))
+			if tc.engine == "fabric" {
+				expected += int64(len(asm))
+			}
 			if tc.cache != "" {
 				body, err := os.ReadFile(filepath.Join(dir, tc.cache))
 				must(t, err)
@@ -111,7 +133,14 @@ func TestOfficialServerCatalogAndDownloads(t *testing.T) {
 			if tc.engine != "neoforge" {
 				args, err := r.install(ctx, dir, "", nil)
 				must(t, err)
-				if !slices.Equal(args, []string{"-jar", r.jar, "nogui"}) {
+				want := []string{"-jar", r.jar, "nogui"}
+				if tc.engine == "fabric" {
+					want = []string{"-cp", "libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar" + string(os.PathListSeparator) + filepath.ToSlash(localLoader), loaderMain, "nogui"}
+					if read(t, filepath.Join(dir, "fabric-server-launcher.properties")) != "serverJar=.fabric/server/26.3-server.jar\n" {
+						t.Fatal("wrong vanilla path")
+					}
+				}
+				if !slices.Equal(args, want) {
 					t.Fatal(args)
 				}
 			}
@@ -168,6 +197,34 @@ echo foo > libraries/net/neoforged/neoforge/21.1.265/unix_args.txt
 	must(t, err)
 	if !slices.Equal(args, []string{"@user_jvm_args.txt", "@" + argFile, "nogui"}) {
 		t.Fatal(args)
+	}
+}
+
+func TestFabricMissingPinnedLoaderAndLegacyMappings(t *testing.T) {
+	home, dst := t.TempDir(), filepath.Join(t.TempDir(), "loader.jar")
+	lib := fabricLibrary{Name: "net.fabricmc:fabric-loader:0.20.1", rel: "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar"}
+	shared := filepath.Join(home, "libraries", filepath.FromSlash(lib.rel))
+	put(t, shared, "a loader with a matching file name")
+	err := (serverRelease{}).localFabricLibrary(lib, home, dst)
+	if err == nil || !strings.Contains(err.Error(), shared) {
+		t.Fatal("expected a specific path and rejected checksum", err)
+	}
+	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+		t.Fatal("invalid copy remains", err)
+	}
+	tests := []struct {
+		files map[string]string
+		valid bool
+	}{
+		{map[string]string{"mappings/mappings.tiny": "v1\tofficial\tintermediary\n"}, true},
+		{map[string]string{"mappings/mappings.tiny": "wrong header\n"}, false},
+		{map[string]string{"mappings/mappings.tiny": "v1\tofficial\tintermediary\n", "extra.class": "unexpected code"}, false},
+	}
+	for _, tc := range tests {
+		put(t, dst, string(addonJar(t, tc.files)))
+		if err := verifyFabricMappings(dst, "1.21.1", "net.fabricmc:intermediary:1.21.1"); (err == nil) != tc.valid {
+			t.Fatal(tc.valid, err)
+		}
 	}
 }
 

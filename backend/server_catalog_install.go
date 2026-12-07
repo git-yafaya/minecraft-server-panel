@@ -61,6 +61,9 @@ func downloadServerArtifact(ctx context.Context, cacheRoot, dest string, file of
 }
 
 func (r serverRelease) download(ctx context.Context, dir, cacheRoot string, report func(downloadProgress)) error {
+	if r.Engine == "fabric" {
+		return r.downloadFabric(ctx, dir, cacheRoot, report)
+	}
 	var completed int64
 	fetch := func(name string, file officialFile, remaining int64) error {
 		var progress func(downloadProgress)
@@ -84,8 +87,6 @@ func (r serverRelease) download(ctx context.Context, dir, cacheRoot string, repo
 	}
 	var name string
 	switch r.Engine {
-	case "fabric":
-		name = filepath.Join(".fabric", "server", r.Game+"-server.jar")
 	case "paper":
 		var err error
 		name, r.vanilla.SHA256, err = paperVanillaCache(filepath.Join(dir, r.jar))
@@ -129,22 +130,8 @@ func (r serverRelease) install(ctx context.Context, dir, javaPath string, log io
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	jar := filepath.Join(dir, r.jar)
 	if r.Engine == "fabric" {
-		// Fabric Meta 动态启动 JAR 没有官方散列，核对其中声明的入口、游戏和加载器版本。
-		z, err := zip.OpenReader(jar)
-		if err != nil {
-			return nil, wrap("打开 Fabric 启动 JAR", err)
-		}
-		defer z.Close()
-		data, err := catalogJarEntry(z, "install.properties")
-		if err != nil {
-			return nil, wrap("读取 Fabric 启动 JAR", err)
-		}
-		p := parsePropertyFile(data).values
-		if jarMainClass(&z.Reader) != "net.fabricmc.installer.ServerLauncher" || p["game-version"] != r.Game || p["fabric-loader-version"] != r.Loader {
-			return nil, errors.New("Fabric 启动 JAR 声明与所选游戏或加载器不符")
-		}
+		return r.installFabric(dir)
 	}
 	if r.Engine != "neoforge" {
 		return []string{"-jar", r.jar, "nogui"}, nil
@@ -153,6 +140,7 @@ func (r serverRelease) install(ctx context.Context, dir, javaPath string, log io
 		return nil, errors.New("NeoForge 安装器需要已选择的 Java 绝对路径")
 	}
 	cmd := exec.CommandContext(ctx, javaPath, "-Djava.awt.headless=true", "-jar", r.jar, "--installServer")
+	configureInstallerProcess(cmd)
 	cmd.Dir = dir
 	bin := filepath.Dir(javaPath)
 	cmd.Env = append(os.Environ(), "JAVA_HOME="+filepath.Dir(bin), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))

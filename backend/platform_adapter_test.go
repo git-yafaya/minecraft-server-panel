@@ -215,3 +215,13 @@ func TestPlatformStartupIgnoresPlayerChat(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestOfflineFabricJavaVersionFromServerJar(t *testing.T) {
+	root := t.TempDir()
+	put(t, filepath.Join(root, "fabric-server-launcher.properties"), "serverJar=.fabric/server/minecraft_server.26.3.jar\n")
+	put(t, filepath.Join(root, ".fabric", "server", "minecraft_server.26.3.jar"), "")
+	build := (&panel{game: root}).configuredBuild()
+	if build.loader != "Fabric" || requiredJava(build.minecraft) != 25 {
+		t.Fatal(build)
+	}
+}

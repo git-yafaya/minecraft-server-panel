@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -231,27 +232,29 @@ func (m *instanceManager) create(ctx context.Context, c createServer, j *provisi
 	recorded := false
 	defer func() {
 		if recorded {
-			_ = os.Remove(m.stageRecordPath())
+			if err := os.Remove(m.stageRecordPath()); err != nil && !os.IsNotExist(err) {
+				log.Printf("未能清理创建记录：%v", err)
+			}
 		}
 	}()
-	var release serverRelease
-	var java javaRuntime
 	build := func(dir string) error {
 		if err := m.recordStage(dir, j.snapshot().ID); err != nil {
 			return err
 		}
 		recorded = true
-		var err error
-		release, err = resolveServerRelease(ctx, c.Type, c.Version, c.Loader)
+		release, err := resolveServerRelease(ctx, c.Type, c.Version, c.Loader)
 		if err != nil {
 			return err
+		}
+		if c.Type == "fabric" {
+			release.localInstances = m.store.recent()
 		}
 		if err = release.download(ctx, dir, filepath.Join(m.store.home, "downloads"), j.progress); err != nil {
 			return err
 		}
 		j.step("java")
 		major := max(requiredJava(c.Version), release.JavaMajor)
-		java, err = chooseJava(ctx, m.store.home, "", major)
+		java, err := chooseJava(ctx, m.store.home, "", major)
 		if err != nil {
 			java, err = installJava(ctx, m.store.home, major, j.progress)
 			if err != nil {
