@@ -42,6 +42,18 @@ async function panelRequest(path, options = {}) {
   return response;
 }
 
+async function showInFinder(button, target) {
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const response = await panelRequest('/api/finder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(target)});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || '无法打开访达');
+  } catch (error) { notice(error.message,true); }
+  finally { button.disabled = false; }
+}
+byId('revealBindingDir').onclick = event => showInFinder(event.currentTarget,{target:'directory'});
+
 const instanceDialog = byId('instanceDialog');
 let picking = false, setupTrigger;
 let inspected, pendingInstance;
@@ -318,6 +330,7 @@ async function loadInstances() {
     setupVisible(!active);
     switcher.disabled = !registry;
     byId('removeInstance').hidden = byId('editInstance').hidden = !registry || !active;
+    for (const id of ['revealBindingDir','revealCrash']) byId(id).hidden = !active || !registry?.canReveal;
     byId('savedSetup').hidden = active || !registry?.recent?.length;
     for (const el of document.querySelectorAll('.panel-version')) el.textContent = registry?.version || '—';
     setPath('dataLocation', registry?.database);

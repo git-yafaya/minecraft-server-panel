@@ -156,6 +156,7 @@ if (typeof document !== 'undefined') (() => {
   }
   async function load() {
     clearTimeout(poll); reading?.abort();
+    byId('newSchedule').hidden = !current() || !byId('scheduleRows').children.length;
     if (!current()) { closeMenu(); return; }
     const req = new AbortController(); reading = req;
     try {
@@ -172,7 +173,8 @@ if (typeof document !== 'undefined') (() => {
         const list = byId('scheduleRows');
         list.replaceChildren(...rows);
         list.dataset.maintenance = plans.find(([,action]) => action === 'cancel-empty-restart')?.[0].id || '';
-        byId('scheduleEmpty').hidden = Boolean(rows.length); byId('scheduleTable').hidden = !rows.length;
+        byId('scheduleEmpty').hidden = Boolean(rows.length);
+        byId('scheduleTable').hidden = byId('newSchedule').hidden = !rows.length;
         if (panelData) drawMaintenancePlan(panelData);
       }
     } catch (error) { if (!req.signal.aborted) setText('scheduleStatus',error.message); }

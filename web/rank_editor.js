@@ -28,7 +28,7 @@ function drawOps(ops, ranks, world) {
     : ranks.ready ? 'FTB Ranks 已连接' : panelData.game.online ? '等待权限桥接同步' : ranks.message;
   setText('rankStatus', status);
   byId('rankStatus').title = ranks.message || '';
-  byId('rankExtensionLink').hidden = !connected || (canRank && ranks.ready);
+  byId('rankExtensionLink').hidden = !connected || !addonKindsFor(panelData.identity?.platform).includes('mods') || (canRank && ranks.ready);
   if (byId('rankDialog').open) refreshRankSave();
   const key = JSON.stringify([ops, ranks.members, canRank]);
   for (const button of byId('ops').querySelectorAll('[data-revoke]')) {

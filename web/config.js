@@ -33,6 +33,17 @@ const bedrockPropertySpec = new Map([
   ['hardcore',['极限模式','switch']]
 ]);
 function propertyFieldsFor(edition) { return edition === 'bedrock' ? bedrockPropertySpec : javaPropertySpec; }
+const commonPropertyKeys = new Set(['motd','server-name','max-players','difficulty','gamemode','online-mode','white-list','allow-list','pvp','server-port']);
+for (const id of ['propertyFrequent','propertyOther']) {
+  const group = byId(id), key = 'mc-panel.' + id;
+  try {
+    const value = localStorage.getItem(key);
+    if (value !== null) group.open = value === '1';
+  } catch { /* 保留页面的默认展开状态。 */ }
+  group.addEventListener('toggle',() => {
+    try { localStorage.setItem(key,group.open ? '1' : '0'); } catch { /* 本页仍能折叠。 */ }
+  });
+}
 const livePropertyRules = {gamemode:'mode',difficulty:'difficulty','allow-flight':'allowFlight'};
 const propertyControls = new Map();
 let propertyEdition, propertyData, propertyNextRead = 0, loadingProperties = false, savingProperties = false, propertiesSaved = false;
@@ -87,18 +98,23 @@ function installPropertyData(data) {
   if (!data || typeof data.revision !== 'string' || !data.values || !Array.isArray(data.writeOnly)) throw Error('属性数据不完整，请重新载入。');
   propertyData = data;
   propertyControls.clear();
-  const main = [], switches = [], other = [];
+  const common = {fields:[], switches:[]}, advanced = {fields:[], switches:[]}, other = [];
   const propertySpec = propertyFieldsFor(data.edition);
   for (const [key, spec] of propertySpec) {
     if (!Object.hasOwn(data.values,key)) continue;
-    (spec[1] === 'switch' ? switches : main).push(createPropertyField(key,data.values[key],false,spec));
+    const group = commonPropertyKeys.has(key) ? common : advanced;
+    const fields = spec[1] === 'switch' ? group.switches : group.fields;
+    fields.push(createPropertyField(key,data.values[key],false,spec));
   }
   const keys = [...Object.keys(data.values).filter(key => !propertySpec.has(key)), ...data.writeOnly].sort();
   for (const key of keys) other.push(createPropertyField(key,data.values[key] ?? '',data.writeOnly.includes(key)));
-  byId('propertyCommon').replaceChildren(...main);
-  byId('propertySwitches').replaceChildren(...switches);
+  byId('propertyCommon').replaceChildren(...common.fields);
+  byId('propertySwitches').replaceChildren(...common.switches);
+  byId('propertyAdvanced').replaceChildren(...advanced.fields);
+  byId('propertyAdvancedSwitches').replaceChildren(...advanced.switches);
   byId('propertyExtras').replaceChildren(...other);
-  byId('propertyOther').hidden = !other.length;
+  byId('propertyFrequent').hidden = !common.fields.length && !common.switches.length;
+  byId('propertyOther').hidden = !advanced.fields.length && !advanced.switches.length && !other.length;
 }
 
 async function readProperties(force = false) {
@@ -124,7 +140,8 @@ function paintPropertyPanel() {
   if (propertyEdition !== profile.edition) {
     propertyEdition = profile.edition;
     propertyData = undefined; propertyControls.clear(); propertiesSaved = false; propertyNextRead = 0;
-    for (const id of ['propertyCommon','propertySwitches','propertyExtras']) byId(id).replaceChildren();
+    for (const id of ['propertyCommon','propertySwitches','propertyAdvanced','propertyAdvancedSwitches','propertyExtras']) byId(id).replaceChildren();
+    byId('propertyFrequent').hidden = byId('propertyOther').hidden = true;
   }
   const changes = propertyChanges(), dirty = Object.keys(changes).length > 0;
   const {game, world} = panelData;
@@ -148,17 +165,14 @@ function paintPropertyPanel() {
   byId('propertyDiscard').hidden = byId('propertySave').hidden = !dirty;
   byId('propertyDiscard').disabled = savingProperties;
   byId('propertySave').disabled = busy || !dirty || conflict;
-  byId('propertyRestart').hidden = !propertiesSaved || !game.processActive || dirty;
-  byId('propertyRestart').disabled = busy || !game.online || !managed(game);
   setText('propertyFeedback',conflict ? '请放弃草稿，再到「游戏规则」修改。' :
-    dirty ? '有未保存的属性修改' : propertiesSaved ? '服务端属性已保存，重启后生效。' : '');
+    dirty ? '有未保存的属性修改' : propertiesSaved ? (game.processActive ? '属性已保存，重启后生效。' : '属性已保存，下次开服生效。') : '');
   syncUnloadGuard();
 }
 
 byId('propertyPanel').oninput = byId('propertyPanel').onchange = paintPropertyPanel;
 byId('propertyReload').onclick = () => readProperties(true);
 byId('propertyDiscard').onclick = () => { installPropertyData(propertyData); paintPropertyPanel(); };
-byId('propertyRestart').onclick = () => document.querySelector('[data-power="restart-server"]').click();
 byId('propertyPanel').onsubmit = async event => {
   event.preventDefault();
   if (byId('propertySave').disabled || !event.currentTarget.reportValidity()) return;

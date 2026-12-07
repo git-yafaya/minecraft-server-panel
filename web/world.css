@@ -89,9 +89,11 @@
 .config-grid input[readonly], .config-grid small { color: var(--muted); }
 .config-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 24px; }
 .config-switches .world-switch { border-top: 1px solid var(--line); padding-block: 8px; }
-#propertyExtras { margin-top: 12px; }
+#propertyFields .disclosure-body { display: grid; gap: 12px; padding-top: 12px; }
+#propertyFields .disclosure-body > :empty { display: none; }
 #propertyRulesLink { justify-self: start; }
 .config-list-scroll { overflow: auto; }
+.config-list-scroll:has(> table[hidden]) { display: none; }
 #gameList { width: 100%; }
 #gameList td { overflow-wrap: anywhere; }
 #gameList td:last-child { text-align: end; width: 1%; }

@@ -256,13 +256,28 @@ function updateTrendSelection() {
 }
 
 function drawTrend() {
+  const key = monitorSegmentValue('trendMetrics'), metric = trendMetrics[key];
+  const samples = trendData?.samples || [], event = trendData?.warning;
+  const readings = samples.filter(row => Number.isFinite(row[key]));
+  const empty = Boolean(trendData && !event && !readings.length);
+  byId('trendEmpty').hidden = !empty;
+  setText('trendEmpty',empty ? '所选时段没有记录' : '');
+  byId('trendPlot').hidden = empty;
+  byId('trendStatus').hidden = empty && !trendError;
+  if (empty) {
+    byId('sampleRow').hidden = true;
+    trendPlotKey = trendScale = null;
+    return;
+  }
   const bounds = chart.getBoundingClientRect();
   const width = Math.round(bounds.width), height = Math.round(bounds.height);
   if (!width || !height) return;
-  const key = monitorSegmentValue('trendMetrics');
-  const metric = trendMetrics[key], rows = trendData?.samples || [], event = trendData?.warning;
+  // 首尾的停服占位不算有效覆盖，中间的缺测仍保留断线。
+  const sparse = !event && readings.length > 0 && readings.length <= 5;
+  const rows = sparse ? samples.filter(row => row.at >= readings[0].at && row.at <= readings.at(-1).at) : samples;
   const values = rows.map(row => Number.isFinite(row[key]) ? row[key] / metric.divisor : null);
-  const first = trendData?.start ?? rows[0]?.at, last = trendData?.end ?? rows.at(-1)?.at;
+  const first = sparse ? rows[0].at : trendData?.start ?? rows[0]?.at;
+  const last = sparse ? rows.at(-1).at : trendData?.end ?? rows.at(-1)?.at;
   const signature = JSON.stringify([width, height, key, rows.map(row => row.at), values, first, last,
     event?.at, trendData?.firstSampleAt, trendData?.interval, Boolean(trendData), trendError]);
   if (trendPlotKey === signature) return;
@@ -276,6 +291,7 @@ function drawTrend() {
     '所选时段暂无' + (key === 'tps' ? ' TPS ' : metric.label) + '读数';
   const beforeSampling = event && !rows.length && trendData.firstSampleAt > trendData.end;
   if (beforeSampling) stats = '告警时尚无采样';
+  if (sparse) stats += ' · 实际覆盖 ' + ((last - first) / 1000).toLocaleString('zh-CN',{maximumFractionDigits:2}) + ' 秒';
   byId('trendStats').title = beforeSampling ? '最早的采样在 ' + trendDate.format(trendData.firstSampleAt) : '';
   setText('trendStats', stats);
   chart.setAttribute('aria-label', metric.label + (key === 'tps' ? ' 趋势，' : '趋势，') + stats);
@@ -501,6 +517,7 @@ async function updateMonitorView() {
   } catch (error) {
     if (trendRequest !== request) return;
     trendError = repeat ? '暂时无法读取性能记录，稍后自动重试' : error.message;
+    byId('trendStatus').hidden = false;
     setText('trendStatus', trendError);
     if (tab === 'lag' && !focused) setText('lagCount', trendError);
     if (!trendData) {
@@ -526,7 +543,9 @@ for (const [group, key, initial] of [['trendWindows', 'minutes', '60'], ['trendM
   };
 }
 function selectSample(index) {
-  const at = !trendData.warning && index === trendData.samples.length - 1 ? null : trendData.samples[index].at;
+  const rows = trendScale?.rows;
+  if (!rows?.[index]) return;
+  const at = !trendData.warning && index === rows.length - 1 ? null : rows[index].at;
   if (selectedAt === at) return;
   selectedAt = at;
   updateTrendSelection();
@@ -538,10 +557,9 @@ byId('expandLog').onclick = event => {
   drawIncidentLog(true);
 };
 function trackSample(clientX) {
-  const rows = trendData?.samples;
+  const rows = trendScale?.rows;
   if (!rows?.length) return;
   const bounds = chart.getBoundingClientRect();
-  if (!trendScale) return;
   const {left, right, first, last} = trendScale;
   const fraction = Math.max(0, Math.min(1, (clientX - bounds.left - left) / (right - left)));
   selectSample(nearestSample(rows, first + fraction * (last - first)));

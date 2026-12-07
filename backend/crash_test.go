@@ -248,6 +248,47 @@ func TestCrashRejectsLinkedFilesAndDirectories(t *testing.T) {
 	}
 }
 
+func TestFinderTargets(t *testing.T) {
+	game, err := instanceDirectory(t.TempDir())
+	must(t, err)
+	put(t, filepath.Join(game, "crash-reports", "sample #1.txt"), "example")
+	put(t, filepath.Join(game, "hs_err_pid88.log"), "example")
+	for _, tc := range []struct {
+		request object
+		args    []string
+	}{
+		{object{"target": "directory"}, []string{"-a", "Finder", game}},
+		{object{"target": "report", "id": "minecraft/sample #1.txt"}, []string{"-R", filepath.Join(game, "crash-reports", "sample #1.txt")}},
+		{object{"target": "report", "id": "jvm/hs_err_pid88.log"}, []string{"-R", filepath.Join(game, "hs_err_pid88.log")}},
+	} {
+		args, err := finderArgs(game, tc.request)
+		if err != nil || !slices.Equal(args, tc.args) {
+			t.Fatalf("%v: %v %v", tc.request, args, err)
+		}
+	}
+	for _, request := range []object{
+		{"target": "directory", "dir": game}, {"target": "other"}, {"target": "report"},
+		{"target": "report", "id": game}, {"target": "report", "id": "minecraft/missing.txt"},
+		{"target": "report", "id": "x/sample.txt"},
+	} {
+		if _, err := finderArgs(game, request); err == nil {
+			t.Fatal("未拒绝无效访达目标", request)
+		}
+	}
+	linked := filepath.Join(game, "hs_err_pid99.log")
+	if err := os.Symlink(filepath.Join(game, "hs_err_pid88.log"), linked); err != nil {
+		t.Skip("宿主无法创建符号链接", err)
+	}
+	if _, err := finderArgs(game, object{"target": "report", "id": "jvm/hs_err_pid99.log"}); err == nil {
+		t.Fatal("接受了符号链接报告")
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	must(t, os.Symlink(game, alias))
+	if _, err := finderArgs(alias, object{"target": "directory"}); err == nil {
+		t.Fatal("接受了已被替换成链接的实例路径")
+	}
+}
+
 func TestCrashRunLifecycle(t *testing.T) {
 	game := t.TempDir()
 	must(t, os.Mkdir(filepath.Join(game, ".mc-panel"), 0700))

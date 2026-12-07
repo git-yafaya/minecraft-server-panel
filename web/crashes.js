@@ -151,8 +151,10 @@ if (typeof document !== 'undefined') (() => {
     byId('crashSummary').focus({preventScroll:true});
   }
   function renderRows(reports, returnId) {
+    byId('crashTable').hidden = !reports?.length;
+    byId('crashEmpty').hidden = !reports || reports.length !== 0;
     let returnLink;
-    byId('crashRows').replaceChildren(...reports.map(d => {
+    byId('crashRows').replaceChildren(...(reports || []).map(d => {
       const tr = make('tr'), summary = make('td'), link = make('a',d.summary || '查看报告');
       link.href = crashHash(d.id); link.title = link.textContent; summary.append(link);
       if (returnId === d.id) returnLink = link;
@@ -172,7 +174,7 @@ if (typeof document !== 'undefined') (() => {
     const returnId = current?.id;
     loading = request; current = null;
     byId('crashList').hidden = Boolean(id); byId('crashDetail').hidden = true;
-    renderRows([]);
+    renderRows(null);
     setText('crashStatus','正在读取报告……');
     try {
       const response = await panelRequest(id ? '/api/crashes/detail?' + new URLSearchParams({id}) : '/api/crashes',{signal:request.signal});
@@ -181,7 +183,7 @@ if (typeof document !== 'undefined') (() => {
       if (!response.ok) throw Error(data.error || '无法读取报告，请刷新后重试。');
       setText('crashStatus','');
       if (id) renderDetail(data,request.signal);
-      else { renderRows(data.reports,returnId); if (!data.reports.length) setText('crashStatus','暂无崩溃报告'); }
+      else renderRows(data.reports,returnId);
     } catch (error) {
       if (!request.signal.aborted) {
         setText('crashStatus',error.message);
@@ -199,6 +201,9 @@ if (typeof document !== 'undefined') (() => {
   query.oninput = () => { searchFrom = 0; findText(); };
   query.onkeydown = event => { if (event.key === 'Enter') findText(); };
   byId('crashNext').onclick = findText;
+  byId('revealCrash').onclick = event => {
+    if (current) return showInFinder(event.currentTarget,{target:'report',id:current.id});
+  };
   byId('copyCrash').onclick = async () => {
     const report = current;
     try { await navigator.clipboard.writeText(report.raw); notice(report.truncated ? '已复制报告节选' : '已复制完整报告'); }

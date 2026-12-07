@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -26,10 +27,16 @@ func TestInstanceMenuRequestsSavedPlatformOnDemand(t *testing.T) {
 	for _, query := range []string{"", "?versions=1"} {
 		rec := httptest.NewRecorder()
 		manager.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8765/api/instances"+query, nil))
-		var list struct{ Recent []instanceRecord }
+		var list struct {
+			Recent    []instanceRecord
+			CanReveal bool
+		}
 		must(t, json.Unmarshal(rec.Body.Bytes(), &list))
 		if rec.Code != 200 || len(list.Recent) != 1 || list.Recent[0].Dir != dir {
 			t.Fatalf("实例列表 %d: %+v", rec.Code, list)
+		}
+		if list.CanReveal != (runtime.GOOS == "darwin") {
+			t.Fatal("访达入口与面板主机不一致")
 		}
 		got := list.Recent[0].Identity
 		if query == "" {
@@ -88,6 +95,15 @@ func TestSwitchKeepsPendingWorkAndRejectsPreviousTab(t *testing.T) {
 		m.ServeHTTP(res, req)
 		if res.Code != http.StatusPreconditionFailed {
 			t.Fatalf("stale request: %d %s", res.Code, res.Body.String())
+		}
+		req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/finder", strings.NewReader(`{"target":"report","id":"missing"}`))
+		req.Header.Set("Origin", "http://127.0.0.1:8765")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-MC-Instance", url.PathEscape(a.Dir))
+		res = httptest.NewRecorder()
+		m.ServeHTTP(res, req)
+		if res.Code != http.StatusPreconditionFailed {
+			t.Fatalf("旧页的访达请求未被拒绝: %d", res.Code)
 		}
 	}()
 	m.releaseIdle()

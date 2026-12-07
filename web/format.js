@@ -26,9 +26,10 @@ function platformVersion(identity) {
 }
 
 function setPlatformVersion(element, identity) {
-  const label = platformVersion(identity) || '—', full = identity?.software || '';
-  if (element.textContent !== label) element.textContent = label;
+  const label = platformVersion(identity), full = identity?.software || '';
+  if (element.textContent !== (label || '—')) element.textContent = label || '—';
   if (element.title !== full) element.title = full;
+  return label;
 }
 
 // 整数计数保留精确的零。连续量的已采样零与 null 分别显示。

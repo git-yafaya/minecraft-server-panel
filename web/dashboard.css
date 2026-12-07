@@ -10,7 +10,8 @@
 .dash-software { padding:2px 6px; border-radius:6px; color:var(--muted); background:var(--surface-2); font-weight:500; }
 #controlHint:not([hidden]) { margin-top:8px; }
 .dash-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr)); gap:16px; }
-.dash-metric { display:grid; grid-template-rows:auto auto 32px; gap:8px; overflow:hidden; padding-bottom:0; }
+.dash-metric { display:grid; gap:8px; overflow:hidden; padding-bottom:0; }
+.dash-metric:has(.metric-trend[hidden]) { padding-bottom:16px; }
 .dash-metric h3 { color:var(--muted); font-size:12px; font-weight:500; }
 .metric-abbr { margin-left:2px; }
 .metric-value { display:flex; align-items:baseline; gap:6px; }

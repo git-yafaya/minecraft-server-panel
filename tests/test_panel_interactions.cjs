@@ -342,7 +342,7 @@ async function checkAddons() {
     require(get('addonsNav').textContent === '模组与插件','混合端导航');
     get('addonsNav').click(); await wait(100);
     const rows = get('addonRows');
-    require(get('addonCount').textContent === '3 个模组' && get('addonAvailable').textContent === '2' && get('addonDisabled').textContent === '1','分段文件计数');
+    require(get('addonTotal').textContent === '3' && get('addonAvailable').textContent === '2' && get('addonDisabled').textContent === '1','分段文件计数');
     require(get('addonChecked').textContent.includes('5 分钟前') && !window.addonCalls.some(([url]) => url.endsWith('/check')),'进入页面显示缓存且不请求检查');
     get('addonFilters').querySelector('[value=available]').click(); await wait(50);
     require(rows.rows.length === 2 && !rows.textContent.includes('Stable'),'仅显示可更新文件');
@@ -372,7 +372,7 @@ async function checkAddons() {
     get('confirmCancel').click(); await wait(40);
     require(get('addonResults').textContent.includes('已跳过') && window.addonCalls.filter(([url]) => url.includes('upload')).length === 1,'取消替换未重传');
     get('addonKinds').querySelector('[value=plugins]').click(); await wait(80);
-    require(rows.textContent.includes('暂无插件 JAR') && get('addonCheck').disabled,'切换到空插件目录');
+    require(!get('addonEmpty').hidden && get('addonEmpty').textContent === '暂无插件 JAR' && get('addonTable').hidden && get('addonFilterBar').hidden && !get('addonUpload').disabled,'切换到空插件目录');
     get('addonKinds').querySelector('[value=mods]').click(); await wait(80);
     window.fixture.state.game.online = window.fixture.state.game.processActive = true;
     await wait(1700);
@@ -431,7 +431,7 @@ async function checkConfig() {
     check(prop('motd').value==='新的公告' && !get('propertySave').disabled,'轮询应保留属性草稿');
     get('propertySave').click(); await wait(80);
     check(Object.keys(window.configWrites[0].changes).join() === 'motd' && window.configWrites[0].revision === '1','只提交发生变化的字段和原版本');
-    check(visible(get('propertyRestart')) && get('propertyFeedback').textContent.includes('重启后生效'),'已保存设置提供重启');
+    check(visible(document.querySelector('[data-power="restart-server"]')) && get('propertyFeedback').textContent.includes('重启后生效'),'保存后可从页头重启');
     location.hash='players?tab=lists&list=ops'; await wait(80);
     check(get('listRows').textContent.includes('Alex') && get('listRows').textContent.includes('3') && !visible(get('listLevelRow')),'在线 OP 名单和等级');
     check(get('listRows').querySelector('.player-identity .dash-avatar').textContent === 'A' && get('listRows').querySelector('td:last-child button.ghost') && !get('listHead').textContent.includes('操作'),'名单头像和行末移除按钮');
@@ -447,7 +447,7 @@ async function checkConfig() {
     get('confirmAccept').click(); await wait(70);
     check(get('listRows').textContent.includes('测试原因') && get('listRows').textContent.includes('永久') && window.configWrites.at(-1).running===false,'离线封禁展示原因期限');
     location.hash='world'; await wait(70);
-    check(visible(prop('difficulty')) && visible(prop('allow-flight')) && !visible(get('propertyRestart')),'离线可以编辑同一个配置项');
+    check(visible(prop('difficulty')) && visible(prop('allow-flight')) && !visible(document.querySelector('[data-power="restart-server"]')),'离线可以编辑同一个配置项');
     state.compatibility.edition='bedrock'; state.compatibility.capabilities={players:true}; await poll();
     location.hash='players?tab=lists'; await wait(70);
     check(!visible(get('listPanel')) && !visible(get('playerTabs').querySelector('[value=lists]')),'基岩版隐藏 Java 名单');

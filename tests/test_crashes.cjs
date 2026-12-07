@@ -70,7 +70,7 @@ function crashView(detail, installed) {
   byId('workspace').dataset.view = 'diagnostics';
   byId('crashCauseTemplate').content = {firstElementChild:make('li')};
   load('crashes');
-  return {window,location,document,byId};
+  return {window,location,document,byId,ctx};
 }
 
 test('报告列表到诊断详情可定位模组、跳转设置、展开栈和搜索原文', async () => {
@@ -82,12 +82,17 @@ test('报告列表到诊断详情可定位模组、跳转设置、展开栈和�
       {kind:'client',title:'客户端类',advice:'检查适用端。',evidence:['client'],mods:[{id:'ui_mod'}]}],
     suspectedMods:[{id:'ui_mod',name:'UI',version:'1',jar:'old.jar'},{jar:'missing.jar'}]};
   const installed = [{id:'ui_mod',name:'UI',file:'改名 #1.jar.disabled',logo:'/api/addons/logo?kind=mods',enabled:false}];
-  const {window,location,document,byId} = crashView(detail,installed);
+  const {window,location,document,byId,ctx} = crashView(detail,installed);
   await window.updateCrashView();
   const row = byId('crashRows').firstElementChild, time = row.children[0].firstElementChild, link = row.children[2].firstElementChild;
   assert.equal(link.title,detail.summary); assert.match(time.textContent,/^今天 /); assert.ok(time.title.includes(String(new Date().getFullYear())));
   row.onclick({target:row.children[0]}); assert.equal(document.clicked,link);
   location.hash = link.href; await window.updateCrashView(); await new Promise(setImmediate);
+  const reveal = byId('revealCrash');
+  ctx.showInFinder = (button,target) => {
+    assert.equal(button,reveal); assert.deepEqual({...target},{target:'report',id:detail.id});
+  };
+  await reveal.onclick({currentTarget:reveal});
   assert.equal(document.focused,byId('crashSummary')); assert.equal(document.focused.title,detail.summary);
   const causes = byId('crashCauses').querySelector('ul').children;
   assert.equal(causes[0].querySelector('blockquote').textContent,'reported');

@@ -57,12 +57,16 @@ function drawInstanceDetails({identity,world}) {
   setText('serverName', name);
   byId('switchInstance').setAttribute('aria-label', '切换服务端，当前为「' + name + '」');
   setPlatformVersion(byId('version'), identity);
-  setPlatformVersion(byId('bindingSoftware'), identity);
+  const software = byId('bindingSoftware');
+  software.parentElement.hidden = !setPlatformVersion(software, identity);
   for (const [id,value] of Object.entries({
-    bindingName:identity.name, bindingPack:identity.packName, bindingPackVersion:identity.packVersion,
+    bindingName:name, bindingPack:identity.packName, bindingPackVersion:identity.packVersion,
     bindingEdition:editionNames[profile?.edition || 'java'],
     bindingEntry:profile?.entry
-  })) setText(id, value || '—');
+  })) {
+    setText(id, value || '');
+    byId(id).parentElement.hidden = !value;
+  }
   setPath('bindingDir', world.directory);
   document.title = (identity.name || 'Minecraft') + ' · ' + byId('viewTitle').textContent;
 }

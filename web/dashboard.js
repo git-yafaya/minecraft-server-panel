@@ -80,7 +80,9 @@ function dashboardUptime(seconds) {
     setText('dashboardPack', pack);
     byId('dashboardPack').hidden = !pack;
     const running = game.online || game.processActive;
-    setText('dashboardUptime', running ? '运行时长 ' + dashboardUptime(game.uptimeSeconds) : '已停服');
+    const uptime = running && Number.isFinite(game.uptimeSeconds) && game.uptimeSeconds >= 0;
+    byId('dashboardUptime').hidden = !uptime;
+    setText('dashboardUptime', uptime ? '运行时长 ' + dashboardUptime(game.uptimeSeconds) : '');
     const hint = game.processActive && game.managed === false ? '服务端由其他控制台运行' :
       game.processActive && !game.online ? '正在等待服务端响应' : '';
     setText('controlHint', hint);
@@ -112,7 +114,9 @@ function dashboardUptime(seconds) {
       write(unit, suffix);
       const severity = dashboardSeverity(key, raw);
       if (card.dataset.severity !== severity) card.dataset.severity = severity;
-      const noteText = !game ? '未同步' : !game.online ? unavailableGameMessage(game, key === 'players' ? '显示在线玩家' : '显示读数') :
+      const stopped = game && !game.online && game.processActive === false && game.state !== 'starting';
+      note.parentElement.hidden = Boolean(stopped);
+      const noteText = !game ? '未同步' : stopped ? '' : !game.online ? unavailableGameMessage(game, key === 'players' ? '显示在线玩家' : '显示读数') :
         !valid ? '暂无读数' : plotted ? '' : trendError ? '趋势未同步' : '等待采样';
       write(note, noteText);
       path.ownerSVGElement.toggleAttribute('hidden', !game?.online || !plotted);
@@ -120,7 +124,7 @@ function dashboardUptime(seconds) {
       const source = key === 'players' ? (game?.countSource || '服务端状态协议') :
         game?.performance?.[key === 'rssMiB' ? 'rssSource' : key + 'Source'];
       const period = Number.isFinite(game?.uptimeSeconds) && game.uptimeSeconds < 900 ? '本次开服以来' : '最近 15 分钟';
-      const title = [meaning || period, valid && source ? '来源：' + source : ''].filter(Boolean).join(' · ');
+      const title = game?.online ? [meaning || period, valid && source ? '来源：' + source : ''].filter(Boolean).join(' · ') : '';
       if (card.title !== title) card.title = title;
     }
     if (redraw) { drawnSeries = series; drawnStart = start; }
@@ -179,7 +183,7 @@ function dashboardUptime(seconds) {
 
   function render() {
     if (current) drawIdentity(current);
-    else if (current === null) { setText('dashboardUptime', '运行时长 —'); byId('controlHint').hidden = true; }
+    else if (current === null) { byId('dashboardUptime').hidden = true; byId('controlHint').hidden = true; }
     const schedule = current?.nextSchedule, item = byId('dashboardSchedule');
     item.hidden = !schedule;
     if (schedule) {

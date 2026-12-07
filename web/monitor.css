@@ -72,6 +72,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .rank-choice input { margin:0; }
 
 .trend-plot { margin:0; min-width:0; }
+#trendEmpty { padding-block:20px; text-align:center; }
 #trendChart { display:block; width:100%; height:clamp(172px,26vh,268px); cursor:crosshair; touch-action:pan-y; overflow:visible; }
 .trend-axes text { fill:var(--muted); font:11px var(--mono); }
 .chart-grid { stroke:var(--line); opacity:.42; }

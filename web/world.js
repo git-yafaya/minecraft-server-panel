@@ -458,23 +458,16 @@ byId('backupList').onclick = async event => {
 
 const extensionLabels = {connected:'已连接',missing:'未安装',waiting:'待同步',offline:'待开服',unsupported:'不适用',unknown:'待检测',fault:'未就绪'};
 function drawExtensions(data) {
-  const java = !profile || profile.edition === 'java';
-  byId('extensionList').hidden = !java;
-  const platform = data.identity?.platform;
-  byId('extensionGuide').hidden = !java || platform === 'vanilla' || addonKindsFor(platform)[0] === 'plugins';
-  if (!java) {
-    worldMessage('extensionStatus','不适用 · 当前服务端不运行 Java 桥接。');
-    return;
-  }
+  const modPlatform = (!profile || profile.edition === 'java') && addonKindsFor(data.identity?.platform).includes('mods');
   const states = data.extensions;
-  const hint = !connected ? '等待面板重连。' : !states ? '尚未收到完整扩展状态。' :
-    Object.values(states).includes('offline') ? '开服后检测连接。' :
-    Object.values(states).includes('waiting') ? '等待游戏侧桥接同步。' : '';
-  worldMessage('extensionStatus',hint);
   const caps = profile?.capabilities || {};
   const live = {network:Boolean(data.game.network),rules:Boolean(data.world.rules),ranks:data.ranks?.ready,chunky:data.chunky?.ready};
+  let applicable = false;
   for (const row of byId('extensionList').querySelectorAll('[data-extension]')) {
     const key = row.dataset.extension, flag = key === 'network' ? (caps.playerNetwork ?? caps.rules) : caps[key];
+    row.hidden = !modPlatform || states?.[key] === 'unsupported';
+    if (row.hidden) continue;
+    applicable = true;
     const fallback = live[key] ? 'connected' : flag === false ? 'missing' : flag === true && !data.game.online ? 'offline' : 'unknown';
     const state = connected ? states?.[key] || fallback : 'unknown';
     const badge = row.querySelector('.extension-state');
@@ -482,6 +475,12 @@ function drawExtensions(data) {
     const label = extensionLabels[state] || extensionLabels.unknown;
     if (badge.textContent !== label) badge.textContent = label;
   }
+  byId('extensionsSection').hidden = !applicable;
+  if (!applicable) return;
+  const hint = !connected ? '等待面板重连。' : !states ? '尚未收到完整扩展状态。' :
+    Object.values(states).includes('offline') ? '开服后检测连接。' :
+    Object.values(states).includes('waiting') ? '等待游戏侧桥接同步。' : '';
+  worldMessage('extensionStatus',hint);
 }
 
 function paintWorldViews() {

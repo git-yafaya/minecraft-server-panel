@@ -9,7 +9,7 @@ function page(platform) {
   const nodes = new Map(), gates = [];
   function make(tag, text = '', className = '') {
     return {
-      tag, textContent:text, className, value:'', dataset:{}, children:[], options:[], attrs:new Map(), events:{},
+      tag, textContent:text, className, value:'', dataset:{}, children:[], options:[], attrs:new Map(), events:{}, parentElement:{},
       classList:{toggle() {}}, style:{}, get cells() { return this.children; },
       get firstElementChild() { return this.children[0]; },
       append(...items) { this.children.push(...items); },
@@ -114,6 +114,12 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
   for (const id of ['dashboardSoftware','version','bindingSoftware']) {
     assert.equal(byId(id).textContent,'Paper 1.21.1 · #133'); assert.equal(byId(id).title,data.identity.software);
   }
+  for (const id of ['bindingPack','bindingPackVersion','bindingEntry']) assert.equal(byId(id).parentElement.hidden,true);
+  for (const [packName,packVersion] of [['测试包',''],['','2.0'],['测试包','2.0'],['','']]) {
+    Object.assign(data.identity,{packName,packVersion}); ctx.drawInstanceDetails(data);
+    assert.equal(byId('bindingPack').parentElement.hidden,!packName);
+    assert.equal(byId('bindingPackVersion').parentElement.hidden,!packVersion);
+  }
   for (const [online,count,expected] of [[false,null,'服务端未响应'],[true,null,'在线人数未知'],
     [true,1,'服务端未返回玩家名'],[true,0,'暂无在线玩家']]) {
     assert.equal(ctx.emptyRosterMessage({online,count}),expected);
@@ -143,7 +149,11 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
     Object.assign(data.game,{state,processActive:state !== 'offline'});
     ctx.window.drawDashboard(data,[]);
     assert.equal(byId('dashboardPlayerList').querySelector('.dash-empty').textContent,roster);
-    assert.deepEqual(cards.map(c => c.querySelector('.metric-trend span').textContent),[roster,metric,metric,metric]);
+    assert.deepEqual(cards.map(c => c.querySelector('.metric-trend span').textContent),state === 'offline' ? ['','','',''] : [roster,metric,metric,metric]);
+    if (state === 'offline') {
+      assert.equal(byId('dashboardUptime').hidden,true);
+      assert.ok(cards.every(c => c.title === '' && c.querySelector('small').textContent === ''));
+    }
     assert.ok(cards.every(c => c.querySelector('strong').textContent === '—'));
   }
 });
@@ -163,6 +173,58 @@ test('玩家表在人数不变时也会刷新停服、开服中和未响应提�
     ctx.drawPlayers(data.game);
     assert.equal(byId('players').firstElementChild.cells[0].textContent,message);
   }
+});
+
+test('诊断图不把停服占位当读数，少量样本按实际首尾绘制和选择', () => {
+  const {ctx,byId,make,load,run} = page('paper');
+  ctx.document.createElementNS = (_,tag) => make(tag);
+  ctx.bindSampleSlider = () => () => {};
+  ctx.monitorSegmentValue = () => 'tps';
+  ctx.ResizeObserver = class { observe() {} };
+  ctx.profile = {edition:'java'};
+  byId('networkHistory').hidden = true;
+  byId('trendChart').getBoundingClientRect = () => ({width:300,height:160,left:0});
+  load('monitor');
+  const paint = samples => {
+    ctx.readings = samples; run('trendData = {samples:readings,interval:15,start:0,end:3600000}; drawTrend()');
+  };
+  for (const samples of [[],[{at:1000,tps:null}]]) {
+    paint(samples);
+    assert.equal(byId('trendEmpty').textContent,'所选时段没有记录');
+    for (const id of ['trendPlot','sampleRow','trendStatus']) assert.equal(byId(id).hidden,true,id);
+  }
+  paint([{at:1000,tps:null},{at:20000,tps:20}]);
+  assert.equal(byId('trendPlot').hidden,false); assert.equal(byId('trendEmpty').hidden,true);
+  assert.match(byId('trendStats').textContent,/1 个样本 · 实际覆盖 0 秒/);
+  assert.equal(run('trendScale.x(20000)'),162);
+  paint([{at:1000,tps:null},{at:20000,tps:18},{at:35000,tps:null},{at:54000,tps:20},{at:70000,tps:null}]);
+  assert.match(byId('trendStats').textContent,/2 个样本 · 实际覆盖 34 秒/);
+  assert.equal(run('trendScale.x(20000)'),36); assert.equal(run('trendScale.x(54000)'),288);
+  assert.ok(!run("trendTrace.getAttribute('d')").includes('L'));
+  run('trackSample(36)'); assert.equal(run('selectedAt'),20000);
+  run('selectSample(1)'); assert.match(byId('trendReading').textContent,/无读数/);
+  run('trackSample(288)'); assert.equal(run('selectedAt'),null);
+  paint(Array.from({length:5},(_,i) => ({at:20000+i*15000,tps:20})));
+  assert.match(byId('trendStats').textContent,/5 个样本 · 实际覆盖 60 秒/);
+  paint(Array.from({length:6},(_,i) => ({at:20000+i*15000,tps:20})));
+  assert.doesNotMatch(byId('trendStats').textContent,/实际覆盖/);
+  assert.equal(run('trendScale.first'),0); assert.equal(run('trendScale.last'),3600000);
+});
+
+test('设置的访达按钮只请求已绑定目录并在失败时恢复可用', async () => {
+  const {ctx,load,byId} = page('fabric');
+  load('instances');
+  const messages = [], requests = [];
+  ctx.notice = (message,error) => messages.push([message,error]);
+  ctx.panelRequest = async (url,options) => {
+    requests.push([url,options.method,JSON.parse(options.body)]);
+    return {ok:false,json:async () => ({error:'服务端目录已变化'})};
+  };
+  const button = byId('revealBindingDir');
+  await button.onclick({currentTarget:button});
+  assert.deepEqual(requests,[['/api/finder','POST',{target:'directory'}]]);
+  assert.deepEqual(messages,[['服务端目录已变化',true]]); assert.equal(button.disabled,false);
+  assert.match(web('index.html'),/id="revealBindingDir"[^>]*aria-label="在访达中显示服务端目录"/);
 });
 
 test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的文件目录与空状态', async () => {
@@ -185,20 +247,38 @@ test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的�
     byId('extensionList').querySelectorAll = () => badges;
     data.extensions = {network:'missing',rules:'missing',ranks:'missing',chunky:'missing'};
     ctx.drawExtensions(data);
-    for (const row of badges) assert.equal(row.querySelector('.extension-state').textContent,'未安装');
-    assert.equal(byId('extensionGuide').hidden,platform === 'paper');
+    for (const row of badges) {
+      assert.equal(row.hidden,platform === 'paper');
+      if (!row.hidden) assert.equal(row.querySelector('.extension-state').textContent,'未安装');
+    }
+    assert.equal(byId('extensionsSection').hidden,platform === 'paper');
+    if (platform === 'fabric') {
+      data.extensions = Object.fromEntries(badges.map(row => [row.dataset.extension,'unsupported']));
+      ctx.drawExtensions(data); assert.equal(byId('extensionsSection').hidden,true);
+    }
     const requested = [];
     ctx.panelRequest = async url => { requested.push(url); return {ok:true,json:async () => ({items:[],updates:[]})}; };
     byId('workspace').dataset.view = 'addons';
     ctx.window.updateAddonView(); await new Promise(setImmediate);
     assert.deepEqual(requested,['/api/addons?kind=' + kind]);
-    assert.equal(byId('addonCount').textContent,'0 个' + noun);
-    assert.equal(byId('addonRows').children[0].cells[0].textContent,'暂无' + noun + ' JAR');
+    assert.equal(byId('addonEmpty').textContent,'暂无' + noun + ' JAR');
+    assert.equal(byId('addonRows').children.length,0);
+    for (const id of ['addonSearchLabel','addonCheck','addonFilterBar','addonTable']) assert.equal(byId(id).hidden,true,id);
+    for (const id of ['addonToolbar','addonEmpty']) assert.equal(byId(id).hidden,false,id);
     assert.equal(byId('addonCheck').disabled,true);
     assert.equal(byId('addonUpload').disabled,true);
     data.game.online = data.game.processActive = false; ctx.window.paintAddonControls();
     assert.equal(byId('addonUpload').disabled,false);
-    assert.equal(byId('addonRows').children[0].cells[0].textContent,'暂无' + noun + ' JAR，可拖入文件或点「上传」');
+    byId('addonFiles').click = () => requested.push('选择 JAR');
+    byId('addonUpload').onclick(); assert.equal(requested.at(-1),'选择 JAR');
+    byId('workspace').dataset.view = 'overview'; ctx.window.updateAddonView();
+    ctx.initialAvatar = () => byId('avatar');
+    ctx.panelRequest = async () => ({ok:true,json:async () => ({items:[{name:'示例',file:'test.jar',enabled:true,size:1}]})});
+    byId('workspace').dataset.view = 'addons'; ctx.window.updateAddonView(); await new Promise(setImmediate);
+    for (const id of ['addonSearchLabel','addonCheck','addonFilterBar','addonTable']) assert.equal(byId(id).hidden,false,id);
+    assert.equal(byId('addonEmpty').hidden,true);
+    byId('addonSearch').value = '不存在'; byId('addonSearch').oninput();
+    assert.equal(byId('addonRows').firstElementChild.cells[0].textContent,'没有匹配的文件');
   }
 });
 
@@ -332,6 +412,7 @@ test('计划页能安排一次空服重启、在等待行取消，停服和无�
   await button.onclick({currentTarget:button});
   await new Promise(setImmediate);
   const [row] = byId('scheduleRows').children;
+  assert.equal(byId('newSchedule').hidden,false); assert.equal(byId('scheduleEmpty').hidden,true);
   assert.equal(row.cells[3].textContent,'仅此一次'); assert.equal(row.cells[4].textContent,'等待玩家离开');
   assert.equal(byId('maintenanceCard').hidden,true);
   await row.cells.at(-1).firstElementChild.onclick();
@@ -339,6 +420,7 @@ test('计划页能安排一次空服重启、在等待行取消，停服和无�
   ctx.paintWorldViews();
   assert.deepEqual(requests,[['schedule-empty-restart','world'],['cancel-empty-restart','job']]);
   assert.equal(byId('scheduleRows').children.length,0); assert.equal(button.hidden,false);
+  assert.equal(byId('newSchedule').hidden,true); assert.equal(byId('scheduleEmpty').hidden,false);
   data.game.online = data.game.processActive = false; ctx.paintWorldViews();
   assert.equal(button.hidden,true);
   caps.players = false; ctx.paintWorldViews();

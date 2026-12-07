@@ -98,7 +98,7 @@
       }
     }
     list.querySelector('.hint')?.remove();
-    if (!next.entries.length) list.append(make('p', '暂无联机入口，可在设置中添加。', 'hint'));
+    if (!next.entries.length) list.append(make('p', '暂无联机入口', 'hint'));
     next.entries.forEach((entry, i) => {
       const existing = rows.get(entry.id), row = existing || createRow(entry);
       row.address.textContent = entry.address;

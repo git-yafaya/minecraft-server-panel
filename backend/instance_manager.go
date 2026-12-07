@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -335,7 +336,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 				recent[i].Identity = m.menuIdentity(record)
 			}
 		}
-		data := object{"active": m.active, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "states": states, "version": panelVersion}
+		data := object{"active": m.active, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "canReveal": runtime.GOOS == "darwin", "states": states, "version": panelVersion}
 		if session := m.sessions[m.active]; session != nil {
 			data["database"] = session.database
 		}

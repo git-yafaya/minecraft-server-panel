@@ -356,12 +356,20 @@ func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 		path := r.URL.Path
 		switch r.Method {
 		case http.MethodPost:
-			if (path != "/api/action" && path != "/api/probe" && path != "/api/routes") || r.URL.RawQuery != "" {
+			if (path != "/api/action" && path != "/api/probe" && path != "/api/routes" && path != "/api/finder") || r.URL.RawQuery != "" {
 				fail(404, "接口不存在")
 				return
 			}
 			b, ok := panelBody(w, r)
 			if !ok {
+				return
+			}
+			if path == "/api/finder" {
+				if err := showInFinder(r.Context(), p.game, b); err != nil {
+					fail(checkInput(err), err.Error())
+					return
+				}
+				respond(200, object{"message": "已在访达中显示"})
 				return
 			}
 			if path == "/api/probe" {

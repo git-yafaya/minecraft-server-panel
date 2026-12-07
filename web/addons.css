@@ -2,6 +2,8 @@
 .addon-search { flex:1; min-width:min(200px,100%); max-width:360px; }
 .addon-search input { width:100%; }
 .addon-toolbar>.row { margin-inline-start:auto; flex-wrap:wrap; }
+.addon-toolbar:has(#addonEmpty:not([hidden])) { justify-content:center; padding-block:12px; }
+.addon-toolbar:has(#addonEmpty:not([hidden]))>.row { margin-inline-start:0; }
 .addon-filters,.addon-links { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
 #addonChecked { margin-inline-start:auto; }
 #addonDrop[data-dragging] { outline:2px dashed var(--accent); outline-offset:-2px; }

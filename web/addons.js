@@ -64,12 +64,14 @@ if (typeof document !== 'undefined') (() => {
     if (!current()) return;
     setText('addonChecked',addonCheckedLabel(checkedAt));
     const stop = locked(), blocked = working || stop || !listed;
-    const key = [stop,working,listed].join('/');
+    const hasFiles = items.length > 0, empty = listed && !hasFiles;
+    const key = [stop,working,listed,hasFiles].join('/');
     if (!force && controlsKey === key) return;
     controlsKey = key;
-    const empty = !items.length && rows.firstElementChild?.cells[0];
-    if (empty?.colSpan === 5) empty.textContent = (kind === 'plugins' ? '暂无插件 JAR' : '暂无模组 JAR') +
-      (blocked ? '' : '，可拖入文件或点「上传」');
+    byId('addonToolbar').hidden = !listed && !hasFiles;
+    byId('addonEmpty').hidden = !empty;
+    setText('addonEmpty',kind === 'plugins' ? '暂无插件 JAR' : '暂无模组 JAR');
+    for (const id of ['addonSearchLabel','addonFilterBar','addonCheck','addonTable']) byId(id).hidden = !hasFiles;
     for (const el of [byId('addonUpload'), byId('addonTrash'), byId('addonUpdateAll'), byId('addonMenuUpdate'), byId('addonDetailUpdate'), ...rows.querySelectorAll('[data-stop]')]) {
       el.disabled = blocked;
       el.title = stop ? '停服后可改' : '';
@@ -145,13 +147,11 @@ if (typeof document !== 'undefined') (() => {
   function draw() {
     const visible = items.filter(item => addonInFilter(item,filter,updates) && addonMatches(item,search.value));
     const available = items.filter(item => addonInFilter(item,'available',updates)).length;
-    setText('addonCount',items.length + (kind === 'plugins' ? ' 个插件' : ' 个模组'));
     setText('addonTotal',String(items.length)); setText('addonAvailable',String(available));
     setText('addonDisabled',String(items.filter(item => !item.enabled).length));
     rows.replaceChildren(...visible.map(renderRow));
-    if (!visible.length) {
-      const empty = items.length && !checkedAt && filter === 'available' && !search.value ? '请先点击「检查更新」' : '没有匹配的文件';
-      const row = make('tr'), cell = make('td',empty,'empty');
+    if (items.length && !visible.length) {
+      const row = make('tr'), cell = make('td','没有匹配的文件','empty');
       cell.colSpan = 5; row.append(cell); rows.append(row);
     }
     byId('addonUpdateAll').hidden = !available;
@@ -264,8 +264,10 @@ if (typeof document !== 'undefined') (() => {
     const info = byId('addonInfo'), links = byId('addonLinks');
     byId('addonIcon').replaceChildren(addonAvatar(item));
     setText('addonTitle',item.name || item.file);
-    setText('addonVersion',item.version || '版本未知');
+    setText('addonVersion',item.version || '');
+    byId('addonVersion').hidden = !item.version;
     setText('addonDescription',item.description || item.warning || '');
+    byId('addonDescription').hidden = !item.description && !item.warning;
     links.replaceChildren();
     for (const [label,raw] of [['主页',item.homepage],['源码',item.source],['问题反馈',item.issues]]) {
       const href = addonLink(raw);
@@ -276,6 +278,7 @@ if (typeof document !== 'undefined') (() => {
       link.setAttribute('aria-label',label + ' · ' + domain);
       group.append(make('small',label),link); links.append(group);
     }
+    links.hidden = !links.children.length;
     info.replaceChildren();
     for (const [key,value] of [['文件',item.file],['ID',item.id],['大小',addonSize(item.size)],['适用端',{client:'仅客户端',server:'仅服务端',both:'客户端与服务端'}[item.environment]],
       ['作者',item.authors?.join('、')],['加载器',item.loader],['依赖声明',item.dependencies?.join('\n')],['SHA-1',item.sha1]]) {
@@ -368,8 +371,7 @@ if (typeof document !== 'undefined') (() => {
     kind = next; listed = false; items = []; checkedAt = ''; updates.clear(); handledTarget = '';
     if (detail.open) detail.close();
     if (menu.matches(':popover-open')) menu.hidePopover();
-    search.value = ''; rows.replaceChildren(); setText('addonCount','');
-    for (const id of ['addonTotal','addonAvailable','addonDisabled']) setText(id,'—');
+    search.value = ''; rows.replaceChildren();
     byId('addonResults').hidden = true; byId('addonUpdateAll').hidden = true;
     markMonitorSegment('addonKinds',kind);
     status('读取文件中……'); controls(true);

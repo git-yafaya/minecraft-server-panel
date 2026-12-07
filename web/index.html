@@ -44,6 +44,7 @@
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12z"/></symbol>
   <symbol id="i-system" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v3 M8 20h8"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5h6l2 3h10v11H3z"/></symbol>
 </defs></svg>
 <a class="skip-link" href="#mainContent">跳到主要内容</a>
 <aside class="sidebar" id="sidebar" aria-label="服务端导航" hidden>
@@ -103,7 +104,7 @@
       <div id="powerActions" role="group" aria-label="服务端控制">
         <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" hidden>停服</button>
       </div>
-      <button type="button" id="newSchedule" class="primary" data-views="schedules" hidden>新建任务</button>
+      <button type="button" id="newSchedule" class="primary" hidden>新建任务</button>
     </div>
   </div></header>
   <div id="workspace" data-view="overview">
@@ -120,7 +121,7 @@
       <div class="dash-meta">
         <span id="dashboardSoftware" class="dash-software">—</span>
         <span id="dashboardPack" hidden></span>
-        <span id="dashboardUptime" title="本次运行时长">—</span>
+        <span id="dashboardUptime" title="本次运行时长" hidden></span>
         <span id="dashboardSchedule" hidden><a href="#schedules"></a></span>
       </div>
       <p id="controlHint" class="hint" hidden></p>
@@ -339,13 +340,15 @@
     <div class="card-head"><h2 id="propertiesTitle" tabindex="-1">服务端属性</h2><button type="button" id="propertyReload" class="ghost">重新载入</button></div>
     <p id="propertyStatus" class="world-note" role="status"></p>
     <fieldset id="propertyFields" class="world-fields" disabled>
-      <div id="propertyCommon" class="world-pair config-grid"></div>
-      <div id="propertySwitches" class="config-switches"></div>
+      <details class="world-guide" id="propertyFrequent" open hidden><summary>常用设置</summary>
+        <div class="disclosure-body"><div id="propertyCommon" class="world-pair config-grid"></div><div id="propertySwitches" class="config-switches"></div></div>
+      </details>
+      <details class="world-guide" id="propertyOther" hidden><summary>更多设置</summary>
+        <div class="disclosure-body"><div id="propertyAdvanced" class="world-pair config-grid"></div><div id="propertyAdvancedSwitches" class="config-switches"></div><div id="propertyExtras" class="world-pair config-grid"></div></div>
+      </details>
       <a class="ghost" id="propertyRulesLink" href="#world?section=rules" hidden>在游戏规则中修改在线设置</a>
-      <details class="world-guide" id="propertyOther"><summary>其他属性</summary><div id="propertyExtras" class="world-pair config-grid"></div></details>
     </fieldset>
     <div class="world-savebar" id="propertyBar" hidden><span id="propertyFeedback" role="status"></span><div class="row">
-      <button type="button" id="propertyRestart" class="secondary" hidden>重启</button>
       <button type="button" id="propertyDiscard" class="ghost">放弃修改</button>
       <button type="submit" id="propertySave" class="primary" disabled>保存</button>
     </div></div>
@@ -422,19 +425,19 @@
     <button type="button" value="mods" aria-pressed="true">模组</button><button type="button" value="plugins" aria-pressed="false">插件</button>
   </div>
   <section class="card stack" id="addonDrop">
-    <div class="addon-toolbar"><label class="addon-search"><span class="sr-only">按名称、ID 或文件名搜索</span><input type="search" id="addonSearch" placeholder="搜索名称、ID 或文件名" autocomplete="off"></label>
+    <div class="addon-toolbar" id="addonToolbar" hidden><span class="hint" id="addonEmpty" hidden></span><label class="addon-search" id="addonSearchLabel"><span class="sr-only">按名称、ID 或文件名搜索</span><input type="search" id="addonSearch" placeholder="搜索名称、ID 或文件名" autocomplete="off"></label>
       <div class="row"><button type="button" id="addonUpload" class="secondary">上传</button>
       <input type="file" id="addonFiles" multiple accept=".jar" hidden>
       <button type="button" id="addonCheck" class="secondary">检查更新</button><button type="button" id="addonUpdateAll" class="secondary" hidden>全部更新</button></div>
     </div>
-    <div class="addon-filters"><span class="hint" id="addonCount"></span><div class="segments" id="addonFilters" role="group" aria-label="筛选文件">
+    <div class="addon-filters" id="addonFilterBar" hidden><div class="segments" id="addonFilters" role="group" aria-label="筛选文件">
       <button type="button" value="all" aria-pressed="true">全部 <span id="addonTotal">0</span></button>
       <button type="button" value="available" aria-pressed="false">可更新 <span id="addonAvailable">0</span></button>
       <button type="button" value="disabled" aria-pressed="false">已禁用 <span id="addonDisabled">0</span></button>
     </div><span class="hint" id="addonChecked"></span></div>
     <p class="hint" id="addonStatus" role="status"></p>
     <ul class="addon-results" id="addonResults" aria-live="polite" hidden></ul>
-    <div class="config-list-scroll"><table class="addon-table monitor-table"><thead><tr><th scope="col">名称与版本</th><th scope="col">适用端</th><th class="numeric" scope="col">大小</th><th scope="col">启用</th><th scope="col" aria-label="文件操作"></th></tr></thead><tbody id="addonRows"></tbody></table></div>
+    <div class="config-list-scroll" id="addonTable" hidden><table class="addon-table monitor-table"><thead><tr><th scope="col">名称与版本</th><th scope="col">适用端</th><th class="numeric" scope="col">大小</th><th scope="col">启用</th><th scope="col" aria-label="文件操作"></th></tr></thead><tbody id="addonRows"></tbody></table></div>
   </section>
   <div id="addonMenu" class="player-row-menu" role="menu" aria-label="文件操作" popover="auto"><button role="menuitem" type="button" id="addonDetails">查看详情</button><button role="menuitem" type="button" id="addonMenuUpdate" hidden></button><button role="menuitem" type="button" id="addonTrash">移除文件</button></div>
   <dialog id="addonDetail" closedby="any" aria-labelledby="addonTitle"><div class="card-head"><div class="addon-name"><span id="addonIcon"></span><div><h2 id="addonTitle"></h2><small id="addonVersion"></small></div></div><button class="ghost" type="button" id="addonClose" aria-label="关闭详情窗口">关闭</button></div>
@@ -514,11 +517,12 @@
   </div>
   <div id="crashPane" class="stack" hidden>
     <section class="card stack" id="crashList"><div class="card-head"><h2>崩溃报告</h2></div>
-      <div class="config-list-scroll"><table class="monitor-table"><thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col">摘要</th><th scope="col" class="numeric">大小</th></tr></thead><tbody id="crashRows"></tbody></table></div>
+      <div class="config-list-scroll" id="crashTable" hidden><table class="monitor-table"><thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col">摘要</th><th scope="col" class="numeric">大小</th></tr></thead><tbody id="crashRows"></tbody></table></div>
+      <p id="crashEmpty" class="hint" hidden>暂无崩溃报告</p>
     </section>
     <section class="stack" id="crashDetail" aria-labelledby="crashSummary" hidden>
       <header class="crash-heading">
-        <div class="crash-meta"><a class="crash-back" href="#diagnostics?tab=crashes"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></svg>返回列表</a><span class="crash-kind" id="crashTitle"></span><time id="crashDate"></time><span id="crashSize"></span></div>
+        <div class="crash-meta"><a class="crash-back" href="#diagnostics?tab=crashes"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></svg>返回列表</a><span class="crash-kind" id="crashTitle"></span><time id="crashDate"></time><span id="crashSize"></span><button type="button" id="revealCrash" class="ghost" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-folder"></use></svg>在访达中显示</button></div>
         <h2 id="crashSummary" tabindex="-1"></h2>
       </header>
       <section class="card stack" id="crashCauses" hidden><h3>可能原因</h3><ul class="stack"></ul></section>
@@ -553,7 +557,8 @@
       <button type="button" value="mspt" aria-pressed="false" data-edition="java">每 tick 用时</button>
       <button type="button" value="rssMiB" aria-pressed="false">内存占用</button>
     </div>
-    <figure class="trend-plot">
+    <p class="hint" id="trendEmpty" role="status" hidden></p>
+    <figure class="trend-plot" id="trendPlot">
       <svg id="trendChart" role="img" aria-label="服务端性能趋势" aria-describedby="trendStats trendGuide"></svg>
       <figcaption><span id="trendStats">正在读取采样……</span><span id="trendGuide"></span></figcaption>
     </figure>
@@ -590,11 +595,11 @@
   <section class="card settings-profile"><div class="card-head"><h2>服务端资料</h2><button id="editInstance" type="button" hidden>编辑资料</button></div>
     <dl class="binding-data"><div><dt>服名</dt><dd id="bindingName">—</dd></div>
 <div><dt>服务端类型</dt><dd id="bindingEdition">—</dd></div>
-<div><dt>运行端</dt><dd id="bindingSoftware">—</dd></div>
-<div><dt>启动入口</dt><dd id="bindingEntry">—</dd></div>
-<div><dt>整合包</dt><dd id="bindingPack">—</dd></div>
-<div><dt>整合包版本</dt><dd id="bindingPackVersion">—</dd></div>
-<div class=wide><dt>服务端目录</dt><dd><button type="button" class="ghost copy-path" id="bindingDir">—</button></dd></div>
+<div hidden><dt>运行端</dt><dd id="bindingSoftware"></dd></div>
+<div hidden><dt>启动入口</dt><dd id="bindingEntry"></dd></div>
+<div hidden><dt>整合包</dt><dd id="bindingPack"></dd></div>
+<div hidden><dt>整合包版本</dt><dd id="bindingPackVersion"></dd></div>
+<div class=wide><dt>服务端目录</dt><dd class="row"><button type="button" class="ghost copy-path" id="bindingDir">—</button><button type="button" class="ghost" id="revealBindingDir" aria-label="在访达中显示服务端目录" title="在访达中显示服务端目录" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-folder"></use></svg></button></dd></div>
 </dl><label class="world-switch"><span>崩溃后自动重启</span><input type="checkbox" role="switch" id="autoRestart" checked disabled></label><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><dl id="featureSupport"></dl></details>
     <button type="button" id="removeInstance" class="ghost danger-text" aria-haspopup="dialog" aria-controls="confirmDialog" hidden disabled>从面板移除</button>
   </section><section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
@@ -638,16 +643,16 @@
     </div>
   </fieldset>
 </template>
-<section id="extensionsSection" class="card world-group" aria-labelledby="extensionsTitle">
+<section id="extensionsSection" class="card world-group" aria-labelledby="extensionsTitle" hidden>
   <div class="card-head"><h2 id="extensionsTitle">可选扩展</h2></div>
   <p id="extensionStatus" class="world-note" role="status"></p>
-  <div id="extensionList" hidden>
+  <div id="extensionList">
     <div class="extension-row" data-extension="network"><div><strong>KubeJS 玩家网络桥接</strong><small>玩家延迟与入口</small></div><span class="extension-state"></span></div>
     <div class="extension-row" data-extension="rules"><div><strong>KubeJS 游戏规则桥接</strong><small>游戏规则、TPS 与 MSPT</small></div><span class="extension-state"></span></div>
     <div class="extension-row" data-extension="ranks"><div><strong>FTB Ranks</strong><small>按指令授权</small></div><span class="extension-state"></span></div>
     <div class="extension-row" data-extension="chunky"><div><strong>Chunky</strong><small>主世界区块预生成</small></div><span class="extension-state"></span></div>
   </div>
-  <details id="extensionGuide" class="world-guide" hidden><summary>安装方法</summary>
+  <details id="extensionGuide" class="world-guide"><summary>安装方法</summary>
     <p>在兼容的模组服务端安装 KubeJS。将发行包「可选桥接」中的对应脚本复制到 <code>kubejs/server_scripts/</code>，正常重启后查看连接状态。</p>
     <ul><li>玩家网络和游戏规则共用 <code>panel_player_network.js</code>。</li><li>指令授权需要 FTB Ranks 和 <code>panel_rank_bridge.js</code>。</li><li>区块预生成需要 Chunky 和 <code>panel_chunky.js</code>。</li></ul>
   </details>
