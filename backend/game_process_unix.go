@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"strconv"
 	"syscall"
-	"time"
 )
 
 func detachSupervisor(cmd *exec.Cmd)                 { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
@@ -34,15 +33,4 @@ func javaLockOwner(path string) (string, error) {
 	}
 	return strconv.Itoa(int(lock.Pid)), nil
 }
-func processBelongs(pid, ancestor string) bool {
-	if !validPID(pid) || !validPID(ancestor) {
-		return false
-	}
-	if pid == ancestor {
-		return true
-	}
-	tree, err := run("", 2*time.Second, "/bin/ps", "-axo", "pid=,ppid=")
-	return err == nil && hasAncestor(tree, pid, ancestor)
-}
-
 func protectControlRecord(data []byte, encode bool) ([]byte, error) { return data, nil }

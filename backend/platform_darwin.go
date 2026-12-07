@@ -9,6 +9,11 @@ static unsigned long long resident_bytes(int pid) {
  struct proc_taskinfo info;
  return proc_pidinfo(pid,PROC_PIDTASKINFO,0,&info,sizeof(info))==sizeof(info) ? info.pti_resident_size : 0;
 }
+static int parent_pid(int pid) {
+ struct proc_bsdshortinfo info;
+ return proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, sizeof(info)) == sizeof(info)
+     && info.pbsi_pid == pid ? (int)info.pbsi_ppid : 0;
+}
 static unsigned long long host_bytes(void) {
  unsigned long long size=0; size_t len=sizeof(size);
  return sysctlbyname("hw.memsize",&size,&len,NULL,0)==0 ? size : 0;
@@ -67,4 +72,23 @@ func processRSS(pid string) *float64 {
 	}
 	mib := float64(bytes) / (1024 * 1024)
 	return &mib
+}
+
+// 从存档锁持有者逐级向上核对，包装脚本启动 Java 时也无需读取全机进程列表。
+func processBelongs(pid, ancestor string) bool {
+	child, err := strconv.ParseInt(pid, 10, 32)
+	if err != nil || child <= 0 {
+		return false
+	}
+	owner, err := strconv.ParseInt(ancestor, 10, 32)
+	if err != nil || owner <= 0 {
+		return false
+	}
+	for child > 0 {
+		if child == owner {
+			return true
+		}
+		child = int64(C.parent_pid(C.int(child)))
+	}
+	return false
 }

@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -60,4 +61,15 @@ func processRSS(pid string) *float64 {
 	}
 	mib := float64(pages) * float64(os.Getpagesize()) / (1024 * 1024)
 	return &mib
+}
+
+func processBelongs(pid, ancestor string) bool {
+	if !validPID(pid) || !validPID(ancestor) {
+		return false
+	}
+	if pid == ancestor {
+		return true
+	}
+	tree, err := run("", 2*time.Second, "/bin/ps", "-axo", "pid=,ppid=")
+	return err == nil && hasAncestor(tree, pid, ancestor)
 }
