@@ -109,9 +109,14 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
   Object.assign(data.game,{startedAt:boot,uptimeSeconds:60,performance:{tps:20,mspt:0.049,rssMiB:512}});
   load('dashboard');
   ctx.drawInstanceDetails(data); ctx.window.drawDashboard(data,[]);
+  assert.equal(byId('switchInstance').getAttribute('aria-label'),'切换服务端，当前为「Minecraft」');
   await new Promise(setImmediate);
   for (const id of ['dashboardSoftware','version','bindingSoftware']) {
     assert.equal(byId(id).textContent,'Paper 1.21.1 · #133'); assert.equal(byId(id).title,data.identity.software);
+  }
+  for (const [online,count,expected] of [[false,null,'服务端未响应'],[true,null,'在线人数未知'],
+    [true,1,'服务端未返回玩家名'],[true,0,'暂无在线玩家']]) {
+    assert.equal(ctx.emptyRosterMessage({online,count}),expected);
   }
   assert.deepEqual(cards.map(c => c.querySelector('strong').textContent),['0','20.0','<0.1','512']);
   assert.equal(cards[2].querySelector('small').textContent,'ms');

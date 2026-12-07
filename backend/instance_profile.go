@@ -130,17 +130,17 @@ func savedInstance(root string) (*storedInstanceProfile, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("读取实例资料：%w", err)
+		return nil, fmt.Errorf("读取服务端资料：%w", err)
 	}
 	var p storedInstanceProfile
 	if err = decode(b, &p); err != nil {
-		return nil, fmt.Errorf("读取实例资料：%w", err)
+		return nil, fmt.Errorf("读取服务端资料：%w", err)
 	}
 	if p.Entry == "" {
-		return nil, errors.New("实例资料未保存启动入口")
+		return nil, errors.New("服务端资料未保存启动入口")
 	}
 	if p.LaunchConfig != "" && (p.Entry != configuredLaunchEntry || !filepath.IsAbs(p.LaunchConfig)) {
-		return nil, errors.New("实例资料中的外部启动配置需要与完整配置入口一起保存为绝对路径")
+		return nil, errors.New("使用外部配置时，启动入口须为 .mc-panel/launch.json，配置文件路径须为绝对路径。")
 	}
 	return &p, nil
 }
@@ -249,7 +249,7 @@ func saveInstanceProfile(profile instanceProfile) error {
 		return err
 	}
 	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
-		return invalid("实例资料目录必须是服务端内的普通目录")
+		return invalid("服务端资料目录必须是服务端内的普通目录")
 	}
 	// 目录可整体迁移；候选入口每次重新枚举，仅持久化用户确认的值。
 	entry, _ := relativeEntry(profile.Entry)

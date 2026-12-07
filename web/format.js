@@ -38,3 +38,9 @@ function metricNumber(value, digits = 1) {
   if (digits === null) return String(value);
   return value.toFixed(digits === 0 && value > 0 && value < 1 ? 1 : digits);
 }
+
+function emptyRosterMessage(game) {
+  if (!game.online) return '服务端未响应';
+  if (!Number.isFinite(game.count) || game.count < 0) return '在线人数未知';
+  return game.count ? '服务端未返回玩家名' : '暂无在线玩家';
+}

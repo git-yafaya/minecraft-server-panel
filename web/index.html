@@ -46,8 +46,8 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol>
 </defs></svg>
 <a class="skip-link" href="#mainContent">跳到主要内容</a>
-<aside class="sidebar" id="sidebar" aria-label="实例导航" hidden>
-  <button id="switchInstance" class="instance-switch" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="instancePop">
+<aside class="sidebar" id="sidebar" aria-label="服务端导航" hidden>
+  <button id="switchInstance" aria-label="切换服务端，当前为「Minecraft」" class="instance-switch" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="instancePop">
     <span class="server-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-server"></use></svg></span>
     <span class="instance-label"><strong id="serverName">Minecraft</strong><small id="version">—</small></span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevrons"></use></svg>
   </button>
@@ -62,10 +62,10 @@
     <a href="#diagnostics"><svg class="ui-icon" aria-hidden="true"><use href="#i-performance"></use></svg><span>诊断</span></a>
     <a href="#settings"><svg class="ui-icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>设置</span></a>
   </nav>
-  <div class="sidebar-foot"><div class="segments theme-switch" role="group" aria-label="主题"><button type="button" data-theme-choice="light" aria-label="浅色" title="浅色" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-sun"></use></svg>浅色</button><button type="button" data-theme-choice="dark" aria-label="深色" title="深色" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-moon"></use></svg>深色</button><button type="button" data-theme-choice="system" aria-label="跟随系统" title="跟随系统" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-system"></use></svg>系统</button></div><small>MC Panel · <span class="panel-version">—</span></small></div>
+  <div class="sidebar-foot"><div class="segments theme-switch" role="group" aria-label="主题"><button type="button" data-theme-choice="light" aria-label="切换为浅色主题" title="浅色" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-sun"></use></svg>浅色</button><button type="button" data-theme-choice="dark" aria-label="切换为深色主题" title="深色" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-moon"></use></svg>深色</button><button type="button" data-theme-choice="system" aria-label="跟随系统主题" title="跟随系统" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-system"></use></svg>系统</button></div><small>MC Panel · <span class="panel-version">—</span></small></div>
 </aside>
 <button class="drawer-shade" id="drawerShade" type="button" aria-label="关闭导航" tabindex="-1"></button>
-<div class="instance-pop" id="instancePop" popover="manual" role="menu" aria-label="选择实例">
+<div class="instance-pop" id="instancePop" popover="manual" role="menu" aria-label="切换服务端">
   <ul id="recentInstances" role="none"></ul>
   <button class="ghost" id="addInstance" role="menuitem" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg>接入新服务端</button>
   <p id="instanceDraftWarning" class="hint" hidden>切换将清空未保存的输入</p>
@@ -84,15 +84,15 @@
       <div class="chosen-dir"><span id="inspectedDir"></span><button id="chooseAgain" class="ghost" type="button">重选目录</button></div>
       <div class="instance-fields">
         <label>启动入口<mc-select id="instanceEntry" required aria-label="启动入口"></mc-select></label>
-        <label id="manualEntryLabel" hidden>启动文件或脚本<input id="manualEntry" autocomplete="off" spellcheck="false"></label>
+        <label id="manualEntryLabel" hidden>启动入口路径<input id="manualEntry" autocomplete="off" spellcheck="false"></label>
         <label>服名<input id="instanceName" required autocomplete="off"></label>
         <div class="instance-pack"><label>整合包名称<input id="instancePack" placeholder="可选" autocomplete="off"></label><label>整合包版本<input id="instancePackVersion" placeholder="可选" autocomplete="off"></label></div>
       </div>
       <button id="selectInstance" type="submit" class="primary">确认接入</button>
     </form>
     <button id="openSetup" type="button" class="primary" hidden>接入服务端</button>
-    <button id="savedSetup" class="ghost" type="button" aria-haspopup="menu" aria-controls="instancePop" hidden>已保存实例</button>
-    <button id="retryInstances" type="button" hidden>重新读取</button>
+    <button id="savedSetup" class="ghost" type="button" aria-haspopup="menu" aria-controls="instancePop" hidden>选择已接入服务端</button>
+    <button id="retryInstances" type="button" hidden>刷新</button>
     <p id="instanceFeedback" class="hint" role="status"></p>
   </section>
 </main>
@@ -100,7 +100,7 @@
   <header class="page-head"><div class="head-inner">
     <div class="head-title"><button id="menuButton" class="ghost" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-menu"></use></svg></button><h1 id="viewTitle" tabindex="-1">概览</h1></div>
     <div class="global-controls"><span id="status" class="status" role="status"></span>
-      <div id="powerActions" role="group" aria-label="服务器控制">
+      <div id="powerActions" role="group" aria-label="服务端控制">
         <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" hidden>停服</button>
       </div>
       <button type="button" id="newSchedule" class="primary" data-views="schedules" hidden>新建任务</button>
@@ -109,7 +109,7 @@
   <div id="workspace" data-view="overview">
     <p id="connectionIssue" class="connection-issue" role="status" hidden></p>
     <p id="worldProgress" role="status"></p>
-<section class="dashboard stack" data-views="overview" aria-label="服务器概览">
+<section class="dashboard stack" data-views="overview" aria-label="服务端概览">
   <div class="card dash-status">
     <div class="dash-world-icon" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 0 8 9 5 9-5V8M12 13v8"/></svg>
@@ -119,7 +119,7 @@
       <div class="dash-meta">
         <span id="dashboardSoftware" class="dash-software">—</span>
         <span id="dashboardPack" hidden></span>
-        <span id="dashboardUptime" title="本次进程运行时长">—</span>
+        <span id="dashboardUptime" title="本次运行时长">—</span>
         <span id="dashboardSchedule" hidden><a href="#schedules"></a></span>
       </div>
       <p id="controlHint" class="hint" hidden></p>
@@ -143,21 +143,21 @@
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟平均 tick 用时"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
     <div class="card dash-metric" data-metric="rssMiB">
-      <h3>内存 <span class="metric-abbr">RSS</span></h3>
+      <h3>内存占用</h3>
       <div class="metric-value"><strong id="gameMemory">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟进程常驻内存"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟内存占用"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
   </div>
   <div class="dash-columns">
     <section class="card dash-logs" aria-labelledby="dashboardLogTitle">
       <div class="card-head"><h3 id="dashboardLogTitle">最近日志</h3>
         <a class="ghost dash-more" href="#console">打开控制台 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
-      <div id="dashboardLogList" class="dash-log-list"><p class="dash-empty">正在读取日志…</p></div>
+      <div id="dashboardLogList" class="dash-log-list"><p class="dash-empty">正在读取日志……</p></div>
     </section>
     <section class="card dash-roster" data-capability="players" aria-labelledby="dashboardPlayerTitle">
       <div class="card-head"><h3 id="dashboardPlayerTitle">在线玩家</h3>
         <a class="ghost dash-more" href="#players" aria-label="查看玩家列表">查看全部 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
-      <ul id="dashboardPlayerList"><li class="dash-empty">正在读取名单…</li></ul>
+      <ul id="dashboardPlayerList"><li class="dash-empty">正在读取名单……</li></ul>
     </section>
   </div>
   <section class="card dash-routes" aria-labelledby="routes-title">
@@ -174,7 +174,7 @@
   <div class="console-toolbar">
     <label class="console-search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-      <input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志">
+      <input id="search" type="search" placeholder="搜索日志……" aria-label="搜索日志">
     </label>
     <input id="level" type="hidden" value="">
     <div id="levelButtons" class="segments log-levels" role="group" aria-label="日志级别">
@@ -185,21 +185,21 @@
       <button type="button" value="DEBUG" aria-pressed="false">Debug</button>
     </div>
     <button type="button" id="resetLog" class="ghost" hidden>清除筛选</button>
-    <label class="follow-field collection-field"><input type="checkbox" id="showCollection" role="switch">显示采集输出</label>
+    <label class="follow-field collection-field"><input type="checkbox" id="showCollection" role="switch">显示面板查询结果</label>
     <div class="console-actions">
       <label class="follow-field" title="自动滚动到最新日志"><input type="checkbox" id="follow" name="scrollMode" role="switch" checked>跟随</label>
       <button type="button" id="exportLog" class="secondary" title="导出当前筛选的原始日志" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出</button>
-      <button type="button" id="consoleToolsToggle" class="secondary" aria-controls="consoleTools" aria-expanded="false" title="常用指令与收藏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>指令栏</button>
+      <button type="button" id="consoleToolsToggle" aria-label="开关指令栏" class="secondary" aria-controls="consoleTools" aria-expanded="false" title="常用指令与收藏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>指令栏</button>
     </div>
   </div>
   <div class="console-layout">
     <section class="terminal" aria-labelledby="logtitle">
       <div class="terminal-head"><h3 id="logtitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>实时日志</h3><small id="logCount">—</small></div>
-      <div class="log-viewport"><div id="lines" tabindex="0" role="region" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
+      <div class="log-viewport"><div id="lines" tabindex="0" role="region" aria-label="服务端日志"><div class="logempty">正在读取日志……</div></div>
         <button type="button" id="logBottom" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m-6-6 6 6 6-6"/></svg>回到底部</button></div>
       <form id="commandForm" class="command-form">
-        <label class="command-line"><span aria-hidden="true">&gt;</span><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令…" aria-label="服务器命令" title="回车发送，上下键选择历史命令" required></label>
-        <mc-select id="targetPlayer" aria-label="指令目标玩家" hidden><option value="">目标玩家…</option></mc-select>
+        <label class="command-line"><span aria-hidden="true">&gt;</span><input id="command" autocomplete="off" spellcheck="false" placeholder="输入控制台指令……" aria-label="控制台指令" title="回车发送，上下键切换历史指令" required></label>
+        <mc-select id="targetPlayer" aria-label="指令目标玩家" hidden><option value="">目标玩家……</option></mc-select>
         <button type="submit" id="sendCommand" class="secondary" disabled>发送</button>
       </form>
       <p id="commandHint" role="status" hidden></p>
@@ -225,7 +225,7 @@
             <option value="gamerule doDaylightCycle true">恢复昼夜交替</option>
           </optgroup>
           <optgroup label="存档与规则">
-            <option value="save-all flush">立即保存世界</option>
+            <option value="save-all flush">立即存档</option>
             <option value="gamerule keepInventory true">开启死亡不掉落</option>
             <option value="gamerule keepInventory false">关闭死亡不掉落</option>
           </optgroup>
@@ -238,13 +238,13 @@
             <option value="whitelist remove &lt;玩家&gt;">移出白名单</option>
           </optgroup>
         </mc-select>
-        <div id="shortcuts" role="group" aria-label="直接发送查询指令"><button type="button" data-query="list" title="/list">在线名单</button>
-        <button type="button" data-query="tick query" title="/tick query">运行性能</button>
-        <button type="button" data-query="difficulty" title="/difficulty">难度</button>
-        <button type="button" data-query="gamerule keepInventory" title="/gamerule keepInventory">死亡不掉落</button>
-        <button type="button" data-query="time query daytime" title="/time query daytime">游戏时间</button>
-        <button type="button" data-query="whitelist list" title="/whitelist list">白名单</button>
-        <button type="button" data-query="time query day" title="/time query day">世界天数</button></div>
+        <div id="shortcuts" role="group" aria-label="直接发送查询指令"><button type="button" data-query="list" title="/list">查在线名单</button>
+        <button type="button" data-query="tick query" title="/tick query">查运行性能</button>
+        <button type="button" data-query="difficulty" title="/difficulty">查难度</button>
+        <button type="button" data-query="gamerule keepInventory" title="/gamerule keepInventory">查死亡不掉落</button>
+        <button type="button" data-query="time query daytime" title="/time query daytime">查游戏时间</button>
+        <button type="button" data-query="whitelist list" title="/whitelist list">查白名单</button>
+        <button type="button" data-query="time query day" title="/time query day">查世界天数</button></div>
       </section>
       <section class="console-favorites">
         <div class="card-head"><h3>指令收藏</h3><span id="favoriteCount" aria-label="收藏数量">0</span></div>
@@ -587,7 +587,7 @@
   </section>
 </section>
 <section class="settings-view" data-views="settings" aria-label="设置" hidden>
-  <section class="card settings-profile"><div class="card-head"><h2>实例资料</h2><button id="editInstance" type="button" hidden>编辑资料</button></div>
+  <section class="card settings-profile"><div class="card-head"><h2>服务端资料</h2><button id="editInstance" type="button" hidden>编辑资料</button></div>
     <dl class="binding-data"><div><dt>服名</dt><dd id="bindingName">—</dd></div>
 <div><dt>服务端类型</dt><dd id="bindingEdition">—</dd></div>
 <div><dt>运行端</dt><dd id="bindingSoftware">—</dd></div>

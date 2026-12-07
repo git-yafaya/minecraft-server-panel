@@ -80,7 +80,7 @@ function dashboardUptime(seconds) {
     setText('dashboardPack', pack);
     byId('dashboardPack').hidden = !pack;
     const running = game.online || game.processActive;
-    setText('dashboardUptime', running ? '运行时长 ' + dashboardUptime(game.uptimeSeconds) : '未运行');
+    setText('dashboardUptime', running ? '运行时长 ' + dashboardUptime(game.uptimeSeconds) : '已停服');
     const hint = game.processActive && game.managed === false ? '服务端由其他控制台运行' :
       game.processActive && !game.online ? '正在等待服务端响应' : '';
     setText('controlHint', hint);
@@ -104,7 +104,7 @@ function dashboardUptime(seconds) {
       const valid = Number.isFinite(raw);
       let number = '—', suffix = '';
       if (valid) {
-        if (key === 'players') { number = String(raw); suffix = Number.isFinite(game.limit) ? '/ ' + game.limit : ''; }
+        if (key === 'players') { number = String(raw); suffix = Number.isFinite(game.limit) ? ' / ' + game.limit : ''; }
         else if (key === 'rssMiB') { number = raw >= 1024 ? metricNumber(raw / 1024, 2) : metricNumber(raw, 0); suffix = raw >= 1024 ? 'GiB' : 'MiB'; }
         else { number = metricNumber(raw); suffix = key === 'mspt' ? 'ms' : ''; }
       }
@@ -157,9 +157,8 @@ function dashboardUptime(seconds) {
       if (!keep.has(name)) { node.remove(); playerNodes.delete(name); }
     }
     let empty = playerList.querySelector('.dash-empty');
-    const message = !game ? '名单未同步' : !game.online ? '未运行' :
-      !names.length ? (game.count ? '服务端未返回昵称' : '暂无在线玩家') :
-      names.length < game.count ? '仅显示已返回的昵称' : '';
+    const message = !game ? '名单未同步' : !names.length || !game.online ? emptyRosterMessage(game) :
+      names.length < game.count ? '仅显示已返回的玩家名' : '';
     if (message) {
       if (!empty) { empty = make('li', message, 'dash-empty'); playerList.append(empty); }
       else write(empty, message);

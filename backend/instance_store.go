@@ -203,7 +203,7 @@ func (s *instanceStore) paths(dir string) (db, backups string) {
 
 func (s *instanceStore) remember(dir, name, db, backups string) error {
 	if !filepath.IsAbs(dir) || !filepath.IsAbs(db) || !filepath.IsAbs(backups) {
-		return errors.New("实例、历史库和恢复点需要使用绝对路径")
+		return errors.New("服务端、历史库和备份需要使用绝对路径")
 	}
 	if name == "" {
 		name = filepath.Base(dir)

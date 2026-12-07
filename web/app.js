@@ -278,7 +278,7 @@ async function postAction(body) {
   if (!response.ok) throw Error(result.error || '操作失败');
   return result;
 }
-async function submit(body, button, feedback, label = '处理中…', perform = postAction) {
+async function submit(body, button, feedback, label = '处理中……', perform = postAction) {
   if (button.matches(':disabled') || button.hasAttribute('aria-busy')) return false;
   const original = button.textContent;
   button.disabled = true;
@@ -306,7 +306,7 @@ function paintCommandControls() {
   const online = Boolean(connected && game?.online && managed(game));
   const hint = !connected ? '等待面板重新连接' : game?.processActive && !managed(game) ?
     '请从原控制台停服后接管' :
-    game?.processActive ? '等待服务端响应' : '开服后可发送命令';
+    game?.processActive ? '等待服务端响应' : '开服后可发送指令';
   byId('commandHint').hidden = online;
   if (!online) setText('commandHint', hint);
   for (const button of [byId('sendCommand'), ...byId('shortcuts').querySelectorAll('[data-query]')]) {
@@ -343,7 +343,7 @@ function paintWorldControls() {
 }
 async function submitWorld(body, button, feedback, perform = postAction) {
   if (pendingWorld || !connected || button.matches(':disabled') || body.current !== panelData?.world.name) return false;
-  const posting = submit(body, button, feedback, '处理中…', perform);
+  const posting = submit(body, button, feedback, '处理中……', perform);
   pendingWorld = 'sending';
   paintWorldControls();
   const ok = await posting;
@@ -351,7 +351,7 @@ async function submitWorld(body, button, feedback, perform = postAction) {
   if (ok) {
     actionRevision++;
     syncButton = {button, label:button.textContent};
-    button.textContent = '等待同步…';
+    button.textContent = '等待同步……';
     button.setAttribute('aria-busy', 'true');
   }
   paintWorldControls();
@@ -419,7 +419,7 @@ function prepareCommand(value, hint) {
   const marker = command.value.indexOf('<玩家>');
   if (marker >= 0) {
     command.setSelectionRange(marker, marker + 4);
-    notice('输入昵称，或从「目标玩家」选择');
+    notice('请输入玩家名，或从「目标玩家」选择');
   } else if (hint) notice(hint);
 }
 
@@ -430,7 +430,7 @@ function drawFavorites() {
     saved = favoriteCommands(window.localStorage);
   } catch {
     byId('favoriteCount').textContent = '—';
-    list.replaceChildren(make('li', '此浏览器无法读取本地收藏', 'empty'));
+    list.replaceChildren(make('li', '无法读取收藏，请检查浏览器的网站存储权限。', 'empty'));
     return;
   }
   byId('favoriteCount').textContent = saved.length;
@@ -442,7 +442,7 @@ function drawFavorites() {
     fill.onclick = () => prepareCommand(text);
     remove.onclick = () => {
       try { localStorage.removeItem(favoritePrefix + text); }
-      catch { notice('浏览器未能移除收藏', true); return; }
+      catch { notice('无法移除收藏，请检查浏览器的网站存储权限。', true); return; }
       drawFavorites();
       byId('saveFavorite').focus();
       notice('已移除收藏');
@@ -450,7 +450,7 @@ function drawFavorites() {
     row.append(fill, remove);
     return row;
   }));
-  if (!saved.length) list.append(make('li', '还没有收藏指令', 'empty'));
+  if (!saved.length) list.append(make('li', '输入指令后可点「收藏当前输入」。', 'empty'));
 }
 
 byId('saveFavorite').onclick = () => {
@@ -523,7 +523,7 @@ byId('targetPlayer').onchange = event => {
 byId('commandForm').onsubmit = async event => {
   event.preventDefault();
   const sent = command.value;
-  if (sent.includes('<玩家>')) { notice('请先填写目标玩家昵称', true); command.focus(); return; }
+  if (sent.includes('<玩家>')) { notice('请先填写目标玩家名', true); command.focus(); return; }
   if (await sendConsoleCommand(sent, byId('sendCommand'))) {
     if (command.value === sent) command.value = '';
     showPlayerPicker();

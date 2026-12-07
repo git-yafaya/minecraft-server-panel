@@ -20,7 +20,10 @@ function setText(id, value) {
 }
 function setPath(id, path) {
   const button = byId(id);
-  if (button.title === (path || '')) return;
+  const label = id === 'dataLocation' ? '数据位置' : '服务端目录';
+  const description = path ? '复制' + label + '路径：' + path : label + '路径不可用';
+  if (button.getAttribute('aria-label') === description) return;
+  button.setAttribute('aria-label', description);
   button.title = path || '';
   const letters = Array.from(path || '—');
   setText(id, letters.length > 40 ? letters.slice(0, 16).join('') + '…' + letters.slice(-20).join('') : letters.join(''));
@@ -42,7 +45,7 @@ function applyProfile(next) {
   setText('bindingWorldReason',profile?.worldReason || '');
   byId('bindingWorldReason').hidden = !profile?.worldReason;
   const support = byId('featureSupport');
-  const features = [['players','在线名单'],['worlds','存档备份与新档'],['restore','恢复存档'],['startup','启动设置'],['rules','在线规则'],['ranks','指令权限'],['chunky','区块预生成'],['profile','卡顿诊断'],['routesProbe','入口测速'],['joinCheck','进服自检页']];
+  const features = [['players','在线名单'],['worlds','存档备份与新档'],['restore','恢复存档'],['startup','启动设置'],['rules','在线规则'],['ranks','指令权限'],['chunky','区块预生成'],['profile','卡顿诊断'],['routesProbe','入口延迟检测'],['joinCheck','进服自检页']];
   byId('capabilityGuide').hidden = !profile;
   if (profile) support.replaceChildren(...features.map(([key,label]) => {
     const row = make('div'); row.append(make('dt',label),make('dd',hasCapability(key) ? '可用' : '不适用')); return row;
@@ -50,7 +53,9 @@ function applyProfile(next) {
   showView();
 }
 function drawInstanceDetails({identity,world}) {
-  setText('serverName', identity.name || 'Minecraft');
+  const name = identity.name || 'Minecraft';
+  setText('serverName', name);
+  byId('switchInstance').setAttribute('aria-label', '切换服务端，当前为「' + name + '」');
   setPlatformVersion(byId('version'), identity);
   setPlatformVersion(byId('bindingSoftware'), identity);
   for (const [id,value] of Object.entries({
@@ -135,7 +140,7 @@ function showView(focus = false) {
   let link = viewLinks.find(item => item.hash === '#' + view) || viewLinks[0];
   if (profile !== undefined && (!available(link) || view === 'diagnostics' && diagnosticTab(params) === 'lag' && profile && profile.edition !== 'java')) {
     link = viewLinks.at(-1); window.history.replaceState(null,'','#settings');
-    notice('当前实例未提供此功能');
+    notice('当前服务端未提供此功能');
   }
   view = link.hash.slice(1);
   const workspace = byId('workspace'), before = workspace.dataset.view;

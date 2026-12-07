@@ -83,7 +83,7 @@ class PanelSelect extends HTMLElement {
     this.#trigger.firstElementChild.textContent = selected?.label || '—';
     const label = this.getAttribute('aria-label') || Array.from(this.#form.labels || []).map(el =>
       Array.from(el.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent.trim()).join('')).join(' ');
-    if (label) this.#trigger.setAttribute('aria-label', label + '，' + (selected?.label || '—'));
+    if (label) this.#trigger.setAttribute('aria-label', selected?.label && selected.label !== label ? label + '，' + selected.label : label);
     this.#form.setFormValue(this.value);
     this.#form.setValidity(this.required && !this.value ? {valueMissing:true} : {}, this.required && !this.value ? '请选择一项' : '', this.#trigger);
     if (activeChoice === this) this.#render();

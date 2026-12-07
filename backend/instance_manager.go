@@ -145,14 +145,14 @@ func (m *instanceManager) activate(profile instanceProfile, edited bool) error {
 	changedEntry := !fresh && (s.instanceProfile.Entry != profile.Entry || s.instanceProfile.LaunchConfig != profile.LaunchConfig)
 	if changedEntry {
 		if s.hasWork() {
-			return invalid("这份服务端有正在执行的操作，请完成后再改启动文件，仍可切换服务端")
+			return invalid("操作完成后可更换启动入口，期间仍可切换服务端")
 		}
 		running, err := s.control.Session()
 		if err != nil {
 			return err
 		}
 		if running {
-			return invalid("请先停服再更换这份服务端的启动文件，仍可切换服务端")
+			return invalid("停服后可更换启动入口，期间仍可切换服务端")
 		}
 	}
 	if fresh {
@@ -294,7 +294,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 			}
 			break
 		}
-		panelError(w, 404, "实例图标不可用")
+		panelError(w, 404, "服务端图标不可用")
 		return
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/instances" {
@@ -353,7 +353,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 		if edited {
 			for _, k := range []string{"entry", "name", "packName", "packVersion"} {
 				if _, ok := b[k].(string); !ok {
-					panelError(w, 400, "请确认实例的启动文件和显示资料")
+					panelError(w, 400, "服务端资料不完整，请重新确认启动入口、服名和整合包资料")
 					return
 				}
 			}
@@ -362,7 +362,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 			profile.PackName = strings.TrimSpace(str(b["packName"]))
 			profile.PackVersion = strings.TrimSpace(str(b["packVersion"]))
 		} else if !profile.Confirmed {
-			panelError(w, 400, "请先确认这份服务端的启动文件和服名")
+			panelError(w, 400, "请先确认启动入口和服名")
 			return
 		}
 		if err = m.activate(profile, edited); err != nil {

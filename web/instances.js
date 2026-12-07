@@ -20,14 +20,16 @@ function instanceChanged() {
   clearTimeout(pollTimer);
   byId('status').textContent = '服务端已切换';
   byId('status').classList.remove('up');
-  byId('switchInstance').onclick = reloadInstance;
+  for (const key of ['aria-haspopup','aria-expanded','aria-controls']) switcher.removeAttribute(key);
+  switcher.setAttribute('aria-label', '刷新面板');
+  switcher.onclick = reloadInstance;
   window.updateDashboardView?.(); window.updateMonitorView?.(); window.updatePlayerHistory?.(); window.updateRoutesView?.();
   const dialog = byId('instanceChanged');
   if (!dialog.open) dialog.showModal();
 }
 async function panelRequest(path, options = {}) {
   const url = new URL(path, location.origin);
-  if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) throw Error('需要本机面板接口');
+  if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) throw Error('请求地址无效，请刷新页面后重试');
   if (instanceStale || reloadingInstance) throw Error('服务端已切换，请刷新面板');
   if (pageInstance === undefined || (!hasPanelInstance() && !url.pathname.startsWith('/api/instances/'))) throw Error('请先确认接入的服务端');
   const headers = new Headers(options.headers);
@@ -124,15 +126,15 @@ function showInstanceProfile(data) {
   byId('chooseInstance').hidden = true;
   byId('instanceProfile').hidden = false;
   const editing = data.confirmed && data.dir === pageInstance;
-  byId('instanceTitle').textContent = editing ? '编辑接入资料' : '确认接入资料';
-  byId('selectInstance').textContent = editing ? '保存接入资料' : '确认并接入';
+  byId('instanceTitle').textContent = editing ? '编辑服务端资料' : '确认服务端资料';
+  byId('selectInstance').textContent = editing ? '保存服务端资料' : '确认接入';
   const path = byId('inspectedDir'), letters = Array.from(data.dir), middle = Math.ceil(letters.length / 2);
   path.title = data.dir;
   path.replaceChildren(make('span',letters.slice(0,middle).join('')),make('span',letters.slice(middle).join('')));
   const select = byId('instanceEntry'), entries = [...new Set([...(data.entries || []), data.entry].filter(Boolean))];
   select.replaceChildren(new Option('选择启动入口', ''));
   for (const entry of entries) select.add(new Option(entry === '.mc-panel/launch.json' ? (data.configPath || entry) + '（自定义命令）' : entry, entry));
-  const manual = new Option('手动填写…', 'manual:');
+  const manual = new Option('手动填写……', 'manual:');
   manual.dataset.manual = 'true';
   select.add(manual);
   if (data.entry) select.value = data.entry;
@@ -147,14 +149,14 @@ function showInstanceProfile(data) {
   instanceFeedback('');
 }
 async function inspectInstance(browse = false) {
-  await instanceWork(browse ? '正在打开文件夹选择器…' : '正在识别目录…', false, async (current, signal) => {
+  await instanceWork(browse ? '正在打开文件夹选择器……' : '正在识别目录……', false, async (current, signal) => {
     const input = byId('instanceDir');
     if (browse) {
       const choice = await postInstance('browse', {}, signal);
       if (!current()) return;
       if (!choice.dir) { instanceFeedback('已取消选择文件夹'); return; }
       input.value = choice.dir;
-      instanceFeedback('正在识别目录…');
+      instanceFeedback('正在识别目录……');
     }
     const data = await postInstance('inspect', {dir:input.value}, signal);
     if (current()) showInstanceProfile(data);
@@ -162,7 +164,7 @@ async function inspectInstance(browse = false) {
   if (picking && inspected && !pendingInstance) byId('instanceEntry').focus();
 }
 async function selectInstance(body) {
-  await instanceWork('正在切换服务端…', true, async (current, signal) => {
+  await instanceWork('正在切换服务端……', true, async (current, signal) => {
     const selected = await postInstance('select', body, signal);
     if (!selected.active) throw Error('服务端未确认，请重试');
     if (current()) reloadInstance();
@@ -193,7 +195,7 @@ async function openInstanceMenu(event) {
     target.replaceChildren(...data.recent.map(record => {
       const li = make('li'), use = make('button', undefined, 'ghost');
       const state = record.dir === pageInstance && connected ? (panelData?.game.online ? 'online' : panelData?.game.processActive ? 'starting' : 'offline') : data.states?.[record.dir];
-      const stateText = {online:'运行中',starting:'启动中',offline:'已停服'}[state] || '状态未知';
+      const stateText = {online:'运行中',starting:'开服中',offline:'已停服'}[state] || '状态未知';
       const dot = make('span', undefined, 'dot'); dot.dataset.state = state || ''; dot.title = stateText;
       const label = make('span',undefined,'instance-label');
       label.append(make('strong',record.name || record.dir));
@@ -275,7 +277,7 @@ byId('instanceProfile').onsubmit = event => {
   if (!inspected || pendingInstance) return;
   const entry = (entryMode() ? byId('manualEntry') : byId('instanceEntry')).value;
   const name = byId('instanceName').value.trim();
-  if (!entry.trim() || !name) { instanceFeedback('请填写启动入口和服务器名称', true); return; }
+  if (!entry.trim() || !name) { instanceFeedback('请填写启动入口和服名', true); return; }
   const values = {entry, name, packName:byId('instancePack').value.trim(), packVersion:byId('instancePackVersion').value.trim()};
   const saved = inspected.confirmed && Object.entries(values).every(([k,v]) => (inspected[k] || '') === v);
   void selectInstance(saved ? {dir:inspected.dir} : {dir:inspected.dir,...values});
@@ -294,7 +296,7 @@ async function loadInstances() {
     else {
       if (!response.ok) throw Error('读取服务端列表失败，请重试');
       const data = await response.json();
-      if (typeof data.active !== 'string' || !Array.isArray(data.recent)) throw Error('服务端列表格式无效，请重新读取');
+      if (typeof data.active !== 'string' || !Array.isArray(data.recent)) throw Error('服务端列表格式无效，请刷新后重试');
       registry = data;
       pageInstance = data.active;
     }

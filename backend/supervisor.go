@@ -39,7 +39,7 @@ func supervisorPath(root string) (string, error) {
 	return filepath.Join(dir, "runtime", hex.EncodeToString(sum[:])+".json"), nil
 }
 
-var errSupervisorTransition = errors.New("进程监管器正在就绪或退出，请稍后重试")
+var errSupervisorTransition = errors.New("面板暂时无法控制服务端，请稍后重试。")
 
 type supervisorRecord struct {
 	Port  int
@@ -136,7 +136,7 @@ func (g *localGame) checkBeforeLaunch() error {
 			return err
 		}
 		if pid != "" {
-			return errors.New("当前存档已被游戏进程占用")
+			return errors.New("其他程序正在运行当前存档，请先在原控制台停服后再开服")
 		}
 	}
 	return g.checkGamePort()
@@ -157,7 +157,7 @@ func availableGamePort(edition, address string) error {
 		listener, err = net.Listen("tcp", address)
 	}
 	if err != nil {
-		return fmt.Errorf("游戏地址 %s 无法绑定，请检查是否已有服务：%w", address, err)
+		return fmt.Errorf("本地监听地址 %s 无法绑定，请检查是否已有服务：%w", address, err)
 	}
 	return listener.Close()
 }

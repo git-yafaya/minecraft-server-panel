@@ -254,7 +254,7 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 	}
 	switch action {
 	case "start-server", "stop-server", "restart-server":
-		return queue("服务器操作已受理", func() error { return p.power(name, action) })
+		return queue("服务端操作已受理", func() error { return p.power(name, action) })
 	case "schedule-empty-restart":
 		return 202, "已安排一次空服维护", p.schedule(ctx, name, &p.plan)
 	case "schedule-empty-backup":
@@ -309,7 +309,7 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 			return 0, "", e
 		}
 		if !p.claim() {
-			return 0, "", errors.New("正在执行存档操作，请稍后发送命令")
+			return 0, "", errors.New("正在执行存档操作，请稍后发送指令")
 		}
 		defer p.release()
 		return 200, "已发送 /" + cmd, p.sendConsoleCommand(cmd)

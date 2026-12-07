@@ -57,7 +57,7 @@ function createConsoleEntry(row, pattern) {
     const hits = [time, severity, message].map(part => highlight(part, pattern));
     if (!hits.includes(true)) { message.textContent = row.text; highlight(message, pattern); }
   }
-  if (row.collection) message.prepend(make('span', '面板采集', 'collection-label'));
+  if (row.collection) message.prepend(make('span', '面板查询', 'collection-label'));
   el.title = row.text;
   el.append(time, severity, message);
   return el;
@@ -73,7 +73,7 @@ const favoritePrefix = 'mc-panel.favorite:';
 
 function favoriteText(value) {
   const text = value.trim();
-  if (!text || !text.replace(/^\//, '').trim()) throw new Error('先在控制台输入或选择一条指令');
+  if (!text || !text.replace(/^\//, '').trim()) throw new Error('请先在控制台输入或选择一条指令');
   if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) || new TextEncoder().encode(text).length > 2048) {
     throw new Error('收藏仅支持 2048 字节以内的单行指令');
   }

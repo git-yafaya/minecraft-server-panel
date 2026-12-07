@@ -63,7 +63,7 @@ func panelRequest(w http.ResponseWriter, r *http.Request, port int) bool {
 func panelBody(w http.ResponseWriter, r *http.Request) (object, bool) {
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if kind != "application/json" {
-		panelError(w, 415, "需要 JSON 请求")
+		panelError(w, 415, "请求格式无效，请刷新页面后重试")
 		return nil, false
 	}
 	if r.ContentLength <= 0 || r.ContentLength > 16384 {
@@ -73,7 +73,7 @@ func panelBody(w http.ResponseWriter, r *http.Request) (object, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
 	var b object
 	if err != nil || decode(data, &b) != nil || b == nil {
-		panelError(w, 400, "需要 JSON 对象")
+		panelError(w, 400, "请求格式无效，请刷新页面后重试")
 		return nil, false
 	}
 	return b, true
