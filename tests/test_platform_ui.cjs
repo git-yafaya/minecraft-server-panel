@@ -1,0 +1,221 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const web = name => fs.readFileSync(require.resolve('../web/' + name),'utf8');
+
+// 从页面实际的能力标记和事件入口检查裸服状态，网络回执由用例提供。
+function page(platform) {
+  const nodes = new Map(), gates = [];
+  function make(tag, text = '', className = '') {
+    return {
+      tag, textContent:text, className, value:'', dataset:{}, children:[], options:[], attrs:new Map(), events:{},
+      classList:{toggle() {}}, style:{}, get cells() { return this.children; },
+      get firstElementChild() { return this.children[0]; },
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; },
+      insertBefore(item,next) { this.children.splice(next ? this.children.indexOf(next) : this.children.length,0,item); },
+      querySelector(selector) { return byId(tag + selector); }, querySelectorAll() { return []; },
+      setAttribute(k,v) { this.attrs.set(k,v); }, getAttribute(k) { return this.attrs.get(k); },
+      hasAttribute(k) { return this.attrs.has(k); }, removeAttribute(k) { this.attrs.delete(k); },
+      toggleAttribute(k,on) { if (on) this.attrs.set(k,''); else this.attrs.delete(k); },
+      addEventListener(type,fn) { this.events[type] = fn; },
+      matches(selector) { return selector === ':disabled' && this.disabled; },
+      contains() { return false; }, focus() {}, reset() {}, showPopover() {},
+      getBoundingClientRect() { return {right:100,bottom:40,top:10}; }
+    };
+  }
+  function byId(id) {
+    if (!nodes.has(id)) nodes.set(id,make(id));
+    return nodes.get(id);
+  }
+  for (const [tag] of web('index.html').matchAll(/<[^<>]*\sdata-(?:capability|edition)="[^"]+"[^<>]*>/g)) {
+    const attrs = Object.fromEntries(Array.from(tag.matchAll(/ ([\w-]+)="([^"]*)"/g), m => [m[1],m[2]]));
+    const el = byId(attrs.id || attrs.value || attrs.href || attrs['data-capability'] || tag);
+    el.dataset.capability = attrs['data-capability']; el.dataset.edition = attrs['data-edition'];
+    gates.push(el);
+  }
+  const document = {documentElement:byId('html'), getElementById:byId, createElement:make,
+    querySelector:byId, querySelectorAll:key => key === '[data-capability],[data-edition]' ? gates : [],
+    addEventListener() {}};
+  const window = {localStorage:{length:0}, addEventListener() {}, removeEventListener() {}};
+  const data = {identity:{platform},world:{name:'world',busy:false,rules:null},
+    game:{online:true,processActive:true,managed:true,count:0,names:[]}};
+  const caps = {worlds:true,players:true,properties:true,restore:true,startup:true,
+    rules:false,playerNetwork:false,ranks:false,chunky:false,joinCheck:false,profile:false};
+  const ctx = vm.createContext({document,window,byId,make,URL,URLSearchParams,AbortController,TextEncoder,
+    Option:function(label,value) { this.value = value; }, ResizeObserver:class {},
+    location:{hash:'',href:'http://panel.invalid/#overview'}, matchMedia:() => ({addEventListener() {}}),
+    setTimeout() {}, clearTimeout() {}, innerWidth:900, innerHeight:600,
+    connected:true,pendingWorld:'',panelData:data,managed:g => g.managed, hasCapability:key => caps[key],
+    hasPanelInstance:() => true, setText:(id,value) => { byId(id).textContent = value; },
+    setupRankEditor() {}, closeInstanceMenu() {}, loadInstances() {}, guardEditor() {}, markMonitorSegment() {}});
+  const run = code => vm.runInContext(code,ctx);
+  const load = (...names) => names.forEach(name => run(web(name + '.js')));
+  return {byId,make,ctx,run,load,data,caps,gates};
+}
+
+test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的文件目录与空状态', async () => {
+  for (const [platform,kind,noun] of [['paper','plugins','插件'],['fabric','mods','模组']]) {
+    const {ctx,caps,data,load,byId,gates} = page(platform);
+    load('addons','workspace','world');
+    ctx.showView = () => {}; // 本用例检查绑定更新，随后分别进入扩展和文件列表。
+    ctx.applyProfile({edition:'java',capabilities:caps});
+    for (const id of ['worldRules','worldChunky','permissions','newRank','profileCard','joinCheck']) {
+      assert.equal(byId(id).hasAttribute('data-unavailable'),true,id);
+    }
+    for (const id of ['lists','addonsNav','playersNav','propertyPanel','#backups']) {
+      assert.ok(gates.includes(byId(id)),id);
+      assert.equal(byId(id).hasAttribute('data-unavailable'),false,id);
+    }
+    assert.equal(byId('addonsNav').querySelector('span').textContent,noun);
+    const badges = ['network','rules','ranks','chunky'].map(key => {
+      const row = byId(key); row.dataset.extension = key; return row;
+    });
+    byId('extensionList').querySelectorAll = () => badges;
+    data.extensions = {network:'missing',rules:'missing',ranks:'missing',chunky:'missing'};
+    ctx.drawExtensions(data);
+    for (const row of badges) assert.equal(row.querySelector('.extension-state').textContent,'未安装');
+    assert.equal(byId('extensionGuide').hidden,platform === 'paper');
+    const requested = [];
+    ctx.panelRequest = async url => { requested.push(url); return {ok:true,json:async () => ({items:[],updates:[]})}; };
+    byId('workspace').dataset.view = 'addons';
+    ctx.window.updateAddonView(); await new Promise(setImmediate);
+    assert.deepEqual(requested,['/api/addons?kind=' + kind]);
+    assert.equal(byId('addonCount').textContent,'0 个' + noun);
+    assert.equal(byId('addonRows').children[0].cells[0].textContent,kind + '/ 中还没有' + noun + ' JAR');
+    assert.equal(byId('addonCheck').disabled,true);
+    assert.equal(byId('addonUpload').disabled,true);
+    data.game.online = data.game.processActive = false; ctx.window.paintAddonControls();
+    assert.equal(byId('addonUpload').disabled,false);
+  }
+});
+
+test('Paper 终端和 Fabric 文件日志按级别着色与筛选，原始行仍可导出', () => {
+  const {ctx,load} = page('paper');
+  load('console_tools');
+  const paper = '> \x1b[33m[16:18:18 WARN]:\x1b[0m §eR5-§lPaper§r warning';
+  const fabric = '[16:18:19] [Server thread/INFO]: [Not Secure] [Server] R5-Fabric-console';
+  const rows = [paper,fabric].map(line => ctx.parseConsoleLine(line));
+  for (const [level,query,raw] of [['WARN','R5-PAPER',paper],['INFO','r5-fabric',fabric]]) {
+    const matches = ctx.filteredConsoleLines(rows,level,query);
+    assert.equal(matches.length,1); assert.equal(matches[0].raw,raw);
+    const [time,severity,message] = ctx.createConsoleEntry(matches[0]).children;
+    assert.match(time.textContent,/^16:18:/);
+    assert.equal(severity.textContent,level); assert.equal(severity.className,level.toLowerCase());
+    assert.ok(message.textContent.toLowerCase().includes(query.toLowerCase()));
+  }
+});
+
+test('两个裸服的白名单、OP、玩家/IP 封禁使用 Java 名单入口，停服与在线字段随状态切换', async () => {
+  for (const platform of ['paper','fabric']) {
+    const {ctx,data,load,byId,make} = page(platform);
+    load('world','config');
+    const lists = {'whitelist':[],'ops':[{name:'R5Operator',level:4}],'banned-players':[],'banned-ips':[]};
+    const response = Object.fromEntries(Object.entries(lists).map(([k,entries]) => [k,{entries,revision:'rev'}]));
+    const requests = [];
+    ctx.panelRequest = async url => { requests.push(url); return {ok:true,json:async () => response}; };
+    ctx.playerIdentity = name => make('span',name);
+    byId('workspace').dataset.view = 'players';
+    await ctx.readGameLists();
+    for (const kind of Object.keys(lists)) {
+      ctx.showGameLists(kind);
+      assert.equal(byId('listStatus').textContent,kind === 'ops' ? '1 条记录' : '名单为空');
+      assert.equal(byId('listFields').disabled,false);
+      assert.equal(byId('listExpiryRow').hidden,true);
+      assert.equal(byId('listLevelRow').hidden,true);
+      if (kind === 'ops') assert.equal(byId('listRows').children[0].cells[0].firstElementChild.textContent,'R5Operator');
+    }
+    data.game.online = data.game.processActive = false;
+    ctx.showGameLists('banned-ips');
+    assert.equal(byId('listExpiryRow').hidden,false); assert.equal(byId('listTargetLabel').textContent,'IP 地址');
+    ctx.showGameLists('ops'); assert.equal(byId('listLevelRow').hidden,false);
+    assert.deepEqual(requests,['/api/config/lists']);
+  }
+});
+
+test('计划的未来操作按能力筛选，立即执行还核对受管进程，原任务的空服条件不会丢失', async () => {
+  const {ctx,data,caps,load,byId} = page('fabric');
+  let action = 'backup';
+  ctx.monitorSegmentValue = () => action;
+  load('world','schedules');
+  byId('workspace').dataset.view = 'schedules';
+  byId('scheduleEditor').open = true;
+  const task = {id:'1',name:'公告',enabled:true,action:'command',rule:{type:'daily',times:['18:00']}};
+  ctx.panelRequest = async () => ({ok:true,json:async () => ({
+    now:'2026-12-07T09:00:00Z',timezone:'UTC',tasks:[task]
+  })});
+  const refresh = ctx.window.updateScheduleView, empty = byId('scheduleEmptyOnly');
+  const backup = byId('scheduleAction').querySelector('[value=backup]');
+  data.game.online = data.game.processActive = false;
+  await refresh();
+  assert.equal(backup.hidden,false); assert.equal(backup.disabled,false);
+  assert.equal(byId('saveSchedule').disabled,false); assert.equal(byId('scheduleEmptyOption').hidden,false);
+  const more = byId('scheduleRows').children[0].cells.at(-1).firstElementChild;
+  const runNow = byId('scheduleMenu').querySelector('[value=run]');
+  more.onclick(); assert.equal(runNow.disabled,true);
+  data.game.online = data.game.processActive = true;
+  more.onclick(); assert.equal(runNow.disabled,false);
+  data.game.managed = false;
+  more.onclick(); assert.equal(runNow.disabled,true);
+  caps.worlds = false;
+  await refresh(); assert.equal(backup.hidden,false); assert.equal(backup.disabled,true);
+  assert.equal(byId('saveSchedule').disabled,true);
+  action = 'command'; empty.checked = true;
+  await refresh(); assert.equal(backup.hidden,true); assert.equal(empty.checked,true);
+  assert.equal(byId('scheduleEmptyOption').hidden,false); assert.match(byId('scheduleSupportHint').textContent,/空服/);
+  empty.checked = false;
+  await refresh(); assert.equal(byId('scheduleEmptyOption').hidden,true); assert.equal(byId('saveSchedule').disabled,false);
+});
+
+test('恢复点显示所含维度，旧格式仍显示存档名，裸服在线可安排空服维护', () => {
+  const {ctx,data,load,byId} = page('paper');
+  load('world');
+  Object.assign(data,{emptyBackup:{phase:'idle'},maintenance:{phase:'idle'},backups:{points:[
+    {id:'split',world:'world',at:1000,reason:'manual',bytes:1024,dimensions:['主世界','下界','末地']},
+    {id:'old',world:'旧世界',at:0,reason:'manual',bytes:512}
+  ]}});
+  ctx.drawBackupsPage(data);
+  const [split, old] = byId('backupList').children;
+  assert.equal(split.cells[1].textContent,'world · 主世界、下界、末地');
+  assert.equal(old.cells[1].textContent,'旧世界');
+  assert.equal(split.cells[4].firstElementChild.dataset.point,'split');
+  for (const id of ['scheduleBackup','planMaintenance','backupWorld']) assert.equal(byId(id).hidden,false,id);
+  data.game.online = data.game.processActive = false; ctx.drawBackupsPage(data);
+  for (const id of ['scheduleBackup','planMaintenance']) assert.equal(byId(id).hidden,true,id);
+  assert.equal(byId('backupWorld').hidden,false);
+});
+
+test('Paper 和 Fabric 的命令通过相同发送入口进入上下键历史，快捷查询保留输入草稿', async () => {
+  for (const platform of ['paper','fabric']) {
+    const {ctx,load,run,byId,data} = page(platform);
+    load('console_tools','app');
+    ctx.state = data; run('panelData = state; connected = true');
+    const command = byId('command'), event = {preventDefault() {}}, sent = [];
+    const arrow = key => command.onkeydown({...event,key});
+    let accepted = true;
+    ctx.panelRequest = async (_url,options) => {
+      sent.push(JSON.parse(options.body).command);
+      return {ok:accepted,json:async () => accepted ? {message:'已发送'} : {error:'发送失败'}};
+    };
+    arrow('ArrowUp'); assert.equal(command.value,'');
+    command.value = 'say hello'; await byId('commandForm').onsubmit(event);
+    command.value = '还在输入';
+    const quick = byId('list'); quick.dataset.query = 'list';
+    await byId('shortcuts').events.click({target:{closest:() => quick}});
+    assert.deepEqual(sent,['say hello','list']); assert.equal(command.value,'还在输入');
+    for (const [key,want] of [['ArrowUp','list'],['ArrowUp','say hello'],['ArrowDown','list'],['ArrowDown','还在输入']]) {
+      arrow(key); assert.equal(command.value,want);
+    }
+    accepted = false; command.value = 'failed'; await byId('commandForm').onsubmit(event);
+    arrow('ArrowUp'); assert.equal(command.value,'list');
+    arrow('ArrowDown'); assert.equal(command.value,'failed');
+    load('instances');
+    let reloads = 0;
+    ctx.beforeDraftUnload = () => {};
+    ctx.window.history = {replaceState:(_s,_t,url) => assert.equal(url.hash,'#overview')};
+    ctx.location.reload = () => { reloads++; };
+    ctx.reloadInstance();
+    assert.equal(reloads,1); assert.equal(ctx.hasPanelInstance(),false);
+  }
+});

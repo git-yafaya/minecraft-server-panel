@@ -28,6 +28,12 @@ function scheduleSpec(task) {
   return {name,enabled,action,rule,commands,emptyOnly,emptyWait,announcements};
 }
 
+function scheduleRequirement(action, emptyOnly) {
+  if (action === 'backup' && !hasCapability('worlds')) return '此实例当前无法创建存档备份。';
+  if (emptyOnly && (!hasCapability('worlds') || !hasCapability('players'))) return '仅空服执行需要可管理的 Java 存档和在线人数。';
+  return '';
+}
+
 function scheduleTimeDraft(value, inserted) {
   if (/^\d{2}$/.test(value) && /^\d$/.test(inserted)) return value + ':';
   if (/^\d{2}::$/.test(value) && inserted === ':') return value.slice(0,-1);
@@ -89,7 +95,14 @@ if (typeof document !== 'undefined') (() => {
   }
   function openMenu(task, button) {
     closeMenu(); selected = task; anchor = button;
-    menu.querySelector('[value=run]').disabled = task.running;
+    const run = menu.querySelector('[value=run]'), game = panelData?.game;
+    let hint = scheduleRequirement(task.action,task.emptyOnly);
+    if (task.running) hint = '任务正在执行。';
+    else if (!connected) hint = '等待面板重新连接。';
+    else if (game.processActive && !managed(game)) hint = '请先从面板接管服务端。';
+    else if (task.action === 'start' && game.processActive) hint = '服务端已经启动。';
+    else if (!game.processActive && (task.action === 'command' || !task.emptyOnly && ['stop','restart'].includes(task.action))) hint = '开服后可立即执行。';
+    run.disabled = Boolean(hint); run.title = hint;
     menu.showPopover({source:button}); button.setAttribute('aria-expanded','true');
     const box = button.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(innerWidth-menu.offsetWidth-8, box.right-menu.offsetWidth)) + 'px';
@@ -161,7 +174,7 @@ if (typeof document !== 'undefined') (() => {
     } catch (error) { if (!req.signal.aborted) setText('scheduleStatus',error.message); }
     finally { if (reading === req && current()) poll = setTimeout(load,5000); }
   }
-  window.updateScheduleView = load;
+  window.updateScheduleView = () => { if (dialog.open) paintScheduleSupport(); return load(); };
   document.addEventListener('visibilitychange',load);
   function clock(value) {
     const row = make('div',undefined,'schedule-clock'), chip = make('div',undefined,'schedule-clock-chip');
@@ -249,7 +262,6 @@ if (typeof document !== 'undefined') (() => {
     byId('scheduleAtLabel').disabled = byId('scheduleAtLabel').hidden = repeating;
     byId('scheduleAtLabel').firstElementChild.textContent = type === 'once' ? '执行日期和时间' : '起始日期和时间';
     byId('scheduleCmdLabel').hidden = action !== 'command';
-    byId('scheduleEmptyOption').hidden = action === 'start';
     if (action === 'start') empty.checked = false;
     if (!power) announce.checked = false;
     byId('scheduleWaitLabel').hidden = !empty.checked;
@@ -259,7 +271,19 @@ if (typeof document !== 'undefined') (() => {
     byId('scheduleMessageLabel').hidden = !announce.checked;
     const msg = byId('scheduleMessage');
     msg.placeholder = '服务器将在 {剩余} 后' + scheduleActions[action];
+    paintScheduleSupport();
     updatePreview();
+  }
+  function paintScheduleSupport() {
+    const action = monitorSegmentValue('scheduleAction');
+    const backup = byId('scheduleAction').querySelector('[value=backup]');
+    backup.disabled = !hasCapability('worlds');
+    backup.hidden = backup.disabled && action !== 'backup';
+    // 已存任务仍显示原条件，只有用户明确取消时才放开空服限制。
+    byId('scheduleEmptyOption').hidden = action === 'start' || !empty.checked && Boolean(scheduleRequirement(action,true));
+    const hint = scheduleRequirement(action,empty.checked);
+    worldMessage('scheduleSupportHint',hint);
+    byId('saveSchedule').disabled = saving || Boolean(hint);
   }
   function editor(task, copy = false) {
     closeMenu();
@@ -325,7 +349,7 @@ if (typeof document !== 'undefined') (() => {
   byId('cancelSchedule').onclick = () => byId('closeSchedule').click();
   dialog.addEventListener('close',() => { clearTimeout(timer); preview?.abort(); });
   form.onsubmit = async e => {
-    e.preventDefault(); if (saving) return;
+    e.preventDefault(); if (byId('saveSchedule').disabled) return;
     const invalid = [...form.querySelectorAll('.schedule-time,#scheduleDate')].filter(input => !input.matches(':disabled') && !validateField(input,true));
     if (invalid.length) { invalid[0].focus(); return; }
     if (!getRule()) { addClock.focus(); return; }
@@ -336,7 +360,7 @@ if (typeof document !== 'undefined') (() => {
       await api({op:editing ? 'update' : 'create',id:editing?.id,task});
       dirty = false; dialog.close(); notice('计划任务已保存'); await load();
     } catch (err) { setText('scheduleFeedback',err.message); }
-    finally { saving = false; byId('saveSchedule').disabled = false; }
+    finally { saving = false; paintScheduleSupport(); }
   };
   menu.onclick = async e => {
     const op = e.target.closest('button')?.value, t = selected;

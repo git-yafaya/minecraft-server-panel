@@ -335,7 +335,7 @@ async function checkAddons() {
     get('confirmCancel').click(); await wait(40);
     require(get('addonResults').textContent.includes('已跳过') && window.addonCalls.filter(([url]) => url.includes('upload')).length === 1,'取消替换未重传');
     get('addonKinds').querySelector('[value=plugins]').click(); await wait(80);
-    require(rows.textContent.includes('目录中还没有文件'),'切换插件目录');
+    require(rows.textContent.includes('plugins/ 中还没有插件 JAR') && get('addonCheck').disabled,'切换到空插件目录');
     get('addonKinds').querySelector('[value=mods]').click(); await wait(80);
     window.fixture.state.game.online = window.fixture.state.game.processActive = true;
     await wait(1700);

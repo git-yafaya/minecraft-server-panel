@@ -71,7 +71,7 @@ if (typeof document !== 'undefined') (() => {
       el.disabled = blocked;
       el.title = stop ? '停服后可改' : '';
     }
-    byId('addonCheck').disabled = working || !listed;
+    byId('addonCheck').disabled = working || !listed || !items.length;
     for (const tab of byId('addonKinds').querySelectorAll('button')) tab.disabled = working;
   }
   function updateButton(id, item) {
@@ -146,7 +146,8 @@ if (typeof document !== 'undefined') (() => {
     setText('addonDisabled',String(items.filter(item => !item.enabled).length));
     rows.replaceChildren(...visible.map(renderRow));
     if (!visible.length) {
-      const empty = !items.length ? '目录中还没有文件' : !checkedAt && filter === 'available' && !search.value ? '尚未检查更新' : '没有匹配的文件';
+      const empty = !items.length ? (kind === 'plugins' ? 'plugins/ 中还没有插件 JAR' : 'mods/ 中还没有模组 JAR') :
+        !checkedAt && filter === 'available' && !search.value ? '尚未检查更新' : '没有匹配的文件';
       const row = make('tr'), cell = make('td',empty,'empty');
       cell.colSpan = 5; row.append(cell); rows.append(row);
     }

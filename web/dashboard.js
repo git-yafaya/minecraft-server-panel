@@ -150,6 +150,7 @@ function dashboardUptime(seconds) {
         playerNodes.set(name, row);
       }
       const latency = game.network?.[name]?.ms;
+      row.lastElementChild.hidden = !hasPlayerNetwork();
       write(row.lastElementChild, Number.isFinite(latency) ? latency + ' ms' : '—');
       if (playerList.children[i] !== row) playerList.insertBefore(row, playerList.children[i] || null);
     }

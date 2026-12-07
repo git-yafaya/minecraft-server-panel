@@ -188,7 +188,7 @@ async function poll() {
     if (wantDisconnects) params.set('disconnects','1');
     if (wantsPlayerSessions()) params.set('sessions','1');
     if (view === 'backups') params.set('backups','1');
-    if (view === 'world') params.set('chunky','1');
+    if (view === 'world' && hasCapability('chunky')) params.set('chunky','1');
     if (view === 'settings') params.set('extensions','1');
     const response = await panelRequest('/api/state?' + params);
     if (!response.ok) throw new Error((await response.json()).error || '无法读取服务端状态');
@@ -370,9 +370,20 @@ byId('powerActions').onclick = async event => {
   if (action !== 'start-server' && !await confirmAction(verb + '当前服务器？', '将保存 ' + current + '，在线玩家会断开连接。', action === 'stop-server' ? '保存并停服' : '保存并重启', {danger:true})) return;
   await submitWorld({action,current}, button);
 };
+async function sendConsoleCommand(text, button) {
+  if (!connected || !panelData?.game.online || !managed(panelData.game) || button.disabled) return false;
+  const sent = await submit({action:'command',command:text}, button);
+  if (sent) {
+    if (history.at(-1) !== text) history.push(text);
+    if (history.length > 50) history.shift();
+    historyIndex = history.length;
+  }
+  paintCommandControls();
+  return sent;
+}
 byId('shortcuts').addEventListener('click', event => {
   const button = event.target.closest('button[data-query]');
-  if (button && connected && panelData.game.online) submit({action:'command', command:button.dataset.query}, button).finally(paintCommandControls);
+  if (button) return sendConsoleCommand(button.dataset.query, button);
 });
 byId('preset').addEventListener('change', event => {
   const select = event.currentTarget;
@@ -495,18 +506,13 @@ byId('targetPlayer').onchange = event => {
 
 byId('commandForm').onsubmit = async event => {
   event.preventDefault();
-  if (!connected || !panelData?.game.online || byId('sendCommand').disabled) return;
   const sent = command.value;
   if (sent.includes('<玩家>')) { notice('请先填写目标玩家昵称', true); command.focus(); return; }
-  if (await submit({action:'command', command:sent}, byId('sendCommand'))) {
-    if (history.at(-1) !== sent) history.push(sent);
-    if (history.length > 50) history.shift();
-    historyIndex = history.length; draft = '';
+  if (await sendConsoleCommand(sent, byId('sendCommand'))) {
     if (command.value === sent) command.value = '';
     showPlayerPicker();
     command.focus();
   }
-  paintCommandControls();
 };
 command.onkeydown = event => {
   if (event.isComposing || !['ArrowUp','ArrowDown'].includes(event.key) || !history.length) return;

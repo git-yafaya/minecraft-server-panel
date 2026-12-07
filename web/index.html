@@ -452,7 +452,7 @@
     <div class="card-head"><h2 id="recoveryTitle">恢复点</h2><small id="backupCount" class="world-caption"></small></div>
     <p id="recoveryStatus" class="world-note" role="status"></p>
     <table id="backupTable" class="backup-table" aria-labelledby="recoveryTitle" hidden>
-      <thead><tr><th scope="col">备份时间</th><th scope="col">存档</th><th scope="col">大小</th><th scope="col">类型</th><th class="restore-cell" scope="col">操作</th></tr></thead>
+      <thead><tr><th scope="col">备份时间</th><th scope="col">存档与维度</th><th scope="col">大小</th><th scope="col">类型</th><th class="restore-cell" scope="col">操作</th></tr></thead>
       <tbody id="backupList"></tbody>
     </table>
     <p id="restoreHint" class="world-note" hidden></p>
@@ -496,6 +496,7 @@
         <label>时刻<input type="text" id="scheduleTime" class="schedule-time" inputmode="numeric" placeholder="HH:MM" autocomplete="off" spellcheck="false" aria-describedby="scheduleTimeError" required><small id="scheduleTimeError" class="field-error" aria-live="polite"></small></label>
       </div></fieldset>
       <label class="world-switch" id="scheduleEmptyOption"><span>仅空服时执行</span><input type="checkbox" id="scheduleEmptyOnly" role="switch"></label>
+      <p id="scheduleSupportHint" class="hint" role="status" hidden></p>
       <label id="scheduleWaitLabel" hidden>最多等待<mc-select id="scheduleWait" aria-label="最多等待"><option value="30m">30 分钟</option><option value="2h">2 小时</option><option value="next">一直等到下次触发</option></mc-select></label>
       <label class="world-switch" id="scheduleAnnounceOption"><span>提前公告</span><input type="checkbox" id="scheduleAnnounce" role="switch"></label>
       <label id="scheduleMessageLabel" hidden>公告文案（提前 5 分钟、1 分钟、10 秒）<input id="scheduleMessage" placeholder="服务器将在 {剩余} 后重启"></label>

@@ -1,7 +1,8 @@
 'use strict';
 
 function consoleText(raw) {
-  const stripped = raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\r+$/, '');
+  const stripped = raw.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '')
+    .replace(/§[0-9a-fk-orx]/gi, '').replace(/\r+$/, '');
   // 交互终端会回车覆写提示符。只在可辨认的时间戳前剥掉 >，保留正文中的 >。
   const text = stripped.slice(stripped.lastIndexOf('\r') + 1);
   if (/^(?:[ \t]*>[ \t]*)+$/.test(text)) return '';

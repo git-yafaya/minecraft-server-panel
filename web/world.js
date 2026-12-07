@@ -374,7 +374,7 @@ function drawBackupsPage(data) {
   const liveHint = gameEditHint(game), canBackup = connected && supported && (!game.processActive || !liveHint);
   const phase = emptyBackup?.phase, queued = ['waiting','countdown','backing-up'].includes(phase);
   const canSchedule = connected && supported && hasCapability('players') && !liveHint;
-  const planText = !connected ? liveHint : !supported ? profile?.worldReason || '此实例未提供单目录备份。' :
+  const planText = !connected ? liveHint : !supported ? profile?.worldReason || '此实例未提供存档备份。' :
     phase && phase !== 'idle' ? emptyBackup.message : game.online && managed(game) ? '在线备份会保存玩家和区块，可能短暂卡顿。' :
     game.processActive ? liveHint : '当前已停服，可立即为存档创建恢复点。';
   setText('backupCurrent', world.name || '');
@@ -454,7 +454,8 @@ const extensionLabels = {connected:'已连接',missing:'未安装',waiting:'待�
 function drawExtensions(data) {
   const java = !profile || profile.edition === 'java';
   byId('extensionList').hidden = !java;
-  byId('extensionGuide').hidden = !java;
+  const platform = data.identity?.platform;
+  byId('extensionGuide').hidden = !java || platform === 'vanilla' || addonKindsFor(platform)[0] === 'plugins';
   if (!java) {
     worldMessage('extensionStatus','不适用 · 当前实例不运行 Java 桥接。');
     return;
