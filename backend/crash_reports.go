@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 const crashReadLimit = 5 << 20
@@ -192,7 +193,15 @@ func readCrash(root *os.Root, id string, headerOnly bool) (crashReport, string, 
 	truncated := n > crashReadLimit
 	var reader io.Reader = io.NewSectionReader(f, 0, n)
 	if truncated {
-		reader = io.MultiReader(io.NewSectionReader(f, 0, crashEdge), strings.NewReader(crashGap), io.NewSectionReader(f, n-crashEdge, crashEdge))
+		head, _, err := fileRuneBounds(f, crashEdge)
+		if err != nil {
+			return row, "", false, err
+		}
+		_, tail, err := fileRuneBounds(f, n-crashEdge)
+		if err != nil {
+			return row, "", false, err
+		}
+		reader = io.MultiReader(io.NewSectionReader(f, 0, head), strings.NewReader(crashGap), io.NewSectionReader(f, tail, n-tail))
 	}
 	row = crashReport{ID: id, Type: reportType(crashType(dirName, name)), At: st.ModTime().UnixMilli(), Size: n}
 	raw := ""
@@ -204,8 +213,16 @@ func readCrash(root *os.Root, id string, headerOnly bool) (crashReport, string, 
 		raw = string(data)
 		reader = strings.NewReader(raw)
 	}
-	row.Summary, err = crashSummary(row.Type, reader, name)
+	row.Summary, err = crashSummary(row.Type, reader, name, crashLogCodePage(id))
 	return row, raw, truncated, err
+}
+
+func crashLogCodePage(id string) logCodePage {
+	if strings.HasPrefix(id, "startup/") || strings.HasPrefix(id, "exit/") {
+		// 旧面板的退出报告可能在 UTF-8 标题下嵌有原始的控制台输出。
+		return consoleCodePage
+	}
+	return fileCodePage
 }
 
 func crashList(root *os.Root) ([]crashReport, error) {
@@ -262,15 +279,19 @@ func (p *panel) serveCrashes(w http.ResponseWriter, r *http.Request) bool {
 			row, raw, truncated, err = readCrash(root, q.Get("id"), false)
 			if err == nil && path == "/api/crashes/download" {
 				name := filepath.Base(row.ID)
+				kind := "text/plain"
 				if truncated {
 					name += ".excerpt.txt"
+					raw = crashLogCodePage(row.ID).decode([]byte(raw))
+				} else if !utf8.ValidString(raw) {
+					kind = "application/octet-stream"
 				}
 				w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-				sendPanelResponse(w, 200, "text/plain", []byte(raw))
+				sendPanelResponse(w, 200, kind, []byte(raw))
 				return true
 			}
 			if err == nil {
-				panelJSON(w, 200, parseCrash(row, raw, truncated))
+				panelJSON(w, 200, parseCrash(row, crashLogCodePage(row.ID).decode([]byte(raw)), truncated))
 				return true
 			}
 		}

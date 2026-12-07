@@ -238,6 +238,7 @@ func (p *panel) logUpdate(cursor string, includeCollection bool) (object, error)
 	}
 	p.collection.view.RUnlock()
 	file := strconv.FormatUint(pos.inode, 10)
+	cp := logFileCodePage(f.Name())
 	id, num, _ := strings.Cut(cursor, ":")
 	floor, err := strconv.ParseInt(num, 10, 64)
 	reset := err != nil || id != file || floor < 0 || floor > pos.offset || pos.offset-floor > displayLogLimit
@@ -308,7 +309,7 @@ func (p *panel) logUpdate(cursor string, includeCollection bool) (object, error)
 			if len(notices) > 0 {
 				offsets = append(offsets, start+int64(i))
 			}
-			lines = append(lines, strings.ToValidUTF8(strings.TrimSuffix(string(raw), "\r"), "�"))
+			lines = append(lines, cp.decode(bytes.TrimSuffix(raw, []byte{'\r'})))
 		}
 		end = start
 	}
@@ -375,15 +376,16 @@ func scanLog(path string, visit func(string) bool) error {
 		src = z
 	}
 	reader := bufio.NewReader(src)
+	cp := logFileCodePage(path)
 	for {
-		line, e := reader.ReadString('\n')
+		line, e := reader.ReadBytes('\n')
 		if e == io.EOF {
 			return nil
 		}
 		if e != nil {
 			return e
 		}
-		if visit(strings.TrimRight(line, "\r\n")) {
+		if visit(cp.decode(bytes.TrimRight(line, "\r\n"))) {
 			return nil
 		}
 	}

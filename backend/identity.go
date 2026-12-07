@@ -304,9 +304,10 @@ func (p *panel) logBuild() serverBuild {
 	const limit = 256 << 10
 	scanner := bufio.NewScanner(io.LimitReader(log, limit))
 	scanner.Buffer(nil, limit+1)
+	cp := logFileCodePage(log.Name())
 	listing := false
 	for scanner.Scan() {
-		line := stripGameFormatting(scanner.Text())
+		line := stripGameFormatting(cp.decode(scanner.Bytes()))
 		if strings.TrimSpace(line) == "Mod List:" {
 			listing = true
 			continue

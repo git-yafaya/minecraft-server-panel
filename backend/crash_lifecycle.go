@@ -89,12 +89,12 @@ func (r *crashRun) markReady() {
 var startupDone = regexp.MustCompile(`^Done \([0-9.,]+s\)!(?:\s|$)`)
 var bedrockStarted = regexp.MustCompile(`^\[[0-9:. -]+ INFO\]\s+Server started\.?$`)
 
-func startupComplete(raw []byte) bool {
+func startupComplete(raw []byte, cp logCodePage) bool {
 	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
 		if !bytes.Contains(line, []byte("Done (")) && !bytes.Contains(line, []byte("Server started")) {
 			continue
 		}
-		text := strings.TrimSpace(stripGameFormatting(string(line)))
+		text := strings.TrimSpace(stripGameFormatting(cp.decode(line)))
 		if bedrockStarted.MatchString(text) {
 			return true
 		}
@@ -114,13 +114,14 @@ func (r *crashRun) Write(data []byte) (int, error) {
 	if !r.ready.Load() {
 		begin := max(0, previous-1024)
 		window := r.output[begin:]
-		if end := bytes.LastIndexByte(window, '\n'); end >= 0 && startupComplete(window[:end]) {
+		if end := bytes.LastIndexByte(window, '\n'); end >= 0 && startupComplete(window[:end], consoleCodePage) {
 			r.markReady()
 		}
 	}
 	if len(r.output) > 2*crashEdge {
-		copy(r.output, r.output[len(r.output)-crashEdge:])
-		r.output = r.output[:crashEdge]
+		_, start := logRuneBounds(r.output, len(r.output)-crashEdge)
+		n := copy(r.output, r.output[start:])
+		r.output = r.output[:n]
 	}
 	return len(data), nil
 }
@@ -143,10 +144,16 @@ func (r *crashRun) currentLog() ([]byte, error) {
 	if now.inode == r.previousLog.inode && now.size > r.previousLog.size {
 		start = max(start, r.previousLog.size)
 	}
+	if start > 0 {
+		_, start, err = fileRuneBounds(f, start)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return io.ReadAll(io.NewSectionReader(f, start, st.Size()-start))
 }
 
-func lastCrashLines(data []byte) string {
+func lastCrashLines(data []byte, cp logCodePage) string {
 	data = bytes.TrimSuffix(data, []byte{'\n'})
 	start := len(data)
 	for range 80 {
@@ -155,7 +162,7 @@ func lastCrashLines(data []byte) string {
 			break
 		}
 	}
-	return string(data[start+1:])
+	return cp.decode(data[start+1:])
 }
 
 type crashStopIntent struct {
@@ -171,7 +178,7 @@ func (s *crashStopIntent) sent(cmd string, g *localGame) {
 	}
 }
 
-func (s crashStopIntent) conditionalExit(code int, err error, output []byte) bool {
+func (s crashStopIntent) conditionalExit(code int, err error, output []byte, cp logCodePage) bool {
 	if s.conditionalAt.IsZero() || time.Since(s.conditionalAt) > 120*time.Second {
 		return false
 	}
@@ -179,7 +186,7 @@ func (s crashStopIntent) conditionalExit(code int, err error, output []byte) boo
 		return true
 	}
 	for raw := range bytes.SplitSeq(output, []byte{'\n'}) {
-		line, ok := splitConsoleLine(strings.TrimSpace(stripGameFormatting(string(raw))))
+		line, ok := splitConsoleLine(strings.TrimSpace(stripGameFormatting(cp.decode(raw))))
 		if ok && line.level == "INFO" && (line.thread == "" || line.thread == "Server thread") && line.from("MinecraftServer") &&
 			(line.message == "Stopping the server" || line.message == "正在停止服务器") {
 			return true
@@ -192,7 +199,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 	if r == nil {
 		return nil
 	}
-	if stop.direct || stop.conditionalExit(code, exitErr, r.output) {
+	if stop.direct || stop.conditionalExit(code, exitErr, r.output, consoleCodePage) {
 		r.intentional = true
 		return r.clearAlert()
 	}
@@ -202,7 +209,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 		if err != nil {
 			log.Printf("读取空服停服回执：%v", err)
 		}
-		if stop.conditionalExit(code, exitErr, gameLog) {
+		if stop.conditionalExit(code, exitErr, gameLog, fileCodePage) {
 			r.intentional = true
 			return r.clearAlert()
 		}
@@ -219,17 +226,17 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 		}
 	}
 	if id == "" {
-		tail := r.output
+		tail, cp := r.output, consoleCodePage
 		if len(tail) == 0 || !r.ready.Load() {
 			gameLog, err := r.currentLog()
 			if err != nil {
 				log.Printf("读取本次游戏日志：%v", err)
 			}
-			if !r.ready.Load() && (startupComplete(gameLog) || startupComplete(tail)) {
+			if !r.ready.Load() && (startupComplete(gameLog, fileCodePage) || startupComplete(tail, consoleCodePage)) {
 				r.markReady()
 			}
 			if len(bytes.TrimSpace(tail)) == 0 {
-				tail = gameLog
+				tail, cp = gameLog, fileCodePage
 			}
 		}
 		if r.ready.Load() && code == 0 && exitErr == nil {
@@ -248,7 +255,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 		if len(tail) == 0 {
 			text += "本次启动没有记录到日志输出。\n"
 		} else {
-			text += "本次日志末尾（最多 80 行）：\n" + lastCrashLines(tail) + "\n"
+			text += "本次日志末尾（最多 80 行）：\n" + lastCrashLines(tail, cp) + "\n"
 		}
 		if err = replaceConfigFile(r.dir, name, nil, []byte(text), true); err != nil {
 			return err

@@ -142,10 +142,12 @@ func (c *collectionLog) drain(cmd string, f *os.File, end logCursor) {
 		delete(c.pending, cmd)
 		return
 	}
+	cp := logFileCodePage(f.Name())
 	pos, err := readMetricLines(f, pending.cursor.offset, end.offset, func(_ int64, line []byte) bool {
-		if pending.fence != "" && metricFenceReply(string(line), pending.fence) {
+		text := cp.decode(line)
+		if pending.fence != "" && metricFenceReply(text, pending.fence) {
 			pending.count = 0
-		} else if _, _, last := pending.reply.observe(string(line)); last {
+		} else if _, _, last := pending.reply.observe(text); last {
 			pending.count--
 			pending.reply = metricReply{command: cmd}
 		}
@@ -260,6 +262,7 @@ func (p *panel) readCommandReply(f *os.File, start logCursor, command, fence str
 	parser := metricReply{command: command}
 	var result tickMetrics
 	var lines []collectionLine
+	cp := logFileCodePage(f.Name())
 	pos := start.offset
 	for time.Since(sent) < metricReplyWindow {
 		st, err := f.Stat()
@@ -268,13 +271,14 @@ func (p *panel) readCommandReply(f *os.File, start logCursor, command, fence str
 		}
 		var complete bool
 		pos, err = readMetricLines(f, pos, st.Size(), func(at int64, line []byte) bool {
+			text := cp.decode(line)
 			if fence != "" {
-				complete = metricFenceReply(string(line), fence)
+				complete = metricFenceReply(text, fence)
 				if !complete {
 					return false
 				}
 			} else {
-				got, matched, last := parser.observe(string(line))
+				got, matched, last := parser.observe(text)
 				result.fill(got)
 				owned, complete = owned && matched, last
 			}

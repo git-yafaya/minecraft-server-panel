@@ -84,7 +84,7 @@ func TestCrashGameAndJVM(t *testing.T) {
 	raw := read(t, "testdata/crash-neoforge-sample.txt")
 	row := crashReport{Type: "minecraft"}
 	var err error
-	row.Summary, err = crashSummary(row.Type, strings.NewReader(raw), "sample.txt")
+	row.Summary, err = crashSummary(row.Type, strings.NewReader(raw), "sample.txt", fileCodePage)
 	must(t, err)
 	detail := parseCrash(row, raw, false)
 	if !strings.Contains(row.Summary, "Exception in server tick loop · java.lang.RuntimeException:") || !strings.HasPrefix(detail.Exception, "java.lang.RuntimeException:") || len(detail.Stack) != 13 {
@@ -101,7 +101,7 @@ func TestCrashGameAndJVM(t *testing.T) {
 	}
 	// https://docs.oracle.com/en/java/javase/24/troubleshoot/location-fatal-error-log.html
 	const fatal = "# A fatal error has been detected by the Java Runtime Environment:\n#\n#  SIGSEGV (0xb) at pc=0x1000, pid=123, tid=17\n#\n# Problematic frame:\n# C  [libsample.so+0x23]\n#\nNative frames: (J=compiled Java code, j=interpreted)\nC  print()+0x12\n\nOther details\n"
-	summary, err := crashSummary("jvm", strings.NewReader(fatal), "hs_err_pid123.log")
+	summary, err := crashSummary("jvm", strings.NewReader(fatal), "hs_err_pid123.log", fileCodePage)
 	must(t, err)
 	jvm := parseCrash(crashReport{Type: "jvm", Summary: summary}, fatal, false)
 	if !strings.HasPrefix(summary, "SIGSEGV") || !strings.Contains(jvm.Exception, "SIGSEGV") || !slices.Contains(jvm.Stack, "# C  [libsample.so+0x23]") || !slices.Contains(jvm.Stack, "C  print()+0x12") || slices.Contains(jvm.Stack, "Other details") || len(jvm.Causes) != 0 {
@@ -386,12 +386,12 @@ func TestCrashConditionalStop(t *testing.T) {
 	stop := crashStopIntent{}
 	stop.sent(emptyStopCommand, &localGame{edition: "java", stopCommand: "stop"})
 	ack := []byte("[12:15:00] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping the server\n")
-	if stop.direct || !stop.conditionalExit(0, nil, nil) || !stop.conditionalExit(1, errors.New("wrapper exit"), ack) ||
-		stop.conditionalExit(1, errors.New("crash"), []byte("[12:15:00] [Server thread/INFO]: <Alex> Stopping the server")) {
+	if stop.direct || !stop.conditionalExit(0, nil, nil, consoleCodePage) || !stop.conditionalExit(1, errors.New("wrapper exit"), ack, consoleCodePage) ||
+		stop.conditionalExit(1, errors.New("crash"), []byte("[12:15:00] [Server thread/INFO]: <Alex> Stopping the server"), consoleCodePage) {
 		t.Fatal(stop)
 	}
 	stop.conditionalAt = time.Now().Add(-3 * time.Hour)
-	if stop.conditionalExit(1, errors.New("later crash"), ack) {
+	if stop.conditionalExit(1, errors.New("later crash"), ack, consoleCodePage) {
 		t.Fatal("未满足的空服条件屏蔽了后来的真实崩溃")
 	}
 }

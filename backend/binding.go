@@ -422,7 +422,12 @@ func jarEngine(path string) string {
 		return ""
 	}
 	defer z.Close()
-	return match(jarMainClass(&z.Reader))
+	main := jarMainClass(&z.Reader)
+	switch main {
+	case "io.papermc.paperclip.Main", "io.papermc.paperclip.Paperclip", "com.destroystokyo.paperclip.Paperclip":
+		return "Paper"
+	}
+	return match(main)
 }
 
 func jarMainClass(z *zip.Reader) string {

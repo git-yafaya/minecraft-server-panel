@@ -326,6 +326,7 @@ func supervise(root, configPath, id string) error {
 		l.Close()
 	}()
 	var writing sync.Mutex
+	encodeInput := g.consoleInputEncoder(cmd)
 	var stopIntent crashStopIntent
 	var handles sync.WaitGroup
 	handle := func(conn net.Conn) {
@@ -352,7 +353,13 @@ func supervise(root, configPath, id string) error {
 				if f, ok := stdin.(*os.File); ok {
 					_ = f.SetWriteDeadline(time.Now().Add(2 * time.Second))
 				}
-				_, err = io.WriteString(stdin, line+"\n")
+				input := line + "\n"
+				if encodeInput != nil {
+					input, err = encodeInput(input)
+				}
+				if err == nil {
+					_, err = io.WriteString(stdin, input)
+				}
 				if err == nil {
 					stopIntent.sent(line, g)
 				}

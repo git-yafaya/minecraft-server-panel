@@ -78,7 +78,7 @@ func shortCrashText(s string) string {
 	return string(r)
 }
 
-func crashSummary(kind string, reader io.Reader, fallback string) (string, error) {
+func crashSummary(kind string, reader io.Reader, fallback string, cp logCodePage) (string, error) {
 	var description, first string
 	input := bufio.NewReader(reader)
 	continuation := false
@@ -95,7 +95,10 @@ func crashSummary(kind string, reader io.Reader, fallback string) (string, error
 		if skip {
 			continue
 		}
-		line := strings.TrimSpace(stripGameFormatting(string(fragment)))
+		if more {
+			fragment = completeUTF8Prefix(fragment)
+		}
+		line := strings.TrimSpace(stripGameFormatting(cp.decode(fragment)))
 		if description == "" {
 			if rest, ok := strings.CutPrefix(line, "Description:"); ok {
 				description = shortCrashText(rest)

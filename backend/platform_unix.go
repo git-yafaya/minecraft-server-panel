@@ -5,9 +5,16 @@ package main
 import (
 	"errors"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 )
+
+func (logCodePage) decodeLegacy(raw []byte) string {
+	return strings.ToValidUTF8(string(raw), "�")
+}
+
+func (logCodePage) encodeCommand(text string) (string, error) { return text, nil }
 
 func statLogFile(f *os.File) (logCursor, time.Time, error) {
 	st, err := f.Stat()

@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -277,8 +276,9 @@ func completeLines(f *os.File, visit func(string)) error {
 		return err
 	}
 	r := bufio.NewReader(f)
+	cp := logFileCodePage(f.Name())
 	for {
-		line, e := r.ReadString('\n')
+		line, e := r.ReadBytes('\n')
 		if e == io.EOF {
 			_, err = f.Seek(pos, io.SeekStart)
 			return err
@@ -287,7 +287,7 @@ func completeLines(f *os.File, visit func(string)) error {
 			return e
 		}
 		pos += int64(len(line))
-		visit(strings.TrimRight(line, "\r\n"))
+		visit(cp.decode(bytes.TrimRight(line, "\r\n")))
 	}
 }
 func serverSaid(line, message string) bool {

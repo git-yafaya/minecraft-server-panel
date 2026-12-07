@@ -33,13 +33,50 @@ import "C"
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 )
+
+func (cp logCodePage) decodeLegacy(raw []byte) string {
+	if len(raw) > 0 && len(raw) <= math.MaxInt32 {
+		in, size := (*C.CHAR)(unsafe.Pointer(&raw[0])), C.int(len(raw))
+		n := C.MultiByteToWideChar(C.UINT(cp), 0, in, size, nil, 0)
+		if n > 0 {
+			out := make([]uint16, n)
+			n = C.MultiByteToWideChar(C.UINT(cp), 0, in, size, (*C.WCHAR)(unsafe.Pointer(&out[0])), n)
+			if n > 0 {
+				return string(utf16.Decode(out[:n]))
+			}
+		}
+	}
+	return strings.ToValidUTF8(string(raw), "�")
+}
+
+func (cp logCodePage) encodeCommand(text string) (string, error) {
+	if text == "" {
+		return "", nil
+	}
+	wide := utf16.Encode([]rune(text))
+	in, size := (*C.WCHAR)(unsafe.Pointer(&wide[0])), C.int(len(wide))
+	n := C.WideCharToMultiByte(C.UINT(cp), 0, in, size, nil, 0, nil, nil)
+	if n > 0 {
+		out := make([]byte, n)
+		n = C.WideCharToMultiByte(C.UINT(cp), 0, in, size, (*C.CHAR)(unsafe.Pointer(&out[0])), n, nil, nil)
+		// Windows 可把不支持的字符替换成问号或近似字符，回转核对后才允许写入游戏。
+		if n > 0 && cp.decodeLegacy(out[:n]) == text {
+			return string(out[:n]), nil
+		}
+	}
+	return "", fmt.Errorf("此指令包含 Java 控制台代码页 %d 无法表示的字符", cp)
+}
 
 func hostMemoryMiB() int { return int(C.host_bytes() >> 20) }
 

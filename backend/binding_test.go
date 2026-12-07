@@ -103,6 +103,18 @@ func TestRecognizeJarAndSplitWorlds(t *testing.T) {
 
 // 测试二进制复用正式的守护入口及进程创建代码，只提供一个标准输入/输出夹具。
 func TestMain(m *testing.M) {
+	if file := os.Getenv("MC_PANEL_TEST_CHARSET_PROBE"); file != "" && slices.Contains(os.Args[1:], "-XshowSettings:properties") {
+		out, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			os.Exit(2)
+		}
+		_, err = fmt.Fprintln(out, strings.Join(os.Args[1:], " "))
+		if closeErr := out.Close(); err != nil || closeErr != nil {
+			os.Exit(2)
+		}
+		fmt.Fprintln(os.Stderr, "    file.encoding = GBK")
+		os.Exit(0)
+	}
 	if len(os.Args) == 5 && os.Args[1] == "-supervise" {
 		main()
 		return
@@ -157,10 +169,10 @@ func TestIndependentSupervisorAndConsole(t *testing.T) {
 			t.Fatal(op)
 		}
 	}
-	must(t, reopened.Send("say a & b"))
+	must(t, reopened.Send("say 你好 & b"))
 	must(t, p.power("world", "stop-server"))
 	text := read(t, p.logPath())
-	for _, want := range []string{"ready two words", "received say a & b", "received halt fixture"} {
+	for _, want := range []string{"ready two words", "received say 你好 & b", "received halt fixture"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("日志未收到 %q, %q", want, text)
 		}
