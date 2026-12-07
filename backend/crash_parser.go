@@ -15,7 +15,9 @@ type crashMod struct {
 }
 
 type crashCause struct {
+	Kind     string     `json:"kind"`
 	Title    string     `json:"title"`
+	Advice   string     `json:"advice"`
 	Evidence []string   `json:"evidence"`
 	Mods     []crashMod `json:"mods"`
 }
@@ -30,32 +32,31 @@ type crashDetail struct {
 	Truncated bool         `json:"truncated"`
 }
 
-const dependencyCrashRule = 3
-
 var crashRules = []struct {
+	kind    string
 	title   string
 	pattern *regexp.Regexp
 }{
 	// HotSpot：堆、元空间和本地分配都可能耗尽。https://github.com/openjdk/jdk21u/blob/master/src/hotspot/share/utilities/vmError.cpp
-	{"JVM 内存不足", regexp.MustCompile(`\bjava\.lang\.OutOfMemoryError\b|^# (?:There is insufficient memory for the Java Runtime Environment|Native memory allocation \((?:malloc|mmap|mprotect)\) failed to )`)},
+	{"memory", "JVM 内存不足", regexp.MustCompile(`\bjava\.lang\.OutOfMemoryError\b|^# (?:There is insufficient memory for the Java Runtime Environment|Native memory allocation \((?:malloc|mmap|mprotect)\) failed to )`)},
 	// https://github.com/openjdk/jdk21u/blob/master/src/hotspot/share/classfile/classFileParser.cpp
-	{"Java 字节码版本不兼容", regexp.MustCompile(`\bUnsupportedClassVersionError\b|has been compiled by a more recent version of the Java Runtime \(class file version [0-9.]+\)`)},
+	{"java", "Java 字节码版本不兼容", regexp.MustCompile(`\bUnsupportedClassVersionError\b|has been compiled by a more recent version of the Java Runtime \(class file version [0-9.]+\)`)},
 	// BindException 还涵盖地址不存在和权限不足，只匹配地址已占用。https://github.com/openjdk/jdk21u/blob/master/src/java.base/unix/native/libnio/ch/Net.c
-	{"服务端口已被占用", regexp.MustCompile(`(?i)\b(?:BindException:\s*(?:bind:\s*)?|bind(?:\(\.\.\))?(?: failed)?:\s*)(?:address already in use\b|only one usage of each socket address\b)`)},
+	{"port", "服务端口已被占用", regexp.MustCompile(`(?i)\b(?:BindException:\s*(?:bind:\s*)?|bind(?:\(\.\.\))?(?: failed)?:\s*)(?:address already in use\b|only one usage of each socket address\b)`)},
 	// Forge/NeoForge 必需依赖与 Fabric 的 depends 模板；不匹配 recommends。
 	// https://github.com/NeoForged/FancyModLoader/blob/4.0/loader/src/main/java/net/neoforged/fml/loading/ModSorter.java
 	// https://github.com/NeoForged/FancyModLoader/blob/4.0/loader/src/main/resources/lang/en_us.json
 	// https://github.com/FabricMC/fabric-loader/blob/master/src/main/resources/net/fabricmc/loader/Messages.properties
-	{"必需模组依赖缺失或版本不匹配", regexp.MustCompile(`Missing or unsupported mandatory dependencies:|\bMod ID: '[^']+', Requested by: '[^']+', Expected range: '[^']+', Actual version: '[^']+'|\bMod '[^']+' \([\w-]+\) .+ requires .+, (?:which is missing|but only the wrong versions? (?:is|are) present|which is disabled for this environment|which can't be loaded due to other constraints)`)},
+	{"dependency", "必需模组依赖缺失或版本不匹配", regexp.MustCompile(`Missing or unsupported mandatory dependencies:|\bMod ID: '[^']+', Requested by: '[^']+', Expected range: '[^']+', Actual version: '[^']+'|\bMod '[^']+' \([\w-]+\) .+ requires .+, (?:which is missing|but only the wrong versions? (?:is|are) present|which is disabled for this environment|which can't be loaded due to other constraints)`)},
 	// https://github.com/NeoForged/FancyModLoader/blob/4.0/loader/src/main/java/net/neoforged/fml/common/asm/RuntimeDistCleaner.java
 	// https://github.com/FabricMC/fabric-loader/blob/master/src/main/java/net/fabricmc/loader/impl/transformer/FabricTransformer.java
-	{"专用服务端加载了客户端类", regexp.MustCompile(`Attempted to load class \S+ for invalid dist DEDICATED_SERVER\b|Cannot load class \S+ in environment type SERVER\b|\b(?:NoClassDefFoundError|ClassNotFoundException): net[./]minecraft[./]client[./]\S+`)},
+	{"client", "专用服务端加载了客户端类", regexp.MustCompile(`Attempted to load class \S+ for invalid dist DEDICATED_SERVER\b|Cannot load class \S+ in environment type SERVER\b|\b(?:NoClassDefFoundError|ClassNotFoundException): net[./]minecraft[./]client[./]\S+`)},
 	// Forge 在捕获 NightConfig 的 ParsingException 后包装此消息。https://github.com/MinecraftForge/MinecraftForge/blob/1.20.x/fmlcore/src/main/java/net/minecraftforge/fml/config/ConfigFileTypeHandler.java
-	{"配置文件解析失败", regexp.MustCompile(`Failed loading config file .+ of type \S+ for modid [\w-]+|\bcom\.electronwill\.nightconfig\.core\.io\.ParsingException\b|\borg\.yaml\.snakeyaml\.(?:parser\.ParserException|scanner\.ScannerException)\b`)},
+	{"config", "配置文件解析失败", regexp.MustCompile(`Failed loading config file .+ of type \S+ for modid [\w-]+|\bcom\.electronwill\.nightconfig\.core\.io\.ParsingException\b|\borg\.yaml\.snakeyaml\.(?:parser\.ParserException|scanner\.ScannerException)\b`)},
 }
 
 var (
-	crashException   = regexp.MustCompile(`^(?:(?:Caused by|Suppressed|Exception message):\s*|Exception in thread "[^"]+"\s+)?(?:[\w$]+\.)+[\w$]*(?:Exception|Error|Throwable)(?:[:\s]|$)`)
+	crashException   = regexp.MustCompile(`^(?:(?:Caused by|Suppressed|Exception message):\s*|Exception in thread "[^"]+"\s+)?((?:[\w$]+\.)+[\w$]*(?:Exception|Error|Throwable))(?:[:\s]|$)`)
 	jvmFault         = regexp.MustCompile(`^#\s+(?:SIG[A-Z]+\b|EXCEPTION_[A-Z_]+\b|Internal Error \(|Out of Memory Error|There is insufficient memory for the Java Runtime Environment)`)
 	suspectedHeading = regexp.MustCompile(`(?i)^Suspected Mod(?:s|\(s\))?:\s*(.*)$`)
 	suspectedModLine = regexp.MustCompile(`^(.+?)\s+\(([a-z][a-z0-9_-]*)\)(?:,\s*Version:\s*(.*))?$`)
@@ -64,7 +65,7 @@ var (
 	crashModID       = regexp.MustCompile(`(?:\bfor modid |\bMod ID:\s*['"]?|\bRequested by:\s*['"]?)([a-z][a-z0-9_-]*)(?:['")\s,]|$)`)
 	fabricModID      = regexp.MustCompile(`\(([a-z][a-z0-9_-]*)\)`)
 	fabricDependency = regexp.MustCompile(`\bof ([a-z][a-z0-9_-]*),`)
-	forgeRequires    = regexp.MustCompile(`(?:^|Failure message:\s*)Mod ([a-z][a-z0-9_-]*) requires ([a-z][a-z0-9_-]*)\s+.+$`)
+	forgeRequires    = regexp.MustCompile(`(?:^|Failure message:\s*)Mod ([a-z][a-z0-9_-]*) requires ([a-z][a-z0-9_-]*)\s+(.+)$`)
 	logChat          = regexp.MustCompile(`^(?:\[[^\]]+\]\s*)+:?\s*(?:\[Not Secure\] )?<[^>]+> `)
 	jvmFrame         = regexp.MustCompile(`^(?:#\s*)?[jJvVCcA]\s+\S`)
 )
@@ -181,19 +182,23 @@ func evidenceMods(line string, section crashMod) []crashMod {
 // https://github.com/MinecraftForge/MinecraftForge/blob/1.20.x/src/main/java/net/minecraftforge/logging/CrashReportAnalyser.java
 func parseCrash(row crashReport, raw string, truncated bool) crashDetail {
 	result := crashDetail{crashReport: row, Raw: raw, Truncated: truncated, Causes: []crashCause{}, Suspected: []crashMod{}, Stack: []string{}}
-	rules := make([]crashCause, len(crashRules))
-	addHit := func(index int, line string, mods []crashMod) {
-		cause := &rules[index]
-		if cause.Title != "" && (len(cause.Mods) > 0 || len(mods) == 0) {
-			return
+	hits := make(map[string]crashCause)
+	addHit := func(kind, line string, mods []crashMod) {
+		if cause, ok := hits[kind]; ok {
+			previous := cause.Evidence[0]
+			fullConfig := kind == "config" && strings.Contains(line, "Failed loading config file ") && !strings.Contains(previous, "Failed loading config file ")
+			fullDependency := kind == "dependency" && strings.HasSuffix(previous, "Missing or unsupported mandatory dependencies:") && len(mods) > 0
+			if !fullConfig && !fullDependency && (len(cause.Mods) > 0 || len(mods) == 0) {
+				return
+			}
 		}
-		cause.Title, cause.Evidence, cause.Mods = crashRules[index].title, []string{line}, []crashMod{}
-		for _, mod := range mods {
-			cause.Mods = addCrashMod(cause.Mods, mod)
-		}
+		hits[kind] = crashCause{Kind: kind, Evidence: []string{line}, Mods: mods}
 	}
 	lines := strings.Split(raw, "\n")
 	var section crashMod
+	var port, java string
+	var clientFrame crashMod
+	filesByID := make(map[string]string)
 	suspected, frames, requiredDependencies := false, false, false
 	for i, original := range lines {
 		original = strings.TrimSuffix(original, "\r")
@@ -212,6 +217,9 @@ func parseCrash(row crashReport, raw string, truncated bool) crashDetail {
 			path = strings.TrimSpace(strings.ReplaceAll(path, "\\", "/"))
 			if name := path[strings.LastIndex(path, "/")+1:]; plainAddonFile(name, false) {
 				section.Jar = name
+				if section.ID != "" {
+					filesByID[section.ID] = name
+				}
 			}
 		}
 		if h := suspectedHeading.FindStringSubmatch(line); h != nil {
@@ -231,8 +239,18 @@ func parseCrash(row crashReport, raw string, truncated bool) crashDetail {
 			continue
 		}
 		message := crashMessage(line)
-		if result.Exception == "" && (crashException.MatchString(message) || row.Type == "jvm" && jvmFault.MatchString(line)) {
-			result.Exception = original
+		if value := reportedCrashPort(message); value != "" && (port == "" || hits["port"].Kind == "") {
+			port = value
+		}
+		if version := crashJavaVersion.FindStringSubmatch(message); version != nil {
+			java = version[1]
+		}
+		if result.Exception == "" {
+			if m := crashException.FindStringSubmatchIndex(message); m != nil {
+				result.Exception = message[m[2]:]
+			} else if row.Type == "jvm" && jvmFault.MatchString(line) {
+				result.Exception = strings.TrimSpace(strings.TrimPrefix(line, "#"))
+			}
 		}
 		if strings.HasPrefix(line, "at ") {
 			result.Stack = append(result.Stack, original)
@@ -248,24 +266,40 @@ func parseCrash(row crashReport, raw string, truncated bool) crashDetail {
 			}
 		}
 		requiredDependencies = strings.HasSuffix(line, "Missing or unsupported mandatory dependencies:") || requiredDependencies && strings.HasPrefix(line, "Mod ID:")
-		for j, rule := range crashRules {
-			if j == dependencyCrashRule && strings.HasPrefix(line, "Mod ID:") && !requiredDependencies {
+		for _, rule := range crashRules {
+			if rule.kind == "dependency" && strings.HasPrefix(line, "Mod ID:") && !requiredDependencies {
 				continue
 			}
 			if rule.pattern.MatchString(line) {
-				addHit(j, original, evidenceMods(line, section))
+				addHit(rule.kind, original, evidenceMods(line, section))
+				if rule.kind == "client" && clientFrame.ID == "" {
+					clientFrame = firstModFrame(lines[i+1:])
+				}
 			}
 		}
 		if m := forgeRequires.FindStringSubmatch(line); m != nil && i+1 < len(lines) {
 			next := strings.TrimSuffix(lines[i+1], "\r")
 			if strings.HasPrefix(strings.TrimSpace(stripGameFormatting(next)), "Currently, "+m[2]+" is ") {
 				mods := addCrashMod(addCrashMod(addCrashMod(nil, section), crashMod{ID: m[1]}), crashMod{ID: m[2]})
-				addHit(dependencyCrashRule, original, mods)
+				addHit("dependency", original, mods)
 			}
 		}
 	}
-	for _, cause := range rules {
-		if cause.Title != "" {
+	for i, mod := range result.Suspected {
+		if mod.Jar == "" {
+			result.Suspected[i].Jar = filesByID[mod.ID]
+		}
+	}
+	for _, rule := range crashRules {
+		if cause, ok := hits[rule.kind]; ok {
+			if rule.kind == "client" && len(cause.Mods) == 0 {
+				cause.Mods = result.Suspected
+				if len(cause.Mods) == 0 {
+					cause.Mods = addCrashMod(cause.Mods, clientFrame)
+				}
+			}
+			cause.Title = rule.title
+			cause.Advice = crashAdvice(cause, port, java)
 			result.Causes = append(result.Causes, cause)
 			if len(result.Causes) == 3 {
 				break

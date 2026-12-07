@@ -90,10 +90,13 @@ func TestCrashGameAndJVM(t *testing.T) {
 	if !strings.Contains(row.Summary, "Exception in server tick loop · java.lang.RuntimeException:") || !strings.HasPrefix(detail.Exception, "java.lang.RuntimeException:") || len(detail.Stack) != 13 {
 		t.Fatal(row.Summary, detail.Exception, detail.Stack)
 	}
-	if !slices.Equal(detail.Suspected, []crashMod{{ID: "example_ui", Name: "Example UI", Version: "1.4.2"}}) {
+	if !slices.Equal(detail.Suspected, []crashMod{{ID: "example_ui", Name: "Example UI", Version: "1.4.2", Jar: "example-ui-1.4.2.jar"}}) {
 		t.Fatal(detail.Suspected)
 	}
 	if len(detail.Causes) != 2 || !slices.Equal(detail.Causes[1].Mods, []crashMod{{ID: "example_ui", Jar: "example-ui-1.4.2.jar"}}) {
+		t.Fatal(detail.Causes)
+	}
+	if !slices.Equal(detail.Causes[0].Mods, detail.Suspected) || !strings.Contains(detail.Causes[0].Advice, "example_ui") || !strings.Contains(detail.Causes[1].Advice, "example-ui-common.toml") {
 		t.Fatal(detail.Causes)
 	}
 	// https://docs.oracle.com/en/java/javase/24/troubleshoot/location-fatal-error-log.html
@@ -108,6 +111,52 @@ func TestCrashGameAndJVM(t *testing.T) {
 	oom := parseCrash(crashReport{Type: "jvm"}, "# Native memory allocation (malloc) failed to allocate 4096 bytes.", false)
 	if len(oom.Causes) != 1 || len(oom.Causes[0].Mods) != 0 {
 		t.Fatal(oom.Causes)
+	}
+}
+
+func TestCrashAdviceUsesReportedValues(t *testing.T) {
+	const bind = "The exception was: java.net.BindException: Address already in use"
+	const client = "java.lang.RuntimeException: Attempted to load class net/minecraft/client/gui/Screen for invalid dist DEDICATED_SERVER"
+	const java = "Caused by: java.lang.UnsupportedClassVersionError: Server has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0"
+	cases := []struct {
+		kind string
+		raw  string
+		want []string
+	}{
+		{"memory", "java.lang.OutOfMemoryError: Java heap space", []string{"调高最大堆内存"}},
+		{"memory", "# Native memory allocation (malloc) failed to allocate 1234 bytes.", []string{"调低最大堆内存"}},
+		{"java", java, []string{"Java 21", "当前是 Java 17"}},
+		{"java", java + "\nJava Version: 17.0.9, Eclipse Adoptium", []string{"Java 21", "当前是 Java 17.0.9"}},
+		{"port", "[12:00:00] [Server thread/INFO]: Starting Minecraft server on *:35577\n" + bind + "\n[12:00:01] [Server thread/INFO]: <Alex> server-port=44444", []string{"端口 35577", "server-port"}},
+		{"port", "server-port=25565\n" + bind + ": /127.0.0.1:35678", []string{"端口 35678"}},
+		{"dependency", " - Mod 'Engine' (engine) 2 requires version 1.4 or later of mod 'Library' (library), which is missing!", []string{"library", "1.4"}},
+		{"dependency", "Failure message: Mod machine requires gears 3 or above\nCurrently, gears is not installed", []string{"gears", "3 或更高"}},
+		{"dependency", "Missing or unsupported mandatory dependencies:\nMod ID: 'gear', Requested by: 'engine', Expected range: '[1,2)', Actual version: '[MISSING]'", []string{"gear", "[1,2)"}},
+		{"client", client + "\n  at TRANSFORMER/minecraft@1.21/a.b()\n  at TRANSFORMER/widget_ui@1.2/a.b()", []string{"widget_ui", "服务端停用"}},
+		{"config", "-- MOD example --\nCaused by: com.electronwill.nightconfig.core.io.ParsingException: invalid entry\nFailure message: Failed loading config file config/sub/example.toml of type COMMON for modid example", []string{"config/sub/example.toml", "修正"}},
+	}
+	for _, tc := range cases {
+		d := parseCrash(crashReport{}, tc.raw, false)
+		if len(d.Causes) != 1 || d.Causes[0].Kind != tc.kind {
+			t.Fatalf("%s: %+v", tc.kind, d.Causes)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(d.Causes[0].Advice, want) {
+				t.Errorf("%s: %q 缺少 %q", tc.kind, d.Causes[0].Advice, want)
+			}
+		}
+	}
+	d := parseCrash(crashReport{}, "[12:00:00] [main/ERROR]: "+java, false)
+	if !strings.HasPrefix(d.Exception, "java.lang.UnsupportedClassVersionError:") {
+		t.Fatal(d.Exception)
+	}
+	d = parseCrash(crashReport{}, "Starting Minecraft server on *:99999\n"+bind, false)
+	if strings.Contains(d.Causes[0].Advice, "99999") || strings.Contains(d.Causes[0].Advice, "25565") {
+		t.Fatal(d.Causes)
+	}
+	d = parseCrash(crashReport{}, client+"\n\nOther error:\n  at TRANSFORMER/unrelated@1/a.b()", false)
+	if len(d.Causes[0].Mods) != 0 {
+		t.Fatal(d.Causes)
 	}
 }
 

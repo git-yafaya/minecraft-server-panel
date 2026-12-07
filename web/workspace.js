@@ -171,7 +171,14 @@ function showView(focus = false) {
   groups.forEach(slide);
   if (focus && view === 'settings' && params.get('section') === 'routes') byId('routeSettings').scrollIntoView({block:'start'});
   if (focus && view === 'settings' && params.get('section') === 'extensions') byId('extensionsSection').scrollIntoView({block:'start'});
-  if (focus && view === 'world' && ['chunks','rules'].includes(params.get('section'))) byId(params.get('section') === 'chunks' ? 'worldChunky' : 'worldRules').scrollIntoView({block:'start'});
+  if (view === 'world') {
+    const target = {heap:'worldHeap',properties:'propertyPanel',chunks:'worldChunky',rules:'worldRules'}[params.get('section')];
+    const section = target && byId(target);
+    if (section && !section.hidden && !section.hasAttribute('data-unavailable')) {
+      section.scrollIntoView({block:'start'});
+      if (focus) section.querySelector('h2[tabindex]')?.focus({preventScroll:true});
+    }
+  }
 }
 document.querySelector('.skip-link').onclick = e => { e.preventDefault(); byId(picking || !hasPanelInstance() ? 'instanceLanding' : 'mainContent').focus(); };
 window.addEventListener('hashchange', () => {

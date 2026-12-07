@@ -1,6 +1,8 @@
 'use strict';
 
 const crashKinds = {minecraft:'游戏崩溃', jvm:'JVM 崩溃', startup:'启动失败', exit:'异常退出'};
+const crashClock = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const crashFullDate = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 
 function diagnosticTab(params) {
   if (params.get('tab') === 'crashes') return 'crashes';
@@ -9,16 +11,91 @@ function diagnosticTab(params) {
 function crashHash(id) {
   return '#diagnostics?' + new URLSearchParams({tab:'crashes',id});
 }
+function crashDateLabel(at, now = new Date()) {
+  const date = new Date(at), yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const day = date.toDateString() === now.toDateString() ? '今天' : date.toDateString() === yesterday.toDateString() ? '昨天' : (date.getMonth()+1) + '月' + date.getDate() + '日';
+  return day + ' ' + crashClock.format(date);
+}
+function setCrashTime(el, at) {
+  el.dateTime = new Date(at).toISOString();
+  el.title = crashFullDate.format(at);
+  el.textContent = crashDateLabel(at);
+}
+function crashExceptionParts(text) {
+  const match = /^(SIG[A-Z]+|EXCEPTION_[A-Z_]+|Internal Error|Out of Memory Error|(?:[\w$]+\.)+[\w$]+)(?::\s*|\s+|$)([\s\S]*)/.exec(text);
+  return match ? [match[1],match[2]] : [text,''];
+}
+function drawCrashFrames(pre, frames) {
+  const content = frames.map(line => line.trim()).join('\n'), fragment = document.createDocumentFragment();
+  let start = 0;
+  for (const match of content.matchAll(/TRANSFORMER\/([\w.-]+)@/g)) {
+    const idStart = match.index + 'TRANSFORMER/'.length;
+    fragment.append(content.slice(start,idStart),make('strong',match[1]));
+    start = idStart + match[1].length;
+  }
+  fragment.append(content.slice(start));
+  pre.replaceChildren(fragment);
+}
 
 if (typeof document !== 'undefined') (() => {
   let loading, current, searchFrom = 0, dismissed = '';
   const raw = byId('crashRaw'), query = byId('crashQuery');
-  const stamp = at => new Date(at).toLocaleString('zh-CN', {hour12:false});
-  function modLink(mod) {
-    const key = mod.id || mod.jar || mod.name;
-    const a = make('a',mod.name || key);
-    a.href = '#addons/' + encodeURIComponent(key);
+  function modLink(key, label, canBrowse) {
+    const a = make(canBrowse ? 'a' : 'span',label);
+    if (canBrowse) a.href = '#addons/' + encodeURIComponent(key) + '?kind=mods';
     return a;
+  }
+  function causeItem(c, canBrowse) {
+    const item = byId('crashCauseTemplate').content.firstElementChild.cloneNode(true);
+    item.querySelector('h4').textContent = c.title;
+    const advice = item.querySelector('p');
+    advice.textContent = c.advice;
+    let action;
+    if (c.kind === 'memory' && hasCapability('startup')) action = ['世界 → 启动内存','#world?section=heap'];
+    if (c.kind === 'port' && hasGenericProperties()) action = ['世界 → 服务器属性','#world?section=properties'];
+    const mods = c.mods || [];
+    if (canBrowse && !mods.length && ['dependency','client'].includes(c.kind)) action = ['查看模组','#addons?kind=mods'];
+    if (action) {
+      const link = make('a',action[0]);
+      link.href = action[1]; advice.append(' ',link);
+    }
+    item.querySelector('blockquote').textContent = c.evidence.map(line => line.trim()).join('\n');
+    const tags = item.querySelector('.crash-tags');
+    tags.hidden = !mods.length;
+    for (const mod of mods) tags.append(modLink(mod.id || mod.jar,mod.id || mod.name || mod.jar,canBrowse));
+    return item;
+  }
+  async function showSuspects(mods, canBrowse, signal) {
+    const section = byId('crashMods'), body = section.querySelector('tbody');
+    section.hidden = !mods.length; body.replaceChildren();
+    if (!mods.length) return;
+    const rows = mods.map(mod => {
+      const row = make('tr'), cell = make('td'), identity = make('div',undefined,'addon-name'), key = mod.jar || mod.id;
+      const label = make('div',undefined,'addon-label'), name = modLink(key,mod.name || mod.id || key,canBrowse);
+      const version = make('td',mod.version || '—'), file = make('td',mod.jar || (canBrowse ? '核对中…' : '未提供模组清单'));
+      const id = make('small',mod.id || '');
+      label.append(name,id); identity.append(addonAvatar({name:name.textContent}),label);
+      cell.append(identity); row.append(cell,version,file); body.append(row);
+      return (items, error) => {
+        if (error) { file.textContent = mod.jar || '无法核对安装情况'; file.title = error.message; return; }
+        const installed = (mod.jar && findAddonTarget(items,mod.jar)) || (mod.id && findAddonTarget(items,mod.id));
+        if (!installed) { file.textContent = '未安装'; file.title = mod.jar || ''; return; }
+        identity.firstElementChild.replaceWith(addonAvatar(installed));
+        name.href = '#addons/' + encodeURIComponent(installed.file) + '?kind=mods';
+        name.textContent = mod.name || installed.name || key;
+        id.textContent = mod.id || installed.id || '';
+        version.textContent = mod.version || installed.version || '—';
+        file.textContent = installed.file;
+      };
+    });
+    if (!canBrowse) return;
+    try {
+      const response = await panelRequest('/api/addons?kind=mods',{signal});
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || '无法读取模组清单');
+      if (!signal.aborted) rows.forEach(fill => fill(data.items));
+    } catch (error) { if (!signal.aborted) rows.forEach(fill => fill(null,error)); }
   }
   function findText() {
     setText('crashMatches','');
@@ -36,51 +113,62 @@ if (typeof document !== 'undefined') (() => {
     mark.scrollIntoView({block:'nearest'});
     setText('crashMatches','第 ' + (match.index + 1) + ' 个字符处');
   }
-  function renderDetail(d) {
+  function renderDetail(d, signal) {
     current = d;
     setText('crashTitle',crashKinds[d.type] || '崩溃详情');
-    setText('crashDate',stamp(d.at) + ' · ' + addonSize(d.size));
+    setCrashTime(byId('crashDate'),d.at);
+    setText('crashSize',addonSize(d.size));
     setText('crashSummary',d.summary);
-    const causes = byId('crashCauses'), mods = byId('crashMods'), exception = byId('crashException');
+    byId('crashSummary').title = d.summary;
+    const causes = byId('crashCauses'), exception = byId('crashException');
+    const canBrowse = addonKindsFor(panelData?.identity?.platform).includes('mods');
     causes.hidden = !d.causes?.length;
-    causes.querySelector('div').replaceChildren(...(d.causes || []).map(c => {
-      const item = make('div',undefined,'stack');
-      item.append(make('strong',c.title),make('blockquote',[c.evidence].flat().join('\n')));
-      for (const mod of c.mods || []) item.append(modLink(mod));
-      return item;
-    }));
-    mods.hidden = !d.suspectedMods?.length;
-    mods.querySelector('tbody').replaceChildren(...(d.suspectedMods || []).map(mod => {
-      const tr = make('tr'), name = make('td'); name.append(modLink(mod)); tr.append(name,make('td',mod.version || '—'),make('td',mod.jar || '—')); return tr;
-    }));
+    causes.querySelector('ul').replaceChildren(...(d.causes || []).map(c => causeItem(c,canBrowse)));
+    void showSuspects(d.suspectedMods || [],canBrowse,signal);
     const stack = d.stack || [];
     exception.hidden = !d.exception && !stack.length;
-    exception.querySelector('code').textContent = d.exception || '';
-    exception.querySelector('pre').textContent = stack.slice(0,12).join('\n');
-    const extra = exception.querySelector('details');
+    const [name,message] = crashExceptionParts(d.exception || '');
+    byId('crashExceptionHead').hidden = !name;
+    setText('crashExceptionName',name); setText('crashExceptionMessage',message);
+    const frames = byId('crashFrames');
+    frames.hidden = !stack.length;
+    drawCrashFrames(frames,stack.slice(0,12));
+    const extra = byId('crashMoreFrames'), remaining = extra.querySelector('pre');
     extra.hidden = stack.length <= 12; extra.open = false;
-    extra.querySelector('summary').textContent = '其余 ' + Math.max(0,stack.length-12) + ' 帧';
-    extra.querySelector('pre').textContent = stack.slice(12).join('\n');
+    const summary = extra.querySelector('summary'), count = Math.max(0,stack.length - 12);
+    summary.textContent = '展开其余 ' + count + ' 帧';
+    remaining.replaceChildren();
+    extra.ontoggle = () => {
+      summary.textContent = (extra.open ? '收起' : '展开') + '其余 ' + count + ' 帧';
+      if (extra.open && !remaining.firstChild) drawCrashFrames(remaining,stack.slice(12));
+    };
     query.value = ''; searchFrom = 0;
     setText('crashMatches',''); raw.textContent = d.raw;
     byId('crashTruncated').hidden = !d.truncated;
+    byId('crashOriginal').open = false;
     byId('crashDetail').hidden = false;
-    byId('crashTitle').focus({preventScroll:true});
+    byId('crashSummary').focus({preventScroll:true});
   }
-  function renderRows(reports) {
+  function renderRows(reports, returnId) {
+    let returnLink;
     byId('crashRows').replaceChildren(...reports.map(d => {
       const tr = make('tr'), summary = make('td'), link = make('a',d.summary || '查看报告');
-      link.href = crashHash(d.id); summary.append(link);
-      tr.append(make('td',stamp(d.at)),make('td',crashKinds[d.type]),summary,make('td',addonSize(d.size),'numeric'));
+      link.href = crashHash(d.id); link.title = link.textContent; summary.append(link);
+      if (returnId === d.id) returnLink = link;
+      const date = make('td'), time = make('time');
+      setCrashTime(time,d.at); date.append(time);
+      tr.append(date,make('td',crashKinds[d.type]),summary,make('td',addonSize(d.size),'numeric'));
       tr.onclick = e => { if (!e.target.closest('a') && !window.getSelection()?.toString()) link.click(); };
       return tr;
     }));
+    returnLink?.focus();
   }
   window.updateCrashView = async function () {
     loading?.abort();
     const params = new URLSearchParams(location.hash.split('?')[1]);
-    if (!hasPanelInstance() || byId('workspace').dataset.view !== 'diagnostics' || diagnosticTab(params) !== 'crashes') return;
+    if (!hasPanelInstance() || byId('workspace').dataset.view !== 'diagnostics' || diagnosticTab(params) !== 'crashes') { current = null; return; }
     const id = params.get('id'), request = new AbortController();
+    const returnId = current?.id;
     loading = request; current = null;
     byId('crashList').hidden = Boolean(id); byId('crashDetail').hidden = true;
     renderRows([]);
@@ -91,8 +179,8 @@ if (typeof document !== 'undefined') (() => {
       if (request.signal.aborted) return;
       if (!response.ok) throw Error(data.error || '无法读取报告');
       setText('crashStatus','');
-      if (id) renderDetail(data);
-      else { renderRows(data.reports); if (!data.reports.length) setText('crashStatus','暂无崩溃报告'); }
+      if (id) renderDetail(data,request.signal);
+      else { renderRows(data.reports,returnId); if (!data.reports.length) setText('crashStatus','暂无崩溃报告'); }
     } catch (error) {
       if (!request.signal.aborted) {
         setText('crashStatus',error.message);
@@ -140,4 +228,4 @@ if (typeof document !== 'undefined') (() => {
   };
 })();
 
-if (typeof module !== 'undefined') module.exports = {diagnosticTab,crashHash};
+if (typeof module !== 'undefined') module.exports = {diagnosticTab,crashHash,crashDateLabel,crashExceptionParts};

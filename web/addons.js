@@ -37,6 +37,16 @@ function findAddonTarget(items, target) {
   return items.find(item => item.file === target) || items.find(item => item.file === target + '.disabled') ||
     items.find(item => item.enabled && item.id?.toLowerCase() === id) || items.find(item => item.id?.toLowerCase() === id);
 }
+function addonAvatar(item) {
+  const box = initialAvatar(item.name || item.file);
+  if (item.logo?.startsWith('/api/addons/')) {
+    const image = make('img');
+    image.alt = ''; image.loading = 'lazy'; image.onerror = () => image.replaceWith(box);
+    image.src = item.logo;
+    return image;
+  }
+  return box;
+}
 
 if (typeof document !== 'undefined') (() => {
   const rows = byId('addonRows'), menu = byId('addonMenu'), detail = byId('addonDetail');
@@ -93,16 +103,6 @@ if (typeof document !== 'undefined') (() => {
       buttons[(buttons.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
     }
   };
-  function avatar(item) {
-    const box = initialAvatar(item.name || item.file);
-    if (item.logo?.startsWith('/api/addons/')) {
-      const image = make('img');
-      image.alt = ''; image.loading = 'lazy'; image.onerror = () => image.replaceWith(box);
-      image.src = item.logo;
-      return image;
-    }
-    return box;
-  }
   function renderRow(item) {
     const row = make('tr'), name = make('td'), label = make('div',undefined,'addon-label'), wrap = make('div',undefined,'addon-name');
     row.dataset.file = item.file;
@@ -117,7 +117,7 @@ if (typeof document !== 'undefined') (() => {
       apply.type = 'button'; apply.dataset.stop = ''; apply.onclick = () => applyUpdates(item.file);
       label.append(apply);
     }
-    wrap.append(avatar(item),label); name.append(wrap);
+    wrap.append(addonAvatar(item),label); name.append(wrap);
     const side = make('td'), sideName = {client:'仅客户端',server:'仅服务端'}[item.environment];
     if (sideName) side.append(make('small',sideName,'dash-software'));
     const stateCell = make('td'), toggle = make('input');
@@ -258,7 +258,7 @@ if (typeof document !== 'undefined') (() => {
   function openDetail(item) {
     selected = item;
     const info = byId('addonInfo'), links = byId('addonLinks');
-    byId('addonIcon').replaceChildren(avatar(item));
+    byId('addonIcon').replaceChildren(addonAvatar(item));
     setText('addonTitle',item.name || item.file);
     setText('addonVersion',item.version || '版本未知');
     setText('addonDescription',item.description || item.warning || '');
