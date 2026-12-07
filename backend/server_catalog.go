@@ -24,6 +24,7 @@ const (
 	paperCatalog  = "https://fill.papermc.io/graphql"
 	paperFiles    = "https://fill-data.papermc.io"
 	fabricCatalog = "https://meta.fabricmc.net/v2/versions"
+	fabricMaven   = "https://maven.fabricmc.net/"
 	neoCatalog    = "https://maven.neoforged.net/releases/net/neoforged/neoforge"
 )
 
@@ -41,7 +42,6 @@ type serverRelease struct {
 	JavaMajor            int
 	jar                  string
 	file, vanilla        officialFile
-	localInstances       []instanceRecord
 	fabric               fabricProfile
 }
 
@@ -381,20 +381,6 @@ func resolveServerRelease(ctx context.Context, engine, game, loader string) (ser
 		r.jar = fmt.Sprintf("paper-%s-%d.jar", r.Game, b.Number)
 		r.file = officialFile{URL: f.URL, Size: f.Size, SHA256: f.Checksums.SHA256}
 	case "fabric":
-		var versions []fabricVersion
-		if err = catalogJSON(ctx, fabricCatalog+"/installer", &versions); err != nil {
-			return r, err
-		}
-		for _, v := range versions {
-			if v.Stable && catalogNumber.MatchString(v.Version) {
-				r.jar = fmt.Sprintf("fabric-server-mc.%s-loader.%s-launcher.%s.jar", r.Game, loader, v.Version)
-				r.file.URL = fmt.Sprintf("%s/loader/%s/%s/%s/server/jar", fabricCatalog, r.Game, loader, v.Version)
-				break
-			}
-		}
-		if r.file.URL == "" {
-			return r, errors.New("Fabric 未列出稳定安装器")
-		}
 		r.fabric, err = readFabricProfile(ctx, r.Game, r.Loader)
 		if err != nil {
 			return r, err

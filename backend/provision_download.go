@@ -67,7 +67,7 @@ func officialURL(u *url.URL) error {
 	if u.Scheme == "https" && u.User == nil && (u.Port() == "" || u.Port() == "443") {
 		switch strings.ToLower(u.Hostname()) {
 		case "piston-meta.mojang.com", "piston-data.mojang.com", "fill.papermc.io", "fill-data.papermc.io",
-			"meta.fabricmc.net", "maven.neoforged.net", "api.adoptium.net":
+			"meta.fabricmc.net", "maven.fabricmc.net", "maven.neoforged.net", "api.adoptium.net":
 			return nil
 		case "github.com":
 			if temurinRelease.MatchString(u.Path) && !strings.Contains(u.Path, "/../") {

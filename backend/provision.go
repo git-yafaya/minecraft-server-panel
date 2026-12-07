@@ -246,9 +246,6 @@ func (m *instanceManager) create(ctx context.Context, c createServer, j *provisi
 		if err != nil {
 			return err
 		}
-		if c.Type == "fabric" {
-			release.localInstances = m.store.recent()
-		}
 		if err = release.download(ctx, dir, filepath.Join(m.store.home, "downloads"), j.progress); err != nil {
 			return err
 		}
