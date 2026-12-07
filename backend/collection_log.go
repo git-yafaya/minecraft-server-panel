@@ -26,11 +26,12 @@ type collectionLog struct {
 }
 
 type pendingMetric struct {
-	cursor logCursor
-	reply  metricReply
-	count  int
-	sent   time.Time
-	fence  string
+	cursor       logCursor
+	reply        metricReply
+	count        int
+	sent         time.Time
+	fence        string
+	needBoundary bool
 }
 
 // 手动或计划命令可能刚写入 stdin，游戏还未处理。按发出顺序核销完整回执。
@@ -97,6 +98,12 @@ func (p *panel) sendConsoleCommand(raw string) error {
 	if err := p.control.Send(raw); err != nil {
 		return err
 	}
+	pending := c.expect(cmd, start)
+	pending.sent, pending.fence, pending.needBoundary = sent, "", true
+	return nil
+}
+
+func (c *collectionLog) expect(cmd string, start logCursor) *pendingMetric {
 	if c.pending == nil {
 		c.pending = make(map[string]*pendingMetric)
 	}
@@ -105,8 +112,7 @@ func (p *panel) sendConsoleCommand(raw string) error {
 	}
 	pending := c.pending[cmd]
 	pending.count++
-	pending.sent, pending.fence = sent, ""
-	return nil
+	return pending
 }
 
 func readMetricLines(f *os.File, start, end int64, visit func(int64, []byte) bool) (int64, error) {
@@ -208,19 +214,18 @@ func (p *panel) queryMetrics(command string, started int64) tickMetrics {
 	}
 	start := cursorFor(st)
 	c.drain(command, f, start)
-	owned := true
-	if pending := c.pending[command]; pending != nil {
+	owned := c.pending[command] == nil
+	if pending := c.pending[command]; pending != nil && pending.needBoundary {
 		if time.Since(pending.sent) < metricReplyWindow {
 			return tickMetrics{}
 		}
 		// 旧手动指令可能无输出。只在此时用唯一、只读的游戏线程回执确定执行边界。
 		// spark 插件可异步回显，原生命令的先后顺序无法替它确认归属。
-		owned = false
 		if command != "spark tps" && pending.fence == "" {
 			id, err := uniqueID()
 			if err == nil {
 				pending.fence = "mc_panel:metrics_" + id
-				_, owned = p.readCommandReply(f, start, "data get storage "+pending.fence, pending.fence, true)
+				_, owned, _ = p.readCommandReply(f, start, "data get storage "+pending.fence, pending.fence, true)
 				if owned {
 					delete(c.pending, command)
 				}
@@ -232,11 +237,16 @@ func (p *panel) queryMetrics(command string, started int64) tickMetrics {
 			}
 		}
 	}
-	got, _ := p.readCommandReply(f, start, command, "", owned)
+	got, complete, accepted := p.readCommandReply(f, start, command, "", owned)
+	if accepted && (!complete || c.pending[command] != nil) {
+		// 超时的自动命令也可能晚于下一次手动发送才输出，保留它在队列里的位置。
+		pending := c.expect(command, start)
+		pending.needBoundary = pending.needBoundary || complete
+	}
 	return got
 }
 
-func (p *panel) readCommandReply(f *os.File, start logCursor, command, fence string, owned bool) (tickMetrics, bool) {
+func (p *panel) readCommandReply(f *os.File, start logCursor, command, fence string, owned bool) (tickMetrics, bool, bool) {
 	c := &p.collection
 	c.view.Lock()
 	c.active = &start
@@ -248,7 +258,7 @@ func (p *panel) readCommandReply(f *os.File, start logCursor, command, fence str
 	}()
 	sent := time.Now()
 	if err := p.control.Send(command); err != nil {
-		return tickMetrics{}, false
+		return tickMetrics{}, false, false
 	}
 	parser := metricReply{command: command}
 	var result tickMetrics
@@ -257,7 +267,7 @@ func (p *panel) readCommandReply(f *os.File, start logCursor, command, fence str
 	for time.Since(sent) < metricReplyWindow {
 		st, err := f.Stat()
 		if err != nil || st.Size() < pos || st.Size()-start.offset > metricReadLimit {
-			return tickMetrics{}, false
+			return tickMetrics{}, false, true
 		}
 		var complete bool
 		pos, err = readMetricLines(f, pos, st.Size(), func(at int64, line []byte) bool {
@@ -277,7 +287,7 @@ func (p *panel) readCommandReply(f *os.File, start logCursor, command, fence str
 			return complete
 		})
 		if err != nil {
-			return tickMetrics{}, false
+			return tickMetrics{}, false, true
 		}
 		if complete {
 			if owned {
@@ -285,9 +295,9 @@ func (p *panel) readCommandReply(f *os.File, start logCursor, command, fence str
 					log.Printf("保存 %s 采集回执位置：%v", command, err)
 				}
 			}
-			return result, true
+			return result, true, true
 		}
 		time.Sleep(60 * time.Millisecond)
 	}
-	return result, false
+	return result, false, true
 }

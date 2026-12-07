@@ -317,3 +317,25 @@ func TestPendingReceiptClearsOnLogOrProcessChange(t *testing.T) {
 		}
 	}
 }
+
+func TestLateAutomaticReplyBeforeManualIsStillUnowned(t *testing.T) {
+	p, g := testPanel(t)
+	g.online = true
+	row := capturedLines(t, "paper-1.21.1-133-ticks")[0]
+	checkMetric(t, p.queryMetrics("tps", 1).tps, -1)
+	must(t, p.sendConsoleCommand("tps"))
+	must(t, addLine(p.logPath(), row))
+	// 第一份回执属于已经超时的自动查询，手动命令仍在队列里。
+	checkMetric(t, p.queryMetrics("tps", 1).tps, -1)
+	if len(g.sent) != 2 {
+		t.Fatal(g.sent)
+	}
+	must(t, addLine(p.logPath(), row))
+	g.onSend = func(string) error { return addLine(p.logPath(), row) }
+	checkMetric(t, p.queryMetrics("tps", 1).tps, 20)
+	page, err := p.logUpdate("", true)
+	must(t, err)
+	if !slices.Equal(page["lines"].([]string), []string{row, row, row}) || !slices.Equal(page["collection"].([]int), []int{2}) {
+		t.Fatal(page)
+	}
+}
