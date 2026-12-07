@@ -180,7 +180,10 @@ test('分发包首次接入、同窗口换服、退出后重开，按自定义�
     const values = {};
     for (const name of (await fs.readdir(game, {recursive:true})).sort()) {
       const file = path.join(game,name);
-      values[name] = (await fs.stat(file)).isFile() ? await fs.readFile(file) : null;
+      const stat = await fs.stat(file);
+      if (!stat.isFile()) values[name] = null;
+      else if (!stat.size) values[name] = Buffer.alloc(0); // 空的 panel.lock 在 Windows 上仍受字节范围锁保护。
+      else values[name] = await fs.readFile(file);
     }
     return values;
   }
