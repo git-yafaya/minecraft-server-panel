@@ -28,7 +28,7 @@ func (p *panel) pendingWorldRestore() error {
 	if err != nil {
 		return err
 	}
-	return invalid("存档恢复尚未确认完成，请先核对 " + path + " 记录的恢复前副本和暂存目录")
+	return invalid("存档恢复尚未确认完成，请先核对 " + path + " 记录的恢复前备份和暂存目录")
 }
 
 func (p *panel) worldFolders(name string) (worldFolders, error) {
@@ -36,7 +36,7 @@ func (p *panel) worldFolders(name string) (worldFolders, error) {
 		return nil, invalid("未找到可核对的 Java 存档配置")
 	}
 	if _, err := os.Lstat(filepath.Join(p.game, "level.dat")); !os.IsNotExist(err) {
-		return nil, invalid("服务端根目录含有独立世界数据，无法确认存档目录")
+		return nil, invalid("服务端根目录含有独立存档数据，无法确认存档目录")
 	}
 	if !localWorldName(name) {
 		return nil, invalid("当前存档路径不在服务端根目录的直属子目录内")
@@ -53,11 +53,11 @@ func (p *panel) worldFolders(name string) (worldFolders, error) {
 			continue
 		}
 		if err != nil || !info.IsDir() {
-			return nil, invalid("无法确认世界目录：" + key)
+			return nil, invalid("无法确认存档目录：" + key)
 		}
 		level, err := os.Lstat(filepath.Join(folder, "level.dat"))
 		if err != nil && !os.IsNotExist(err) || err == nil && !level.Mode().IsRegular() {
-			return nil, invalid("无法确认世界数据：" + key + "/level.dat")
+			return nil, invalid("无法确认存档数据：" + key + "/level.dat")
 		}
 		identified := err == nil
 		if dim.marker != "" {
@@ -68,7 +68,7 @@ func (p *panel) worldFolders(name string) (worldFolders, error) {
 			identified = identified || err == nil
 		}
 		if !identified {
-			return nil, invalid("目录缺少可识别的世界数据：" + key)
+			return nil, invalid("目录缺少可识别的存档数据：" + key)
 		}
 		if err := checkWorldLockFile(folder); err != nil {
 			return nil, err
@@ -167,7 +167,7 @@ func (p *panel) rollbackRestore(name, stage string, point pointMeta, moved []wor
 			continue
 		}
 		if err != nil || !info.IsDir() {
-			return invalid("回滚前无法确认世界目录：" + key)
+			return invalid("回滚前无法确认存档目录：" + key)
 		}
 		dirs[key] = info
 		// 失败的启动可能补建恢复点里没有的维度，先腾出它的位置才能移回原目录。

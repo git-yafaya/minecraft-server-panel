@@ -262,7 +262,7 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 	case "cancel-empty-backup":
 		return 200, "空服备份已取消", p.backupPlan.cancel(str(b["id"]))
 	case "start-chunky", "cancel-chunky":
-		return 200, "游戏服已确认预生成计划", p.changeChunky(b)
+		return 200, "服务端已确认预生成计划", p.changeChunky(b)
 	case "cancel-empty-restart":
 		return 200, "空服维护已取消", p.plan.cancel(str(b["id"]))
 	case "profile-server":
@@ -302,7 +302,7 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 		if !ok {
 			return 0, "", invalid("请刷新后确认开服状态")
 		}
-		return queue("正在校验所选恢复点", func() error { return p.restore(name, id, on) })
+		return queue("正在校验所选备份", func() error { return p.restore(name, id, on) })
 	default:
 		cmd, e := consoleCommand(b)
 		if e != nil {

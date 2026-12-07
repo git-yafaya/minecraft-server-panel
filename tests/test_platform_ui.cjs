@@ -369,6 +369,24 @@ test('Paper 和 Fabric 的命令通过相同发送入口进入上下键历史，
   }
 });
 
+test('自定义程序的停服和重启确认说明实际操作，Java 服务端说明存档影响', async () => {
+  const {ctx,load,run,byId,data} = page('custom');
+  load('console_tools','app');
+  ctx.state = data;
+  run('panelData = state');
+  let confirmation;
+  ctx.confirmAction = (title, message, verb) => { confirmation = [title,message,verb]; return false; };
+  for (const [edition,action,expected] of [
+    ['custom','stop-server',['确定停止程序？','将向当前程序发送停止指令。','停止程序']],
+    ['custom','restart-server',['确定重启程序？','程序退出后将重新启动。','重启程序']],
+    ['java','stop-server',['确定停服？','将保存 world，在线玩家会断开连接。','保存并停服']]
+  ]) {
+    ctx.profile = {edition};
+    await byId('powerActions').onclick({target:{closest:() => ({dataset:{power:action}})}});
+    assert.deepEqual(confirmation,expected);
+  }
+});
+
 test('控制台记住采集开关，导出的原文跟随当前选择', async () => {
   const saved = new Map();
   function openConsole() {

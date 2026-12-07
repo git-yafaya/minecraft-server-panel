@@ -36,7 +36,7 @@ func swapWorlds(first, second string) error {
 	defer C.free(unsafe.Pointer(b))
 	// APFS 同时交换两棵完整目录，进程退出也不会留下半个世界。
 	if rc, err := C.renamex_np(a, b, C.RENAME_SWAP); rc != 0 {
-		return fmt.Errorf("交换世界目录失败：%w", err)
+		return fmt.Errorf("交换存档目录失败：%w", err)
 	}
 	return nil
 }

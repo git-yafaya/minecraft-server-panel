@@ -332,7 +332,7 @@
 <section class="stack world-view" data-views="world" aria-label="世界设置" hidden>
   <div class="world-context">
     <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>
-    <div><span class="world-caption">当前存档</span><strong id="worldInfo">读取中…</strong></div>
+    <div><span class="world-caption">当前存档</span><strong id="worldInfo">读取中……</strong></div>
     <button type="button" id="boundGameDir" class="ghost copy-path world-path"></button>
   </div>
   <form id="propertyPanel" class="card world-group" data-capability="properties" aria-labelledby="propertiesTitle" hidden>
@@ -409,11 +409,11 @@
   </section>
   <section id="worldDanger" class="card world-group world-danger" data-capability="worlds" aria-labelledby="newWorldTitle">
     <div class="card-head"><h2 id="newWorldTitle">危险区域</h2></div>
-    <div class="world-action-line"><div><strong>开启新档</strong><small id="newWorldHint">断开在线玩家并归档当前存档。</small></div><button type="button" id="newWorld" class="secondary world-danger-button" hidden>开启新档…</button></div>
+    <div class="world-action-line"><div><strong>开启新档</strong><small id="newWorldHint">断开在线玩家并归档当前存档。</small></div><button type="button" id="newWorld" class="secondary world-danger-button" hidden>开启新档……</button></div>
   </section>
   <div id="worldSaveBar" class="world-savebar" hidden>
     <span id="worldDraftStatus" role="status"></span>
-    <div class="row"><button type="button" id="discardWorld" class="ghost">放弃</button><button type="submit" form="worldForm" id="saveWorld" class="primary">保存</button></div>
+    <div class="row"><button type="button" id="discardWorld" class="ghost">放弃修改</button><button type="submit" form="worldForm" id="saveWorld" class="primary">保存</button></div>
   </div>
 </section>
 
@@ -447,10 +447,10 @@
   <section class="card world-group" aria-labelledby="createBackupTitle">
     <div class="card-head"><h2 id="createBackupTitle">创建备份</h2><small class="world-caption" id="backupCurrent"></small></div>
     <p id="backupPlanStatus" class="world-note" role="status"></p>
-    <div class="row backup-actions"><button type="button" id="backupWorld" class="primary" hidden>立即备份</button><button type="button" id="scheduleBackup" class="secondary" hidden>等空服再备份</button><button type="button" id="cancelBackup" class="secondary" hidden>取消空服备份</button></div>
+    <div class="row backup-actions"><button type="button" id="backupWorld" class="primary" hidden>立即备份</button><button type="button" id="scheduleBackup" class="secondary" hidden>安排空服备份</button><button type="button" id="cancelBackup" class="secondary" hidden>取消空服备份</button></div>
   </section>
   <section class="card world-group" aria-labelledby="recoveryTitle">
-    <div class="card-head"><h2 id="recoveryTitle">恢复点</h2><small id="backupCount" class="world-caption"></small></div>
+    <div class="card-head"><h2 id="recoveryTitle">备份记录</h2><small id="backupCount" class="world-caption"></small></div>
     <p id="recoveryStatus" class="world-note" role="status"></p>
     <table id="backupTable" class="backup-table" aria-labelledby="recoveryTitle" hidden>
       <thead><tr><th scope="col">备份时间</th><th scope="col">存档与维度</th><th scope="col">大小</th><th scope="col">类型</th><th class="restore-cell" scope="col" aria-label="恢复备份"></th></tr></thead>
@@ -488,7 +488,7 @@
       </div></fieldset>
       <fieldset id="scheduleDays" hidden><legend>星期</legend><div class="row"></div></fieldset>
       <fieldset id="scheduleTimes"><legend>执行时刻</legend>
-        <div class="row schedule-clock-list"><div id="scheduleClocks"></div><button id="addScheduleClock" type="button" aria-describedby="scheduleClocksError">+ 时刻</button></div>
+        <div class="row schedule-clock-list"><div id="scheduleClocks"></div><button id="addScheduleClock" type="button" aria-describedby="scheduleClocksError">添加时刻</button></div>
         <small id="scheduleClocksError" class="field-error" aria-live="polite"></small>
       </fieldset>
       <label id="scheduleHoursLabel" hidden>间隔小时数<input id="scheduleHours" type="number" min="1" max="24" step="1"></label>
@@ -500,7 +500,7 @@
       <p id="scheduleSupportHint" class="hint" role="status" hidden></p>
       <label id="scheduleWaitLabel" hidden>最多等待<mc-select id="scheduleWait" aria-label="最多等待"><option value="30m">30 分钟</option><option value="2h">2 小时</option><option value="next">一直等到下次触发</option></mc-select></label>
       <label class="world-switch" id="scheduleAnnounceOption"><span>提前公告</span><input type="checkbox" id="scheduleAnnounce" role="switch"></label>
-      <label id="scheduleMessageLabel" hidden>公告文案（提前 5 分钟、1 分钟、10 秒）<input id="scheduleMessage" placeholder="服务器将在 {剩余} 后重启"></label>
+      <label id="scheduleMessageLabel" hidden>公告文案<input id="scheduleMessage" aria-describedby="scheduleMessageHint" placeholder="服务器将在 {剩余} 后重启"><small id="scheduleMessageHint" class="hint">提前 5 分钟、1 分钟、10 秒发送</small></label>
       <div><div class="row"><strong>接下来 3 次</strong><small id="schedulePreviewZone" class="hint"></small></div><ol id="schedulePreview"></ol><small id="schedulePreviewHint" class="hint" role="status"></small></div>
       <div class="rank-footer"><p id="scheduleFeedback" class="hint" role="status"></p><button id="cancelSchedule" type="button" class="secondary">取消</button><button id="saveSchedule" type="submit" class="primary">保存任务</button></div>
     </form>
@@ -640,8 +640,8 @@
   <div class="card-head"><h2 id="extensionsTitle">可选扩展</h2></div>
   <p id="extensionStatus" class="world-note" role="status"></p>
   <div id="extensionList" hidden>
-    <div class="extension-row" data-extension="network"><div><strong>KubeJS 玩家网络桥</strong><small>玩家延迟与入口</small></div><span class="extension-state"></span></div>
-    <div class="extension-row" data-extension="rules"><div><strong>KubeJS 规则桥</strong><small>游戏规则、TPS 与 MSPT</small></div><span class="extension-state"></span></div>
+    <div class="extension-row" data-extension="network"><div><strong>KubeJS 玩家网络桥接</strong><small>玩家延迟与入口</small></div><span class="extension-state"></span></div>
+    <div class="extension-row" data-extension="rules"><div><strong>KubeJS 游戏规则桥接</strong><small>游戏规则、TPS 与 MSPT</small></div><span class="extension-state"></span></div>
     <div class="extension-row" data-extension="ranks"><div><strong>FTB Ranks</strong><small>按指令授权</small></div><span class="extension-state"></span></div>
     <div class="extension-row" data-extension="chunky"><div><strong>Chunky</strong><small>主世界区块预生成</small></div><span class="extension-state"></span></div>
   </div>

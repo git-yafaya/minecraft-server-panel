@@ -86,8 +86,8 @@ function syncWorldDraft(world, discard = false) {
 function gameEditHint(game) {
   if (!connected) return '面板连接中断，正在重试。';
   if (!game.online && !game.processActive) return '开服后可使用。';
-  if (!managed(game)) return '请从原控制台停服，再从面板开服以接管。';
-  if (!game.online) return '等待服务端完成启动。';
+  if (!managed(game)) return '请在原控制台停服，再从面板开服。';
+  if (!game.online) return '等待服务端完成开服。';
   return '';
 }
 
@@ -156,7 +156,7 @@ function drawWorldPage({world, game, chunky}) {
   }
   const canStartOffline = !game.processActive && world.heap && connected;
   const startupHint = canStartOffline ? '' : liveHint;
-  const heapHint = !connected ? liveHint : !world.heap ? '未读到 user_jvm_args.txt 中的初始和最大堆内存。' : startupHint;
+  const heapHint = !connected ? liveHint : !world.heap ? '请检查 user_jvm_args.txt 中的 -Xms 和 -Xmx。' : startupHint;
   worldFieldset('heapFields','heapStatus',heapHint,busy || stale);
   worldFieldset('distances','distanceStatus',startupHint,busy || stale);
   byId('worldDistanceCard').hidden = hasGenericProperties();
@@ -240,7 +240,7 @@ worldForm.onsubmit = async event => {
     const offline = !panelData.game.processActive, verb = offline ? '保存并开服' : '保存并重启';
     const memory = heap ? '，堆内存 ' + heap.initialMiB / 1024 + '–' + heap.maxMiB / 1024 + ' GiB' : '';
     const message = current + ' 将使用视距 ' + view + '、模拟距离 ' + simulation + memory + '。' +
-      (plan.rules ? '先保存游戏规则，再应用启动设置。' : '') + (offline ? '保存后将启动游戏服。' : '在线玩家会断开连接。');
+      (plan.rules ? '先保存游戏规则，再应用启动设置。' : '') + (offline ? '保存后将开服。' : '在线玩家会断开连接。');
     if (!await confirmAction(verb + '？', message, verb, {danger:!offline})) return;
   }
   if (save.disabled || startupSnapshot(panelData) !== snapshot || JSON.stringify(plan) !== JSON.stringify(worldSavePlan())) {
@@ -282,7 +282,7 @@ function drawChunky(state, world, liveHint) {
   const progress = byId('chunkyProgress');
   progress.hidden = !active || !Number.isFinite(state?.percent);
   if (!progress.hidden) progress.value = state.percent;
-  let message = liveHint || state?.message || '正在读取 Chunky 状态…';
+  let message = liveHint || state?.message || '正在读取 Chunky 状态……';
   if (ready && job) {
     message = (chunkyPhases[job.phase] || '正在读取任务') + ' · 中心 (' + job.x + ', ' + job.z + ') · 半径 ' + job.radius + ' 方块';
     if (!progress.hidden) message += ' · ' + metricNumber(state.percent) + '%';
@@ -374,9 +374,9 @@ function drawBackupsPage(data) {
   const liveHint = gameEditHint(game), canBackup = connected && supported && (!game.processActive || !liveHint);
   const phase = emptyBackup?.phase, queued = ['waiting','countdown','backing-up'].includes(phase);
   const canSchedule = connected && supported && hasCapability('players') && !liveHint;
-  const planText = !connected ? liveHint : !supported ? profile?.worldReason || '此实例未提供存档备份。' :
-    phase && phase !== 'idle' ? emptyBackup.message : game.online && managed(game) ? '在线备份会保存玩家和区块，可能短暂卡顿。' :
-    game.processActive ? liveHint : '当前已停服，可立即为存档创建恢复点。';
+  const planText = !connected ? liveHint : !supported ? profile?.worldReason || '此服务端未提供存档备份。' :
+    phase && phase !== 'idle' ? emptyBackup.message : game.online && managed(game) ? '在线备份可能引起短暂卡顿' :
+    game.processActive ? liveHint : '';
   setText('backupCurrent', world.name || '');
   worldMessage('backupPlanStatus', planText || '');
   showWorldAction('backupWorld',canBackup,busy);
@@ -393,12 +393,12 @@ function drawBackupsPage(data) {
   table.dataset.canRestore = String(restore);
   for (const button of table.querySelectorAll('button')) button.disabled = !restore || !canBackup || Boolean(busy);
   worldMessage('backupCount', points.length ? points.length + ' 份' : '');
-  let hint = !connected ? '面板连接中断，正在重试。' : !supported ? '此实例未提供恢复点列表。' :
-    backupSnapshot === undefined ? '正在读取恢复点…' : !backupSnapshot ? '暂时无法读取恢复点。' :
-    points.length ? '' : '暂无恢复点，可以先创建备份。';
-  if (supported && backupSnapshot?.damaged) hint += (hint ? ' ' : '') + '有 ' + backupSnapshot.damaged + ' 份备份索引损坏。';
+  let hint = !connected ? '面板连接中断，正在重试。' : !supported ? '此服务端未提供备份记录。' :
+    backupSnapshot === undefined ? '正在读取备份记录……' : !backupSnapshot ? '暂时无法读取备份记录。' :
+    points.length ? '' : '暂无可用备份';
+  if (supported && backupSnapshot?.damaged) hint += (hint && !hint.endsWith('。') ? '。' : '') + '有 ' + backupSnapshot.damaged + ' 份备份无法读取。';
   worldMessage('recoveryStatus',hint);
-  worldMessage('restoreHint', supported && !restore ? '此平台支持创建备份。需要恢复时，请停服并手动解压所选恢复点。' : '');
+  worldMessage('restoreHint', supported && !restore ? '手动恢复前，请先停服，再解压备份包。' : '');
 }
 
 function drawMaintenancePlan({maintenance, world, game}) {
@@ -409,17 +409,17 @@ function drawMaintenancePlan({maintenance, world, game}) {
   const listed = waiting && byId('scheduleRows').dataset.maintenance === maintenance.id;
   byId('maintenanceCard').hidden = listed || (!supported && !waiting && !restarting);
   const hint = !connected ? liveHint : maintenance?.phase !== 'idle' ? maintenance?.message :
-    liveHint || '连续空服 60 秒后保存并重启一次。玩家加入会重新计时。';
-  worldMessage('maintenanceStatus',hint || '正在读取维护计划…');
+    liveHint || '连续空服 60 秒后重启一次，有人进服则重新计时。';
+  worldMessage('maintenanceStatus',hint || '正在读取维护计划……');
   showWorldAction('planMaintenance',supported && !liveHint && Boolean(maintenance) && !waiting && !restarting,pendingWorld || world.busy);
   showWorldAction('cancelMaintenance',connected && waiting,pendingWorld);
   byId('cancelMaintenance').dataset.ticket = maintenance?.id || '';
 }
 
 const planActions = [
-  ['scheduleBackup','schedule-empty-backup','等空服再备份？','最后一位玩家离开满 60 秒后，自动创建一次恢复点。','安排空服备份'],
+  ['scheduleBackup','schedule-empty-backup','安排空服备份？','最后一位玩家离开满 60 秒后，自动创建一次备份。','安排空服备份'],
   ['cancelBackup','cancel-empty-backup','取消空服备份？','本次等待中的备份计划将结束。','取消计划'],
-  ['planMaintenance','schedule-empty-restart','安排空服重启？','连续空服 60 秒后，游戏服会保存并重新载入当前存档。','安排空服重启'],
+  ['planMaintenance','schedule-empty-restart','安排空服重启？','连续空服 60 秒后，服务端会保存并重新载入当前存档。','安排空服重启'],
   ['cancelMaintenance','cancel-empty-restart','取消空服维护？','本次等待中的重启计划将结束。','取消计划']
 ];
 for (const [id, action, title, message, accept] of planActions) {
@@ -434,7 +434,7 @@ byId('backupWorld').onclick = async event => {
   const button = event.currentTarget, current = panelData?.world.name;
   if (button.disabled || !current) return;
   const online = panelData.game.online;
-  const message = '为 ' + current + ' 创建恢复点。' + (online ? '将先保存玩家和区块，游戏可能短暂卡顿。' : '备份期间保持停服。');
+  const message = '为 ' + current + ' 创建备份。' + (online ? '将先保存玩家和区块，游戏可能短暂卡顿。' : '备份期间保持停服。');
   if (!await confirmAction('立即备份当前存档？',message,'立即备份')) return;
   if (online !== panelData.game.online) { notice('开服状态已变化，请重新确认。',true); return; }
   await submitWorld({action:'backup-world',current},button,byId('recoveryStatus'));
@@ -446,7 +446,7 @@ byId('backupList').onclick = async event => {
   if (!point) return;
   const current = panelData.world.name, wasOnline = panelData.game.online;
   const message = current + ' 将恢复到 ' + point.world + ' 的备份（' + backupStamp(point.at) + '）。' +
-    (wasOnline ? '在线玩家会断开，恢复后自动开服。' : '恢复后保持停服。') + '当前进度会另存为恢复点。';
+    (wasOnline ? '在线玩家会断开，恢复后自动开服。' : '恢复后保持停服。') + '当前进度会另存为恢复前备份。';
   if (!await confirmAction('恢复所选存档？',message,'确认恢复',{danger:true})) return;
   const latest = backupSnapshot?.points.find(item => item.id === point.id);
   if (wasOnline !== panelData.game.online || JSON.stringify(latest) !== JSON.stringify(point) || !hasCapability('restore')) {
@@ -463,7 +463,7 @@ function drawExtensions(data) {
   const platform = data.identity?.platform;
   byId('extensionGuide').hidden = !java || platform === 'vanilla' || addonKindsFor(platform)[0] === 'plugins';
   if (!java) {
-    worldMessage('extensionStatus','不适用 · 当前实例不运行 Java 桥接。');
+    worldMessage('extensionStatus','不适用 · 当前服务端不运行 Java 桥接。');
     return;
   }
   const states = data.extensions;

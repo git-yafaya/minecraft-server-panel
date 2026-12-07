@@ -51,12 +51,12 @@ func (g *localGame) observedWorldLock(folder string) string {
 	}
 	probe.path, probe.checked, probe.reason = folder, time.Now(), ""
 	if st, err := os.Lstat(filepath.Join(folder, "session.lock")); err != nil || !st.Mode().IsRegular() || st.Size() == 8 {
-		probe.reason = "尚未确认此世界采用可核对的 Java 存档锁"
+		probe.reason = "无法确认存档占用状态，为保证安全已停用备份与换档"
 		return probe.reason
 	}
 	pid, err := g.Holder(folder)
 	if err != nil || pid != "" && !g.ownsPID(pid) {
-		probe.reason = "无法核对世界锁占用者与受管进程的归属"
+		probe.reason = "无法确认存档占用状态，为保证安全已停用备份与换档"
 	}
 	return probe.reason
 }
@@ -176,7 +176,7 @@ func (p *panel) checkAction(action string) error {
 		if (action == "backup-world" || action == "new-world" || action == "restore-world") && c.WorldReason != "" {
 			return invalid(c.WorldReason)
 		}
-		return invalid("此实例或当前平台不支持这项操作")
+		return invalid("此服务端或当前平台不支持这项操作")
 	}
 	return nil
 }

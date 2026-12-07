@@ -85,5 +85,5 @@ func availableBytes(path string) (uint64, error) {
 }
 
 func swapWorlds(_, _ string) error {
-	return errors.New("Windows 不支持原子交换两份世界目录")
+	return errors.New("当前系统或文件系统不支持自动交换存档目录。")
 }

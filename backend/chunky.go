@@ -12,15 +12,15 @@ func (p *panel) chunkyState(world string, online bool) object {
 	state := object{"ready": false}
 	switch {
 	case !online:
-		state["message"] = "等待游戏服上线后检测 Chunky"
+		state["message"] = "开服后检测 Chunky"
 	case !exists(filepath.Join(p.game, "kubejs/server_scripts/panel_chunky.js")):
-		state["message"] = "此服未接入预生成。需要服务端 Chunky 和面板的 KubeJS 桥接脚本"
+		state["message"] = "请安装面板的 Chunky 桥接脚本，并确认服务端已安装 Chunky。"
 	default:
 		var live object
 		_, err := stableJSON(filepath.Join(p.game, "local/panel-chunky-status.json"), 0, &live)
 		switch {
 		case err != nil || live["world"] != world || str(live["session"]) == "" || (live["installed"] != true && live["installed"] != false):
-			state["message"] = "等待游戏服同步 Chunky 状态"
+			state["message"] = "等待服务端同步 Chunky 状态"
 		case live["installed"] == false:
 			state["installed"] = false
 			state["message"] = "服务端未安装 Chunky，无法预生成区块"
@@ -38,7 +38,7 @@ func (p *panel) chunkyState(world string, online bool) object {
 func (p *panel) changeChunky(b object) error {
 	world := str(b["current"])
 	if !p.claim() {
-		return errors.New("服务器操作正在进行，请稍后再试")
+		return errors.New("服务端操作正在进行，请稍后再试")
 	}
 	defer p.release()
 	if _, e := p.folder(world); e != nil {
@@ -49,7 +49,7 @@ func (p *panel) changeChunky(b object) error {
 		return errors.New(str(state["message"]))
 	}
 	if str(b["session"]) != state["session"] {
-		return invalid("游戏服已重新加载，请刷新预生成状态")
+		return invalid("服务端已重新加载，请刷新预生成状态")
 	}
 	req := object{"world": world, "session": state["session"], "action": b["action"]}
 	switch b["action"] {
@@ -86,7 +86,7 @@ func (p *panel) changeChunky(b object) error {
 		return e
 	}
 	defer os.Remove(path)
-	return waitFor(12*time.Second, "游戏服尚未确认，请查看预生成状态", func() (bool, error) {
+	return waitFor(12*time.Second, "服务端尚未确认，请查看预生成状态", func() (bool, error) {
 		var result object
 		if readJSON(filepath.Join(p.game, "local/panel-chunky-status.json"), &result) != nil ||
 			result["session"] != state["session"] || result["ticket"] != ticket {

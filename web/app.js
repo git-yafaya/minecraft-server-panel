@@ -330,14 +330,14 @@ function paintWorldControls() {
     button.disabled = Boolean(pendingWorld || world.busy || !ready);
     button.classList.toggle('primary', start && !['backups','schedules'].includes(byId('workspace').dataset.view) && !(byId('workspace').dataset.view === 'world' && hasWorldDraft()));
   }
-  const stopping = world.busy && /停服|正在正常关闭/.test(world.progress);
-  const starting = !stopping && (game.processActive && !game.online || world.busy && /启动|载入/.test(world.progress));
-  const label = stopping ? '停服中' : starting ? '启动中' : game.online ? '运行中' : '已停服';
+  const stopping = world.busy && /停服/.test(world.progress);
+  const starting = !stopping && (game.processActive && !game.online || world.busy && /开服|启动|载入/.test(world.progress));
+  const label = stopping ? '停服中' : starting ? '开服中' : game.online ? '运行中' : '已停服';
   setText('status', label);
   byId('status').classList.toggle('up', label === '运行中');
   byId('status').classList.toggle('busy', stopping || starting);
   const steady = !world.busy && ((game.online && ['服务端已启动','服务端进程已启动，可在控制台查看加载进度'].includes(world.progress)) ||
-    (!game.processActive && world.progress === '游戏服已停止，可从面板再次开服'));
+    (!game.processActive && world.progress === '服务端已停服'));
   setText('worldProgress', steady ? '' : world.progress || '');
   diagnose.disabled = Boolean(!hasCapability('profile') || !game.online || !managed(game) || world.busy || pendingWorld);
 }
@@ -382,8 +382,15 @@ byId('powerActions').onclick = async event => {
   const button = event.target.closest('button[data-power]');
   if (!button || button.disabled || pendingWorld) return;
   const action = button.dataset.power;
-  const current = panelData.world.name, verb = button.textContent;
-  if (action !== 'start-server' && !await confirmAction(verb + '当前服务器？', '将保存 ' + current + '，在线玩家会断开连接。', action === 'stop-server' ? '保存并停服' : '保存并重启', {danger:true})) return;
+  const current = panelData.world.name;
+  if (action !== 'start-server') {
+    const stop = action === 'stop-server', custom = profile?.edition === 'custom';
+    const verb = custom ? (stop ? '停止程序' : '重启程序') : (stop ? '保存并停服' : '保存并重启');
+    const title = custom ? '确定' + verb + '？' : (stop ? '确定停服？' : '确定重启服务端？');
+    const message = custom ? (stop ? '将向当前程序发送停止指令。' : '程序退出后将重新启动。') :
+      '将保存 ' + current + '，在线玩家会断开连接。';
+    if (!await confirmAction(title, message, verb, {danger:true})) return;
+  }
   await submitWorld({action,current}, button);
 };
 async function sendConsoleCommand(text, button) {

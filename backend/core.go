@@ -242,7 +242,7 @@ func (p *panel) release() {
 func (p *panel) busy() bool { return len(p.operation) > 0 }
 func (p *panel) background(world string, work func() error) error {
 	if !p.claim() {
-		return invalid("已有服务器操作正在执行")
+		return invalid("已有服务端操作正在执行")
 	}
 	if err := p.currentWorld(world); err != nil {
 		p.release()
@@ -302,11 +302,11 @@ func sameDir(path string, was os.FileInfo) bool {
 func requireFolder(path string) (os.FileInfo, error) {
 	st, e := os.Lstat(path)
 	if e != nil || !st.IsDir() {
-		return nil, invalid("无法确认当前世界目录")
+		return nil, invalid("无法确认当前存档目录")
 	}
 	info, e := os.Lstat(filepath.Join(path, "level.dat"))
 	if e != nil || !info.Mode().IsRegular() {
-		return nil, invalid("无法确认当前世界目录")
+		return nil, invalid("无法确认当前存档目录")
 	}
 	return st, nil
 }

@@ -171,7 +171,7 @@ func (s *scheduleSpec) validate() error {
 				return e
 			}
 			if s.EmptyOnly && len("execute unless entity @a run "+cmd) > 2048 {
-				return invalid("这行指令加上空服条件后超过 2048 字节")
+				return invalid("开启「仅空服时执行」时，单行指令不能超过 2019 字节")
 			}
 			s.Commands[i] = cmd
 		}
@@ -194,7 +194,7 @@ func (s *scheduleSpec) validate() error {
 		}
 	}
 	if len(s.Announcements) > 0 && (s.EmptyOnly || s.Action != "restart" && s.Action != "stop") {
-		return invalid("只有未设置空服条件的重启和停服任务可发公告")
+		return invalid("提前公告仅适用于重启或停服任务，请关闭「仅空服时执行」。")
 	}
 	seen := map[int]bool{}
 	for i := range s.Announcements {

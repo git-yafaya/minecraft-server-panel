@@ -329,7 +329,7 @@ func scheduleZone(now time.Time) string {
 }
 
 func schedulePreviewLabel(at, now time.Time) string {
-	day := at.Format("1月2日")
+	day := at.Format("1 月 2 日")
 	switch at.Format(time.DateOnly) {
 	case now.Format(time.DateOnly):
 		day = "今天"
@@ -337,7 +337,7 @@ func schedulePreviewLabel(at, now time.Time) string {
 		day = "明天"
 	}
 	weekdays := [...]string{"日", "一", "二", "三", "四", "五", "六"}
-	return fmt.Sprintf("%s %s (周%s)", day, at.Format("15:04"), weekdays[at.Weekday()])
+	return fmt.Sprintf("%s %s（周%s）", day, at.Format("15:04"), weekdays[at.Weekday()])
 }
 
 func (p *panel) scheduleRequest(ctx context.Context, body object, now time.Time) (int, any, error) {

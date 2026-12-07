@@ -46,7 +46,7 @@ func (p *panel) folder(expected string) (string, error) {
 		return "", err
 	}
 	if p.serverEdition() != "java" || !localWorldName(expected) {
-		return "", invalid("此实例没有可安全操作的 Java 存档目录")
+		return "", invalid("此服务端没有可安全操作的 Java 存档目录")
 	}
 	if err := p.pendingWorldRestore(); err != nil {
 		return "", err
@@ -79,7 +79,7 @@ func heapFile(text string, change *heapConfig) (heapConfig, string, error) {
 		seen[m[2]] = true
 		n, e := strconv.Atoi(m[3])
 		if e != nil || n > int(^uint(0)>>1)/1024 {
-			return h, "", invalid("开服内存数值无效")
+			return h, "", invalid("启动内存数值过大，请调小后重试")
 		}
 		if strings.EqualFold(m[4], "G") {
 			n *= 1024
@@ -105,7 +105,7 @@ func heapFile(text string, change *heapConfig) (heapConfig, string, error) {
 		}
 	}
 	if len(seen) != 2 {
-		return h, "", invalid("启动文件缺少 -Xms 或 -Xmx")
+		return h, "", invalid("请检查 user_jvm_args.txt 中的 -Xms 和 -Xmx")
 	}
 	return h, strings.Join(lines, "\n"), nil
 }
@@ -287,7 +287,7 @@ func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 		return e
 	}
 	if pid == "" {
-		return errors.New("请在当前世界正常运行时操作")
+		return errors.New("请在服务端正常运行时操作")
 	}
 	cmd := "stop"
 	if onlyEmpty {
@@ -297,11 +297,11 @@ func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 		}
 		cmd = emptyStopCommand
 	}
-	p.setProgress("正在保存世界并停服")
+	p.setProgress("正在保存存档并停服")
 	if e = p.control.Send(cmd); e != nil {
 		return e
 	}
-	e = waitFor(120*time.Second, "游戏服尚未退出，请查看日志", func() (bool, error) {
+	e = waitFor(120*time.Second, "停服超时，请到控制台查看日志", func() (bool, error) {
 		live, e := p.control.Session()
 		if e != nil {
 			return false, e
@@ -351,13 +351,13 @@ func (p *panel) launchWorldAttempt(folder string) (func() error, error) {
 		}
 		stop = func() error { return p.stopLaunchedWorld("") }
 	}
-	return stop, waitFor(420*time.Second, "游戏服启动超时，请查看开服日志", func() (bool, error) {
+	return stop, waitFor(420*time.Second, "开服超时，请到控制台查看日志", func() (bool, error) {
 		live, e := p.control.Session()
 		if e != nil {
 			return false, e
 		}
 		if !live {
-			return false, errors.New("游戏服进程已退出，请查看开服日志")
+			return false, errors.New("服务端进程已退出，请查看开服日志")
 		}
 		pid, e := p.control.Holder(folder)
 		if e != nil {
@@ -422,26 +422,26 @@ func (p *panel) power(name, action string) error {
 		}
 	} else {
 		if !live {
-			return errors.New("当前实例没有可控制的运行进程")
+			return errors.New("当前服务端没有可控制的运行进程")
 		}
 		cmd := "stop"
 		if g, ok := p.control.(*localGame); ok {
 			cmd = g.stopCommand
 		}
-		p.setProgress("正在正常关闭服务端")
+		p.setProgress("正在停服")
 		if err = p.control.Send(cmd); err != nil {
 			return err
 		}
-		err = waitFor(120*time.Second, "服务端尚未退出，请查看控制台", func() (bool, error) { live, err := p.control.Session(); return !live, err })
+		err = waitFor(120*time.Second, "停服超时，请到控制台查看日志", func() (bool, error) { live, err := p.control.Session(); return !live, err })
 		if err != nil {
 			return err
 		}
 		if action == "stop-server" {
-			p.setProgress("游戏服已停止，可从面板再次开服")
+			p.setProgress("服务端已停服")
 			return nil
 		}
 	}
-	p.setProgress("正在启动服务端")
+	p.setProgress("正在开服")
 	if err = p.control.Launch(p.game); err != nil {
 		return err
 	}
@@ -477,7 +477,7 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 			return e
 		}
 		if pid != "" {
-			return errors.New("服务器状态已变化，请刷新后重新保存")
+			return errors.New("服务端状态已变化，请刷新后重新保存")
 		}
 	} else if e = p.stopWorld(folder, false); e != nil {
 		return e
@@ -490,7 +490,7 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 				return e
 			}
 			if string(now) != string(old) {
-				return errors.New("开服参数已被修改，请刷新后重试")
+				return errors.New("启动参数已变化，请刷新后重试")
 			}
 			if e = atomicWrite(path, []byte(updated)); e != nil {
 				return e
@@ -525,7 +525,7 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 		}
 		return wrap("原存档已用原启动设置恢复运行", cause)
 	}
-	p.setProgress("启动设置已保存，当前存档已上线")
+	p.setProgress("启动设置已保存，服务端已开服")
 	return nil
 }
 func (p *panel) newWorld(name string, retire func(string) error) (result error) {
@@ -574,7 +574,7 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 				}
 			}
 			if live, err := p.control.Session(); err != nil || live {
-				return errors.Join(err, errors.New("无法确认游戏服已退出"))
+				return errors.Join(err, errors.New("无法确认服务端已退出"))
 			}
 			if err := p.confirmFolders(name, folders); err != nil {
 				return err
@@ -641,6 +641,6 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 	if e = p.retireWorldFolders(name, folders, retire); e != nil {
 		return wrap("新档已开启，旧档归档未完成", e)
 	}
-	p.setProgress("新档已开启，旧档已保留在" + retiredLocation)
+	p.setProgress("新档已开启，旧档位置：" + retiredLocation)
 	return nil
 }

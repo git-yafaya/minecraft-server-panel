@@ -10,7 +10,7 @@ function scheduleDescription(rule) {
     const days = [1,2,3,4,5,6,0].filter(i => rule.weekdays?.includes(i));
     return '每周' + days.map(i => dayLabels[i]).join('、') + ' ' + clocks;
   }
-  if (rule.type === 'interval') return '每 ' + rule.intervalHours + ' 小时，从 ' + rule.startAt.slice(11,16) + ' 起';
+  if (rule.type === 'interval') return '自 ' + rule.startAt.slice(0,16).replace('T',' ') + ' 起，每 ' + rule.intervalHours + ' 小时执行。';
   const [,month,day] = rule.at.slice(0,10).split('-');
   return Number(month) + ' 月 ' + Number(day) + ' 日 ' + rule.at.slice(11,16) + ' 一次';
 }
@@ -29,8 +29,8 @@ function scheduleSpec(task) {
 }
 
 function scheduleRequirement(action, emptyOnly) {
-  if (action === 'backup' && !hasCapability('worlds')) return '此实例当前无法创建存档备份。';
-  if (emptyOnly && (!hasCapability('worlds') || !hasCapability('players'))) return '仅空服执行需要可管理的 Java 存档和在线人数。';
+  if (action === 'backup' && !hasCapability('worlds')) return '当前无法备份，请到「设置」查看服务端资料。';
+  if (emptyOnly && (!hasCapability('worlds') || !hasCapability('players'))) return '当前无法仅在空服时执行，请取消该选项。';
   return '';
 }
 
@@ -100,7 +100,7 @@ if (typeof document !== 'undefined') (() => {
     if (task.running) hint = '任务正在执行。';
     else if (!connected) hint = '等待面板重新连接。';
     else if (game.processActive && !managed(game)) hint = '请先从面板接管服务端。';
-    else if (task.action === 'start' && game.processActive) hint = '服务端已经启动。';
+    else if (task.action === 'start' && game.processActive) hint = '服务端已经开服。';
     else if (!game.processActive && (task.action === 'command' || !task.emptyOnly && ['stop','restart'].includes(task.action))) hint = '开服后可立即执行。';
     run.disabled = Boolean(hint); run.title = hint;
     menu.showPopover({source:button}); button.setAttribute('aria-expanded','true');
@@ -146,11 +146,12 @@ if (typeof document !== 'undefined') (() => {
   }
   function pendingRow(plan, action) {
     const backup = action === 'cancel-empty-backup', tr = make('tr'), end = make('td'), cancel = make('button','取消','ghost');
+    cancel.setAttribute('aria-label',backup ? '取消空服备份计划' : '取消空服重启计划');
     cancel.onclick = async () => {
       if (await confirmAction('取消这次空服计划？',plan.message,'取消计划')) change(() => postAction({action,id:plan.id}));
     };
     end.append(cancel);
-    tr.append(make('td','等待中'),make('td',backup ? '等空服再备份' : '空服维护'),make('td',backup ? '备份' : '重启'),make('td','仅此一次'),make('td',plan.message),make('td','—'),end);
+    tr.append(make('td','等待中'),make('td',backup ? '空服备份' : '空服重启'),make('td',backup ? '备份' : '重启'),make('td','仅此一次'),make('td',plan.message),make('td','—'),end);
     return tr;
   }
   async function load() {
@@ -187,7 +188,10 @@ if (typeof document !== 'undefined') (() => {
     input.required = true; input.placeholder = 'HH:MM'; input.value = value;
     input.setAttribute('aria-label','执行时刻'); input.setAttribute('aria-describedby',error.id);
     const remove = make('button','×','ghost'); remove.type = 'button'; remove.title = '删除时刻';
-    const nameRemove = () => remove.setAttribute('aria-label','删除时刻 ' + (normalizeScheduleTime(input.value) || input.value).trim());
+    const nameRemove = () => {
+      const value = (normalizeScheduleTime(input.value) || input.value).trim();
+      remove.setAttribute('aria-label', value ? '删除时刻 ' + value : '删除空白执行时刻');
+    };
     input.addEventListener('input',nameRemove); nameRemove();
     remove.onclick = () => {
       const next = (row.nextElementSibling || row.previousElementSibling)?.querySelector('input') || addClock;

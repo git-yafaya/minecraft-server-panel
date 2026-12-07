@@ -34,11 +34,11 @@ func (o *emptyObservation) ready(p *panel, delay time.Duration, operation string
 	o.last = game
 	if !game.Online || !game.PlayersKnown {
 		o.since = time.Time{}
-		return false, "waiting", "等待游戏服响应", nil
+		return false, "waiting", "等待服务端响应", nil
 	}
 	if game.Count != 0 {
 		o.since = time.Time{}
-		return false, "waiting", fmt.Sprintf("当前 %d 人在线，等待大家离开", game.Count), nil
+		return false, "waiting", fmt.Sprintf("当前 %d 人在线，等待玩家离开", game.Count), nil
 	}
 	now := time.Now()
 	if o.since.IsZero() {
@@ -109,7 +109,7 @@ func (p *panel) schedule(ctx context.Context, name string, m *maintenancePlan) e
 	}
 	state := p.control.Status()
 	if !validPID(pid) || !state.Online || !state.PlayersKnown || p.busy() {
-		return errors.New("请等当前游戏服正常运行，且存档操作完成后再安排维护")
+		return errors.New("请等当前服务端正常运行，且存档操作完成后再安排维护")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -123,7 +123,7 @@ func (p *panel) schedule(ctx context.Context, name string, m *maintenancePlan) e
 	}
 	ctx, stop := context.WithCancel(ctx)
 	m.stop = stop
-	m.state = object{"id": id, "world": name, "phase": "waiting", "message": "正在核对游戏服人数"}
+	m.state = object{"id": id, "world": name, "phase": "waiting", "message": "正在核对服务端人数"}
 	m.workers.Add(1)
 	go func() {
 		defer m.workers.Done()
@@ -168,13 +168,13 @@ func (p *panel) watchEmpty(ctx context.Context, m *maintenancePlan, folder, pid,
 		case !backup && p.backupPlan.pending():
 			update("waiting", "已空服，等待备份计划完成")
 		case !p.claim():
-			update("waiting", "已空服，等待当前服务器操作完成")
+			update("waiting", "已空服，等待当前服务端操作完成")
 		default:
 			e := func() error {
 				defer p.release()
 				action, phase, message := "restart", "restarting", "正在核对空服并重新载入当前存档"
 				if backup {
-					action, phase, message = "backup", "backing-up", "正在核对空服并制作恢复点"
+					action, phase, message = "backup", "backing-up", "正在核对空服并制作备份"
 				}
 				if !update(phase, message) {
 					return context.Canceled
@@ -187,7 +187,7 @@ func (p *panel) watchEmpty(ctx context.Context, m *maintenancePlan, folder, pid,
 			}()
 			if errors.Is(e, errPlayersJoined) {
 				observation.since = time.Time{}
-				p.setProgress("游戏服保持在线，重新等待空服")
+				p.setProgress("服务端保持在线，重新等待空服")
 				update("waiting", p.getProgress())
 			} else {
 				return e

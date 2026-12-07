@@ -95,11 +95,11 @@ func TestSchedulePreviewLocalCalendar(t *testing.T) {
 		labels     []string
 	}{
 		{"Asia/Tokyo", "2026-12-07T23:59:00+09:00", scheduleRule{Type: "daily", Times: []string{"04:00"}},
-			[]string{"明天 04:00 (周二)", "12月9日 04:00 (周三)", "12月10日 04:00 (周四)"}},
+			[]string{"明天 04:00（周二）", "12 月 9 日 04:00（周三）", "12 月 10 日 04:00（周四）"}},
 		{"UTC", "2026-12-31T00:01:00Z", scheduleRule{Type: "daily", Times: []string{"23:00"}},
-			[]string{"今天 23:00 (周四)", "明天 23:00 (周五)", "1月2日 23:00 (周六)"}},
+			[]string{"今天 23:00（周四）", "明天 23:00（周五）", "1 月 2 日 23:00（周六）"}},
 		{"America/New_York", "2026-03-07T23:30:00-05:00", scheduleRule{Type: "once", At: "2026-03-08T02:30"},
-			[]string{"明天 03:00 (周日)"}},
+			[]string{"明天 03:00（周日）"}},
 		{"UTC", "2026-12-31T00:01:00Z", scheduleRule{Type: "once", At: "2026-12-30T04:00"}, []string{}},
 	} {
 		now, err := time.Parse(time.RFC3339, tc.asOf)

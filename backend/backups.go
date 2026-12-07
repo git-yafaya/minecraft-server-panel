@@ -43,12 +43,12 @@ type cachedPoint struct {
 func (p *panel) pointDir() string { return p.backupDir }
 func (p *panel) pointPath(id string) (string, error) {
 	if !pointID.MatchString(id) {
-		return "", invalid("请选择有效的恢复点")
+		return "", invalid("请选择有效的备份")
 	}
 	path := filepath.Join(p.pointDir(), id+".zip")
 	s, e := os.Lstat(path)
 	if e != nil || !s.Mode().IsRegular() {
-		return "", invalid("恢复点已移走或不存在，请重新选择")
+		return "", invalid("备份已移走或不存在，请重新选择")
 	}
 	return path, nil
 }
@@ -59,7 +59,7 @@ func (m pointMeta) member(f *zip.File) (int, string, error) {
 	mode := f.Mode()
 	_, err := filepath.Localize(name)
 	if err != nil || name == "." || strings.ContainsAny(name, "\\\x00") || !mode.IsRegular() && mode.Type() != fs.ModeDir {
-		return 0, "", errors.New("恢复点含有无效的存档路径")
+		return 0, "", errors.New("备份含有无效的存档路径")
 	}
 	dimension := 0
 	if m.Format == 2 {
@@ -72,13 +72,13 @@ func (m pointMeta) member(f *zip.File) (int, string, error) {
 			}
 		}
 		if dimension < 0 || rest == "" && !mode.IsDir() {
-			return 0, "", errors.New("恢复点含有未识别的顶层世界目录")
+			return 0, "", errors.New("备份含有未识别的顶层存档目录")
 		}
 		name = rest
 	}
 	first, _, _ := strings.Cut(name, "/")
 	if strings.EqualFold(first, "session.lock") {
-		return 0, "", errors.New("恢复点含有运行中的存档锁")
+		return 0, "", errors.New("备份含有运行中的存档锁")
 	}
 	return dimension, name, nil
 }
@@ -87,7 +87,7 @@ func pointMetadata(z *zip.Reader) (pointMeta, error) {
 	var m pointMeta
 	e := json.Unmarshal([]byte(z.Comment), &m)
 	if e != nil || (m.Format != 1 && m.Format != 2) || m.At == nil || !localWorldName(m.World) || (m.Reason != "manual" && m.Reason != "empty" && m.Reason != "before-restore") {
-		return m, errors.New("恢复点信息不完整")
+		return m, errors.New("备份信息不完整")
 	}
 	var identified, included [len(worldDimensions)]bool
 	for _, f := range z.File {
@@ -97,11 +97,11 @@ func pointMetadata(z *zip.Reader) (pointMeta, error) {
 		}
 		m.roots[i] = true
 		if strings.HasPrefix(name, "level.dat/") {
-			return m, errors.New("恢复点含有无效的 level.dat")
+			return m, errors.New("备份含有无效的 level.dat")
 		}
 		if name == "level.dat" {
 			if !f.Mode().IsRegular() {
-				return m, errors.New("恢复点含有无效的 level.dat")
+				return m, errors.New("备份含有无效的 level.dat")
 			}
 			identified[i] = true
 		}
@@ -110,7 +110,7 @@ func pointMetadata(z *zip.Reader) (pointMeta, error) {
 				continue
 			}
 			if i == j && name == dim.marker && !f.Mode().IsDir() {
-				return m, fmt.Errorf("恢复点含有无效的维度目录：%s", name)
+				return m, fmt.Errorf("备份含有无效的维度目录：%s", name)
 			}
 			if name == dim.marker && f.Mode().IsDir() || strings.HasPrefix(name, dim.marker+"/") {
 				included[j] = true
@@ -121,11 +121,11 @@ func pointMetadata(z *zip.Reader) (pointMeta, error) {
 		}
 	}
 	if !identified[0] {
-		return m, errors.New("恢复点缺少 level.dat")
+		return m, errors.New("备份缺少 level.dat")
 	}
 	for i, dim := range worldDimensions {
 		if m.roots[i] && !identified[i] {
-			return m, fmt.Errorf("恢复点缺少%s的维度标记", dim.label)
+			return m, fmt.Errorf("备份缺少%s的维度标记", dim.label)
 		}
 		if m.roots[i] || included[i] {
 			m.dimensions = append(m.dimensions, dim.label)
@@ -229,7 +229,7 @@ func checkLevel(r io.Reader) error {
 		return e
 	}
 	if tag != [3]byte{10, 0, 0} {
-		return errors.New("level.dat 不是有效的世界数据")
+		return errors.New("level.dat 不是有效的存档数据")
 	}
 	_, e = io.Copy(io.Discard, g)
 	return e
@@ -282,7 +282,7 @@ func (p *panel) captureFiles(name, temp string, folders worldFolders, clone func
 					return target, names, nil
 				}
 			} else if attempt == 2 {
-				return "", nil, wrap("复制世界失败，请检查磁盘空间", e)
+				return "", nil, wrap("复制存档失败，请检查磁盘空间", e)
 			}
 			if e = os.RemoveAll(target); e != nil {
 				return "", nil, e
@@ -292,7 +292,7 @@ func (p *panel) captureFiles(name, temp string, folders worldFolders, clone func
 			time.Sleep(300 * time.Millisecond)
 		}
 	}
-	return "", nil, errors.New("世界文件在复制期间持续变化，请稍后再备份")
+	return "", nil, errors.New("存档文件在复制期间持续变化，请稍后再备份")
 }
 func packWorld(file, clone string, files []string, m pointMeta) error {
 	out, e := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -408,7 +408,7 @@ func (p *panel) writePoint(name, reason string, folders worldFolders) (string, e
 	for dir := range folders {
 		rel, err := filepath.Rel(filepath.Join(game, dir), resolvedBase)
 		if err == nil && (rel == "." || filepath.IsLocal(rel)) {
-			return "", invalid("恢复点目录请放在所有世界目录之外")
+			return "", invalid("备份目录请放在所有存档目录之外")
 		}
 	}
 	temp, e := os.MkdirTemp(base, ".制作中-")
@@ -436,7 +436,7 @@ func (p *panel) writePoint(name, reason string, folders worldFolders) (string, e
 		return "", e
 	}
 	if e = checkPoint(path); e != nil {
-		return "", wrap("备份文件校验失败", e)
+		return "", wrap("新备份校验失败，请检查存档后重试。详情", e)
 	}
 	if e = p.currentWorld(name); e != nil {
 		return "", e
@@ -467,7 +467,7 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 		return e
 	}
 	if emptyPID != "" && pid != emptyPID {
-		return errors.New("游戏进程已切换，空服备份已取消")
+		return errors.New("服务端运行状态已变化，本次空服备份已取消。")
 	}
 	if e = p.checkWorldOwners(folders, pid); e != nil {
 		return e
@@ -529,7 +529,7 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 			}
 		}
 		saved, checked := false, false
-		e = waitFor(100*time.Second, "未确认世界已落盘，本次备份已取消", func() (bool, error) {
+		e = waitFor(100*time.Second, "未确认存档已落盘，本次备份已取消", func() (bool, error) {
 			err := completeLines(f, func(line string) {
 				if !checked {
 					saved = saved || serverSaid(line, "Saved the game")
@@ -545,7 +545,7 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 			return e
 		}
 	}
-	p.setProgress("正在复制并校验世界恢复点")
+	p.setProgress("正在复制并校验存档备份")
 	again, e := p.runtimePID(folder)
 	if e != nil {
 		return e
@@ -562,15 +562,25 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 	p.setProgress("当前存档已备份并通过校验")
 	return nil
 }
+
+// 只有备份内容校验失败才建议换一份备份，磁盘错误保留实际原因。
+func restoreContentError(err error) error {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return err
+	}
+	return wrap("所选备份无法恢复，请改选其他备份。详情", err)
+}
+
 func unpackWorld(path, target, world string) (pointMeta, error) {
 	z, e := zip.OpenReader(path)
 	if e != nil {
-		return pointMeta{}, e
+		return pointMeta{}, restoreContentError(e)
 	}
 	defer z.Close()
 	m, e := pointMetadata(&z.Reader)
 	if e != nil {
-		return m, e
+		return m, restoreContentError(e)
 	}
 	return m, extractWorld(&z.Reader, m, target, world)
 }
@@ -582,7 +592,7 @@ func extractWorld(z *zip.Reader, m pointMeta, target, world string) error {
 	}
 	for _, f := range z.File {
 		if f.UncompressedSize64 > left {
-			return errors.New("磁盘剩余空间不足，无法展开所选恢复点")
+			return errors.New("磁盘剩余空间不足，请清理磁盘空间后再恢复备份")
 		}
 		left -= f.UncompressedSize64
 	}
@@ -600,7 +610,7 @@ func extractWorld(z *zip.Reader, m pointMeta, target, world string) error {
 		}
 		src, e := f.Open()
 		if e != nil {
-			return e
+			return restoreContentError(e)
 		}
 		out, e := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if e != nil {
@@ -616,7 +626,7 @@ func extractWorld(z *zip.Reader, m pointMeta, target, world string) error {
 		ce := out.Close()
 		src.Close()
 		if e != nil {
-			return e
+			return restoreContentError(e)
 		}
 		if ce != nil {
 			return ce
@@ -630,7 +640,7 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 		return e
 	}
 	if runtime.GOOS == "windows" {
-		return invalid("Windows 请停服后手动解压恢复点，保留原世界备份")
+		return invalid("Windows 请停服后手动解压备份，保留原存档备份")
 	}
 	source, e := p.pointPath(id)
 	if e != nil {
@@ -667,7 +677,7 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 			os.RemoveAll(temp)
 		}
 	}()
-	p.setProgress("正在解包并校验所选恢复点")
+	p.setProgress("正在解包并校验所选备份")
 	point, e := unpackWorld(source, temp, name)
 	if e != nil {
 		return e
@@ -677,7 +687,7 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 		return e
 	}
 	if again != pid || p.currentWorld(name) != nil || p.confirmFolders(name, folders) != nil {
-		return errors.New("当前世界或进程已变化，恢复已取消")
+		return errors.New("当前存档或进程已变化，恢复已取消")
 	}
 	if wasOnline {
 		if e = p.stopWorld(folder, false); e != nil {
@@ -690,7 +700,7 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 		if e := p.checkWorldOwners(folders, ""); e != nil {
 			return e
 		}
-		p.setProgress("正在为恢复前的进度制作安全副本")
+		p.setProgress("正在创建恢复前备份")
 		safety, e := p.writePoint(name, "before-restore", folders)
 		if e != nil {
 			return e
@@ -700,7 +710,7 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 			return e
 		}
 		if again != "" || p.currentWorld(name) != nil || p.confirmFolders(name, folders) != nil {
-			return errors.New("世界被其他进程使用或已变化，恢复已取消")
+			return errors.New("其他程序正在占用存档或存档已变化，已取消恢复")
 		}
 		if e = p.checkWorldOwners(folders, ""); e != nil {
 			return e
@@ -739,7 +749,7 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 			return e
 		}
 		if wasOnline {
-			p.setProgress("正在载入恢复后的世界")
+			p.setProgress("正在载入恢复后的存档")
 			stopNew, e = p.launchWorldAttempt(folder)
 			return e
 		}
@@ -787,11 +797,11 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 		}
 		return wrap("恢复未完成，原存档已保留", cause)
 	}
-	message := "恢复完成，已保留恢复前的进度。"
+	message := "恢复完成，已创建恢复前备份。"
 	if wasOnline {
-		message += "游戏服已上线"
+		message += "服务端已重新开服。"
 	} else {
-		message += "游戏服已停服，可按需开启"
+		message += "服务端保持停服。"
 	}
 	p.setProgress(message)
 	return nil

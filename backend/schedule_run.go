@@ -198,7 +198,7 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 				if err = p.launchWorld(folder); err != nil {
 					return "", err
 				}
-				p.setProgress("空服维护完成，原存档已上线")
+				p.setProgress("空服维护完成，服务端已重新开服")
 			}
 			return p.getProgress(), nil
 		}
@@ -258,7 +258,7 @@ func (p *panel) confirmScheduleEmpty(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-deadline.C:
-			return errors.New("未收到游戏线程空服确认，本次指令未发送")
+			return errors.New("未能确认当前空服，本次指令未发送。")
 		case <-tick.C:
 		}
 	}

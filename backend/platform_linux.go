@@ -41,7 +41,10 @@ func swapWorlds(first, second string) error {
 	defer C.free(unsafe.Pointer(a))
 	defer C.free(unsafe.Pointer(b))
 	if rc, err := C.exchange_dirs(a, b); rc != 0 {
-		return fmt.Errorf("文件系统无法原子交换世界目录：%w", err)
+		if err == syscall.ENOSYS || err == syscall.EOPNOTSUPP || err == syscall.EXDEV {
+			return fmt.Errorf("当前系统或文件系统不支持自动交换存档目录。详情：%w", err)
+		}
+		return fmt.Errorf("自动交换存档目录失败，请检查目录和权限。详情：%w", err)
 	}
 	return nil
 }
