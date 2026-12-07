@@ -60,7 +60,7 @@
       }
       row.reading.dataset.state = data.online ? 'up' : 'down';
       const title = (data.online ? '入口可达' : data.error || '入口未连通') + ' · ' + clock(data.checked);
-      row.reading.title = title;
+      row.reading.title = [title, row.reading.dataset.note].filter(Boolean).join(' · ');
       const reading = data.online ? (Number.isFinite(data.ms) ? '可达 · ' + data.ms + ' ms' : '可达') : '未连通';
       if (row.reading.textContent !== reading) row.reading.textContent = reading;
     } catch (error) {
@@ -81,8 +81,9 @@
     settings = next;
     setText('routes-title', next.title && next.title !== '联机入口' ? next.title : '联机地址');
     setText('routeSettingsTitle', next.title || '联机入口');
-    byId('entryNotice').textContent = next.note;
-    byId('entryNotice').hidden = !next.note;
+    const probeNote = /经公网入口往返.*每分钟更新/.test(next.note) ? next.note : '';
+    byId('entryNotice').textContent = probeNote ? '' : next.note;
+    byId('entryNotice').hidden = !!probeNote || !next.note;
     for (const [id, row] of rows) {
       if (!next.entries.some(e => e.id === id && e.address === row.address.textContent)) {
         row.abort.abort(); clearTimeout(row.timer); row.el.remove(); rows.delete(id);
@@ -95,7 +96,11 @@
       row.address.textContent = entry.address;
       row.name.textContent = entry.name;
       row.provider.textContent = entry.provider || ''; row.provider.hidden = !entry.provider;
-      row.note.textContent = entry.note; row.note.hidden = !entry.note;
+      const entryProbeNote = /经公网入口往返.*每分钟更新/.test(entry.note);
+      row.note.textContent = entryProbeNote ? '' : entry.note;
+      row.note.hidden = !row.note.textContent;
+      row.reading.dataset.note = (entryProbeNote ? entry.note : probeNote) || '从面板主机测速 · 每分钟更新';
+      row.reading.title = row.reading.dataset.note;
       row.copy.setAttribute('aria-label', '复制' + entryLabel(entry.name) + '地址');
       row.probe.setAttribute('aria-label', '测速' + entryLabel(entry.name));
       if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] || null);

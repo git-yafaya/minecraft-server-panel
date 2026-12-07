@@ -5,20 +5,27 @@ function dashboardSparkline(samples, key, end, interval) {
   const start = end - 15 * 60000;
   const rows = samples.filter(row => row.at >= start && row.at <= end);
   const values = rows.map(row => row[key]).filter(Number.isFinite);
-  if (!values.length) return '';
+  if (values.length < 2) return {line:'', area:''};
   const min = Math.min(...values), max = Math.max(...values);
-  let path = '', previous;
+  const first = rows[0].at, span = Math.max(1, rows.at(-1).at - first);
+  let line = '', area = '', points = [], previous;
+  function finish() {
+    if (points.length >= 2) {
+      const stroke = 'M' + points.map(p => p.join(' ')).join('L');
+      line += stroke;
+      area += stroke + 'L' + points.at(-1)[0] + ' 32L' + points[0][0] + ' 32Z';
+    }
+    points = [];
+  }
   for (const row of rows) {
     const value = row[key];
-    if (Number.isFinite(value)) {
-      const x = (2 + 236 * (row.at - start) / (end - start)).toFixed(2);
-      const y = min === max ? 16 : (29 - 26 * (value - min) / (max - min)).toFixed(2);
-      const connected = previous && Number.isFinite(previous[key]) && row.at - previous.at <= interval * 1500;
-      path += (connected ? 'L' : 'M') + x + ' ' + y + 'l0 .01';
-    }
-    previous = row;
+    if (!Number.isFinite(value) || row.at - previous > interval * 2500) finish();
+    if (Number.isFinite(value)) points.push([(240 * (row.at - first) / span).toFixed(2),
+      min === max ? '16' : (29 - 26 * (value - min) / (max - min)).toFixed(2)]);
+    previous = row.at;
   }
-  return path;
+  finish();
+  return {line, area};
 }
 
 function dashboardSeverity(key, value) {
@@ -38,7 +45,7 @@ function dashboardUptime(seconds) {
 (() => {
   const metrics = Array.from(document.querySelectorAll('[data-metric]'), card => ({
     card, key:card.dataset.metric, value:card.querySelector('strong'), unit:card.querySelector('small'),
-    path:card.querySelector('path'), note:card.querySelector('.metric-trend span')
+    path:card.querySelector('.trend-line'), area:card.querySelector('.trend-area'), note:card.querySelector('.metric-trend span')
   }));
   const logList = byId('dashboardLogList'), playerList = byId('dashboardPlayerList');
   const logNodes = new Map(), playerNodes = new Map();
@@ -85,7 +92,7 @@ function dashboardUptime(seconds) {
       write(unit, suffix);
       const severity = dashboardSeverity(key, raw);
       if (card.dataset.severity !== severity) card.dataset.severity = severity;
-      const noteText = !game ? '未同步' : !game.online ? (game.processActive ? '等待响应' : '未运行') :
+      const noteText = !game ? '未同步' : !game.online ? '' :
         !valid ? '暂无读数' : path.getAttribute('d') ? '' : trendError ? '趋势未同步' : '等待采样';
       write(note, noteText);
       path.ownerSVGElement.toggleAttribute('hidden', !game?.online || !path.getAttribute('d'));
@@ -174,9 +181,10 @@ function dashboardUptime(seconds) {
       const data = await response.json();
       if (request !== pending) return;
       trendError = false;
-      for (const {key, path} of metrics) {
+      for (const {key, path, area} of metrics) {
         const d = dashboardSparkline(data.samples, key, data.now, data.interval);
-        if (path.getAttribute('d') !== d) path.setAttribute('d', d);
+        if (path.getAttribute('d') !== d.line) path.setAttribute('d', d.line);
+        if (area.getAttribute('d') !== d.area) area.setAttribute('d', d.area);
       }
     } catch {
       if (pending.signal.aborted || request !== pending) return;

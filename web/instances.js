@@ -175,6 +175,13 @@ function closeInstanceMenu(focus = false) {
   menuAnchor.setAttribute('aria-expanded','false');
   if (focus) menuAnchor.focus();
 }
+function showServerIcon(mark, record) {
+  if (!record?.icon) return;
+  const image = make('img');
+  image.alt = '';
+  image.onload = () => mark.replaceChildren(image);
+  image.src = '/api/instances/icon?' + new URLSearchParams({dir:record.dir});
+}
 async function openInstanceMenu(event) {
   if (!registry || instanceStale || pendingInstance) return;
   menuAnchor = event?.currentTarget || switcher;
@@ -190,7 +197,14 @@ async function openInstanceMenu(event) {
       label.append(make('strong',record.name || record.dir), make('small',record.dir));
       use.type = 'button'; use.setAttribute('role','menuitem'); use.title = stateText + ' · ' + record.dir;
       use.setAttribute('aria-label',[record.name, stateText, record.dir].join('，'));
-      use.append(dot,label); li.append(use);
+      const mark = byId('switchInstance').querySelector('.server-mark').cloneNode(false);
+      const svg = document.querySelector('.symbols #i-server');
+      const icon = document.createElementNS(svg.namespaceURI, 'svg');
+      icon.setAttribute('class', 'ui-icon'); icon.setAttribute('aria-hidden', 'true');
+      const useIcon = document.createElementNS(svg.namespaceURI, 'use');
+      useIcon.setAttribute('href', '#i-server'); icon.append(useIcon); mark.append(icon);
+      showServerIcon(mark, record);
+      use.append(mark,label,dot); li.append(use);
       use.onclick = async () => {
         if (pendingInstance) return;
         if (record.dir === pageInstance) { closeInstanceMenu(true); return; }
@@ -285,7 +299,9 @@ async function loadInstances() {
     byId('editInstance').hidden = !registry || !active;
     byId('savedSetup').hidden = active || !registry?.recent?.length;
     for (const el of document.querySelectorAll('.panel-version')) el.textContent = registry?.version || '—';
-    setText('dataLocation', registry?.database || '—');
+    setPath('dataLocation', registry?.database);
+    const record = registry?.recent.find(item => item.dir === pageInstance);
+    for (const mark of document.querySelectorAll('.instance-switch .server-mark,.dash-world-icon')) showServerIcon(mark,record);
     const launch = new URL(location.href);
     const setup = launch.searchParams.get('setup') === '1';
     const dir = launch.searchParams.get('dir') || registry?.initialDir || '';

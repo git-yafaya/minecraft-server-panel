@@ -119,22 +119,22 @@
     <div class="card dash-metric" data-metric="players" data-capability="players">
       <h3>在线玩家</h3>
       <div class="metric-value"><strong id="overviewPlayers">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟在线玩家人数"><path/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟在线玩家人数"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
     </div>
     <div class="card dash-metric" data-metric="tps" data-capability="rules">
       <h3 title="每秒实际执行的游戏刻数">TPS</h3>
       <div class="metric-value"><strong id="gameTps">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟 TPS"><path/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟 TPS"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
     </div>
     <div class="card dash-metric" data-metric="mspt" data-capability="rules">
       <h3>平均 tick 用时</h3>
       <div class="metric-value"><strong id="tickTime">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟平均 tick 用时"><path/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟平均 tick 用时"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
     </div>
     <div class="card dash-metric" data-metric="rssMiB">
       <h3>内存 <span class="metric-abbr">RSS</span></h3>
       <div class="metric-value"><strong id="gameMemory">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟进程常驻内存"><path/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟进程常驻内存"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
     </div>
   </div>
   <div class="dash-columns">
@@ -301,9 +301,10 @@
   <div class="world-context">
     <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>
     <div><span class="world-caption">当前存档</span><strong id="worldInfo">读取中…</strong></div>
-    <span id="boundGameDir" class="world-path"></span>
+    <button type="button" id="boundGameDir" class="ghost copy-path world-path"></button>
   </div>
   <form id="worldForm" class="stack">
+    <div class="world-column">
     <section id="worldRules" class="card world-group" data-capability="rules" aria-labelledby="worldRulesTitle">
       <div class="card-head"><h2 id="worldRulesTitle">游戏规则</h2><small class="world-caption">在线生效</small></div>
       <p id="ruleStatus" class="world-note" role="status">正在读取游戏规则…</p>
@@ -321,6 +322,7 @@
         </div>
       </fieldset>
     </section>
+    </div><div class="world-column">
     <section class="card world-group" data-capability="startup" aria-labelledby="worldHeapTitle">
       <div class="card-head"><h2 id="worldHeapTitle">启动内存</h2><small id="heapHint" class="world-caption"></small></div>
       <p id="heapStatus" class="world-note" role="status">正在读取 JVM 设置…</p>
@@ -343,6 +345,7 @@
         </div>
       </fieldset>
     </section>
+    </div>
   </form>
   <section id="worldChunky" class="card world-group" data-capability="chunky" aria-labelledby="chunkyTitle">
     <div class="card-head"><h2 id="chunkyTitle">区块预生成</h2><small class="world-caption">Chunky · 主世界</small></div>
@@ -446,13 +449,13 @@
 <div><dt>启动入口</dt><dd id="bindingEntry">—</dd></div>
 <div><dt>整合包</dt><dd id="bindingPack">—</dd></div>
 <div><dt>整合包版本</dt><dd id="bindingPackVersion">—</dd></div>
-<div class=wide><dt>服务端目录</dt><dd id="bindingDir">—</dd></div>
-</dl><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><dl id="featureSupport"></dl></details></section><section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
+<div class=wide><dt>服务端目录</dt><dd><button type="button" class="ghost copy-path" id="bindingDir">—</button></dd></div>
+</dl><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary class="disclosure">功能支持</summary><dl id="featureSupport"></dl></details></section><section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
   <div class="card-head"><h3 id="routeSettingsTitle">联机入口</h3>
     <button type="button" id="editEntries" class="secondary" aria-haspopup="dialog" disabled>编辑入口</button></div>
   <div id="routeSettingsBody"></div>
   <div class="join-export" data-capability="joinCheck">
-    <button type="button" id="exportJoinCheck" class="ghost" title="导出离线 HTML，发给朋友检查进服所需模组">导出进服自检页</button>
+    <button type="button" id="exportJoinCheck" class="secondary" title="导出离线 HTML，发给朋友检查进服所需模组">导出进服自检页</button>
   </div>
 </section>
 <section class="card tunnel-settings" id="tunnelSettings" aria-labelledby="tunnelTitle" hidden>
@@ -503,7 +506,7 @@
   </details>
 </section>
 <section class="card"><div class="card-head"><h2>关于</h2></div>
-<dl class="about-data"><div><dt>面板版本</dt><dd class="panel-version">—</dd></div><div><dt>数据位置</dt><dd id="dataLocation">—</dd></div></dl></section>
+<dl class="about-data"><div><dt>面板版本</dt><dd class="panel-version">—</dd></div><div><dt>数据位置</dt><dd><button type="button" class="ghost copy-path" id="dataLocation">—</button></dd></div></dl></section>
 </section></div></main>
 <dialog id="instanceChanged" class="instance-dialog" aria-labelledby="changedTitle" aria-describedby="changedHint">
   <h2 id="changedTitle">服务端已在其他窗口切换</h2>

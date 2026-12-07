@@ -52,9 +52,10 @@
 .world-guide summary { color: var(--ink); cursor: pointer; width: fit-content; min-height: 28px; }
 .world-guide p { margin: 8px 0; }
 .world-guide ul { padding-inline-start: 20px; }
+.world-column { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.world-column:not(:has(> section:not([data-unavailable]))) { display:none; }
 @media (min-width: 1080px) {
-  #worldForm:has([data-capability="startup"]:not([data-unavailable])) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  #worldRules { grid-row: span 2; }
+  #worldForm:has(.world-column:first-child > :not([data-unavailable])):has(.world-column:last-child > :not([data-unavailable])) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 @media (max-width: 620px) {
   .world-context { flex-wrap: wrap; }

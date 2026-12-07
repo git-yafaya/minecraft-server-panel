@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 type instanceRecord struct {
 	Dir  string `json:"dir"`
 	Name string `json:"name"`
+	Icon bool   `json:"icon,omitempty"`
 }
 
 type instanceStore struct {
@@ -139,6 +141,37 @@ func (s *instanceStore) current() string {
 	return dir
 }
 
+// 只允许从实例根读取普通 PNG，打开文件时也约束路径。
+func readServerIcon(dir string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	const name = "server-icon.png"
+	st, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > 1<<20 {
+		return nil, os.ErrInvalid
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(st, actual) {
+		return nil, os.ErrInvalid
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
+	if len(b) > 1<<20 {
+		return nil, os.ErrInvalid
+	}
+	return b, err
+}
+
 func (s *instanceStore) recent() []instanceRecord {
 	result := []instanceRecord{}
 	rows, err := s.db.Query("SELECT dir,name FROM instances WHERE lastUsed>0 ORDER BY lastUsed DESC,dir")
@@ -150,6 +183,9 @@ func (s *instanceStore) recent() []instanceRecord {
 		var record instanceRecord
 		if rows.Scan(&record.Dir, &record.Name) != nil {
 			break
+		}
+		if st, err := os.Lstat(filepath.Join(record.Dir, "server-icon.png")); err == nil {
+			record.Icon = st.Mode().IsRegular() && st.Size() <= 1<<20
 		}
 		result = append(result, record)
 	}

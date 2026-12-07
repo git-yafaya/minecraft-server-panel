@@ -17,6 +17,18 @@ function setText(id, value) {
   const el = byId(id);
   if (el.textContent !== value) el.textContent = value;
 }
+function setPath(id, path) {
+  const button = byId(id);
+  if (button.title === (path || '')) return;
+  button.title = path || '';
+  const letters = Array.from(path || '—');
+  setText(id, letters.length > 40 ? letters.slice(0, 16).join('') + '…' + letters.slice(-20).join('') : letters.join(''));
+  button.disabled = !path;
+  button.onclick = async () => {
+    try { await navigator.clipboard.writeText(path); notice('已复制完整路径'); }
+    catch { notice('复制失败，请从按钮提示中查看完整路径', true); }
+  };
+}
 function applyProfile(next) {
   const key = JSON.stringify(next ?? null);
   if (key === profileKey) return;
@@ -37,14 +49,16 @@ function applyProfile(next) {
 function drawInstanceDetails({identity,world}) {
   setText('serverName', identity.name || 'Minecraft');
   const software = (identity.software || '').replace(/^Minecraft\s+/, '');
-  const subtitle = software.replace(/( · [^ ·]+) [0-9][\w.+-]*$/, '$1');
+  const java = software.match(/^Java (\S+) · (\S+)/);
+  const subtitle = java ? java[2] + ' ' + java[1] : software;
   setText('version', subtitle || editionNames[profile?.edition] || '—');
   byId('version').title = software;
   for (const [id,value] of Object.entries({
     bindingName:identity.name, bindingPack:identity.packName, bindingPackVersion:identity.packVersion,
     bindingSoftware:identity.software, bindingEdition:editionNames[profile?.edition || 'java'],
-    bindingEntry:profile?.entry, bindingDir:world.directory
+    bindingEntry:profile?.entry
   })) setText(id, value || '—');
+  setPath('bindingDir', world.directory);
   document.title = (identity.name || 'Minecraft') + ' · ' + byId('viewTitle').textContent;
 }
 

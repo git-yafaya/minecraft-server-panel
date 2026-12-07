@@ -80,12 +80,15 @@ test('概览曲线使用最近十五分钟真实采样，缺失和停采不跨�
   const end = 1800000, start = end - 900000;
   const rows = [[start-1,99], [start,0], [start+15000,1], [start+30000,null],
     [start+45000,2], [end,0], [end+1,99]].map(([at,players]) => ({at,players}));
-  const line = context.dashboardSparkline(rows,'players',end,15);
-  assert.equal((line.match(/M/g) || []).length,3);
+  const {line, area} = context.dashboardSparkline(rows,'players',end,15);
+  assert.equal((line.match(/M/g) || []).length,1);
   assert.equal((line.match(/L/g) || []).length,1);
-  assert.match(line,/^M2\.00 29\.00/);
-  assert.match(line,/M238\.00 29\.00/);
-  assert.equal(context.dashboardSparkline(rows,'rssMiB',end,15),'');
+  assert.match(area,/32Z$/);
+  assert.equal(context.dashboardSparkline(rows,'rssMiB',end,15).line,'');
+  const points = [0,37500,75001,90001].map(at => ({at:at+start, players:1}));
+  const segments = context.dashboardSparkline(points,'players',end,15).line;
+  assert.equal((segments.match(/M/g) || []).length,2);
+  assert.match(segments,/^M0.00 16.*L240.00 16$/);
   for (const [key, value, expected] of [['tps',18,''],['tps',15,'warn'],['tps',14.99,'danger'],
     ['mspt',50,''],['mspt',50.01,'danger'],['tps',null,'']]) {
     assert.equal(context.dashboardSeverity(key,value),expected);

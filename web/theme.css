@@ -2,7 +2,7 @@
   color-scheme:light;
   --bg:#F4F3EE; --ink:#1B1E1C; --accent:#2F7A4F;
   --surface:color-mix(in oklab,var(--bg),white 60%);
-  --surface-2:color-mix(in oklab,var(--surface),var(--ink) 4%);
+  --surface-2:color-mix(in oklab,var(--surface),var(--ink) 2%);
   --line:color-mix(in oklab,var(--bg),var(--ink) 12%);
   --muted:color-mix(in oklab,var(--ink),var(--bg) 40%);
   --faint:color-mix(in oklab,var(--ink),var(--bg) 62%);
@@ -20,13 +20,13 @@
   font-variant-numeric:tabular-nums;
 }
 :root[data-theme=dark] {
-  color-scheme:dark; --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
+  color-scheme:dark; --surface-2:color-mix(in oklab,var(--surface),var(--ink) 4%); --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
   --surface:color-mix(in oklab,var(--bg),var(--ink) 5%); --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
   --accent-ink:#0F1311; --warn:#D9A441; --danger:#D9695A;
 }
 @media(prefers-color-scheme:dark) {
   :root:not([data-theme]) {
-    color-scheme:dark; --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
+    color-scheme:dark; --surface-2:color-mix(in oklab,var(--surface),var(--ink) 4%); --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
     --surface:color-mix(in oklab,var(--bg),var(--ink) 5%); --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
     --accent-ink:#0F1311; --warn:#D9A441; --danger:#D9695A;
   }

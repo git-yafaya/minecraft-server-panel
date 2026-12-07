@@ -10,7 +10,7 @@
 .dash-software { padding:2px 6px; border-radius:6px; color:var(--muted); background:var(--surface-2); font-weight:500; }
 #controlHint:not([hidden]) { margin-top:8px; }
 .dash-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr)); gap:16px; }
-.dash-metric { display:grid; grid-template-rows:auto auto 32px; gap:8px; overflow:hidden; }
+.dash-metric { display:grid; grid-template-rows:auto auto 32px; gap:8px; overflow:hidden; padding-bottom:0; }
 .dash-metric h3 { color:var(--muted); font-size:12px; font-weight:500; }
 .metric-abbr { margin-left:2px; }
 .metric-value { display:flex; align-items:baseline; gap:6px; }
@@ -21,12 +21,13 @@
 .dash-metric[data-severity=warn] h3::after,.dash-metric[data-severity=danger] h3::after { content:"偏低"; float:right; color:var(--muted); font-size:11px; font-weight:400; }
 .dash-metric[data-metric=tps][data-severity=danger] h3::after { content:"过低"; }
 .dash-metric[data-metric=mspt][data-severity=danger] h3::after { content:"过高"; }
-.metric-trend { position:relative; display:flex; align-items:center; min-width:0; height:32px; }
+.metric-trend { margin-inline:-16px; position:relative; display:flex; align-items:center; min-width:0; height:32px; }
 .metric-trend svg { display:block; width:100%; height:32px; overflow:visible; color:var(--accent); }
 .dash-metric[data-severity=warn] .metric-trend svg { color:var(--warn); }
 .dash-metric[data-severity=danger] .metric-trend svg { color:var(--danger); }
 .metric-trend path { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
-.metric-trend span:not(:empty) { position:absolute; inset-inline-start:0; color:var(--muted); background:var(--surface); padding-right:4px; font-size:12px; }
+.metric-trend .trend-area { stroke:none; fill:color-mix(in oklab,var(--accent),var(--surface) 90%); }
+.metric-trend span:not(:empty) { position:absolute; inset-inline-start:16px; color:var(--muted); background:var(--surface); padding-right:4px; font-size:12px; }
 .dash-columns { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:16px; }
 .dash-columns:has(.dash-roster[data-unavailable]) { grid-template-columns:minmax(0,1fr); }
 .dash-more { display:inline-flex; align-items:center; flex:none; gap:4px; min-height:28px; margin:-4px -4px -4px 0; padding:2px 4px; border-radius:6px; color:var(--muted); font-size:12px; }
@@ -36,7 +37,7 @@
 .dash-log-list { min-width:0; }
 .dash-log-list .entry { display:grid; grid-template-columns:8ch 5ch minmax(0,1fr); align-items:center; gap:8px; min-height:28px; font:12px/1.5 var(--mono); }
 .dash-log-list .entry:not(:last-child) { border-bottom:1px solid var(--line); }
-.dash-log-list :is(time,b) { font-size:11px; font-weight:500; color:var(--muted); white-space:nowrap; overflow:hidden; }
+.dash-log-list :is(time,b) { font-size:11px; font-weight:400; color:var(--muted); white-space:nowrap; overflow:hidden; }
 .dash-log-list b.warn { color:var(--warn); }
 .dash-log-list :is(b.error,b.fatal) { color:var(--danger); }
 .dash-log-list .message { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
@@ -69,7 +70,6 @@
 #entryNotice { margin-top:8px; overflow-wrap:anywhere; }
 #routeSettings { scroll-margin-block-start:80px; }
 .join-export { margin-top:8px; }
-.join-export button { color:var(--accent); }
 #frpClients li { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; min-height:40px; border-block-end:1px solid var(--line); }
 #frpClients li:last-child { border:0; }
 #frpClients strong { overflow-wrap:anywhere; }
@@ -113,7 +113,7 @@
 #lines:focus-visible { outline-offset:-2px; }
 #lines .entry { display:grid; grid-template-columns:12ch 5ch minmax(0,1fr); align-items:baseline; gap:0 8px; min-height:1.55em; }
 #lines time { color:var(--term-muted); font:inherit; }
-#lines b { color:inherit; font-weight:400; }
+#lines b { color:var(--term-muted); font-weight:400; }
 #lines b.warn { color:var(--warn); }
 #lines :is(b.error,b.fatal) { color:color-mix(in oklab,var(--danger),var(--terminal-ink) 24%); }
 #lines :is(b.trace,b.debug),.terminal .logempty { color:var(--term-muted); }

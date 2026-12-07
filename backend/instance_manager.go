@@ -233,6 +233,27 @@ func (m *instanceManager) inspectDir(value string) (instanceProfile, error) {
 }
 
 func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/api/instances/icon" {
+		m.mu.RLock()
+		defer m.mu.RUnlock()
+		for _, record := range m.store.recent() {
+			if !record.Icon || record.Dir != r.URL.Query().Get("dir") {
+				continue
+			}
+			dir, err := filepath.EvalSymlinks(record.Dir)
+			if err != nil || dir != record.Dir {
+				break
+			}
+			icon, err := readServerIcon(dir)
+			if err == nil && http.DetectContentType(icon) == "image/png" {
+				sendPanelResponse(w, 200, "image/png", icon)
+				return
+			}
+			break
+		}
+		panelError(w, 404, "实例图标不可用")
+		return
+	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/instances" {
 		m.mu.RLock()
 		defer m.mu.RUnlock()
@@ -253,7 +274,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 			}
 			o.mu.Unlock()
 		}
-		data := object{"active": m.active, "initialDir": m.initial, "recent": m.store.recent(), "canBrowse": len(m.picker) > 0, "states": states, "version": "R1"}
+		data := object{"active": m.active, "initialDir": m.initial, "recent": m.store.recent(), "canBrowse": len(m.picker) > 0, "states": states, "version": panelVersion}
 		if session := m.sessions[m.active]; session != nil {
 			data["database"] = session.database
 		}

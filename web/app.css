@@ -169,3 +169,10 @@ dialog label,.entry-fields label,.instance-fields label { display:grid; gap:4px;
 #featureSupport div { display:flex; gap:12px; align-items:center; justify-content:space-between; min-height:40px; border-bottom:1px solid var(--line); }
 #featureSupport dd { color:var(--muted); font-size:12px; }
 :is(#routeSettings,#extensionsSection,#worldRules,#worldChunky) { scroll-margin-top:80px; }
+
+.copy-path { justify-content:flex-start; max-width:100%; padding:0; text-align:start; color:inherit; font:inherit; overflow-wrap:anywhere; }
+.server-mark img,.dash-world-icon img { display:block; width:100%; height:100%; object-fit:contain; image-rendering:pixelated; border-radius:8px; }
+.disclosure { display:flex; gap:8px; align-items:center; list-style:none; }
+.disclosure::-webkit-details-marker { display:none; }
+.disclosure::before { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
+details[open]>.disclosure::before { transform:rotate(45deg); }

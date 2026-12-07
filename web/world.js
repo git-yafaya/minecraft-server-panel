@@ -143,7 +143,7 @@ function drawWorldPage({world, game, chunky}) {
   syncWorldDraft(world);
   const stale = worldDraft.name !== world.name;
   setText('worldInfo', world.name || '—');
-  worldMessage('boundGameDir', world.directory || '');
+  setPath('boundGameDir', world.directory);
   const ruleHint = liveHint || (!world.rules ? '等待规则桥同步当前存档。' : '');
   worldFieldset('rules','ruleStatus',ruleHint,busy || stale);
   for (const row of worldForm.querySelectorAll('[data-world-rule]')) {
