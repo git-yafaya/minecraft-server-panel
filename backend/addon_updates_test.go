@@ -268,7 +268,7 @@ func TestAddonUpdateRequiresTrustedCompatibleFile(t *testing.T) {
 	}
 	res := h.post(t, "/check", object{"kind": "mods"})
 	addonStatus(t, res, 200)
-	if !bytes.Contains(res.Body.Bytes(), []byte("尚未识别")) {
+	if !bytes.Contains(res.Body.Bytes(), []byte("未识别游戏版本或加载器")) {
 		t.Fatal(res.Body.String())
 	}
 }

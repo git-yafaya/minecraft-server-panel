@@ -585,7 +585,7 @@ func (p *panel) serveAddons(w http.ResponseWriter, r *http.Request) bool {
 	write := action != "" && action != "/check"
 	if write {
 		if !p.claim() {
-			panelError(w, 409, "已有服务器操作正在执行")
+			panelError(w, 409, "已有服务端操作正在执行")
 			return true
 		}
 		defer p.release()

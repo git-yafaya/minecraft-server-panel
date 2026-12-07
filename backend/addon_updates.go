@@ -64,7 +64,10 @@ func (m *modrinthService) request(ctx context.Context, method, rawURL, origin st
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("访问 Modrinth 失败：%w", err)
+		if resp != nil { // 重定向被拒时，Do 同时返回响应和具体原因。
+			return nil, err
+		}
+		return nil, fmt.Errorf("无法访问 Modrinth，请检查面板主机的网络后重试。详情：%w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
@@ -268,7 +271,7 @@ func (p *panel) checkAddonUpdates(ctx context.Context, root *os.Root, target add
 		case a.SHA1 == "":
 			r.State, r.Message = "error", "无法计算本地 JAR 的 SHA-1"
 		case !knownTarget:
-			r.Message = "尚未识别实例的 Minecraft 版本或实际加载器"
+			r.Message = "未识别游戏版本或加载器，请核对启动配置后重新检查更新。"
 		case failed[a.SHA1] != "":
 			r.State, r.Message = "error", failed[a.SHA1]
 		default:

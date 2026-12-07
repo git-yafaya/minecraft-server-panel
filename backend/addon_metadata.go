@@ -109,9 +109,9 @@ func addonConstraint(value any, join string) string {
 		return strings.Join(parts, join)
 	case object:
 		if v["all"] != nil {
-			return "(" + addonConstraint(v["all"], " 且 ") + ")"
+			return "（" + addonConstraint(v["all"], " 且 ") + "）"
 		}
-		return "(" + addonConstraint(v["any"], " 或 ") + ")"
+		return "（" + addonConstraint(v["any"], " 或 ") + "）"
 	}
 	return ""
 }

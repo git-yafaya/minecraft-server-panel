@@ -167,11 +167,12 @@ test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的�
     ctx.window.updateAddonView(); await new Promise(setImmediate);
     assert.deepEqual(requested,['/api/addons?kind=' + kind]);
     assert.equal(byId('addonCount').textContent,'0 个' + noun);
-    assert.equal(byId('addonRows').children[0].cells[0].textContent,kind + '/ 中还没有' + noun + ' JAR');
+    assert.equal(byId('addonRows').children[0].cells[0].textContent,'暂无' + noun + ' JAR');
     assert.equal(byId('addonCheck').disabled,true);
     assert.equal(byId('addonUpload').disabled,true);
     data.game.online = data.game.processActive = false; ctx.window.paintAddonControls();
     assert.equal(byId('addonUpload').disabled,false);
+    assert.equal(byId('addonRows').children[0].cells[0].textContent,'暂无' + noun + ' JAR，可拖入文件或点「上传」');
   }
 });
 

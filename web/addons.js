@@ -67,6 +67,9 @@ if (typeof document !== 'undefined') (() => {
     const key = [stop,working,listed].join('/');
     if (!force && controlsKey === key) return;
     controlsKey = key;
+    const empty = !items.length && rows.firstElementChild?.cells[0];
+    if (empty?.colSpan === 5) empty.textContent = (kind === 'plugins' ? '暂无插件 JAR' : '暂无模组 JAR') +
+      (blocked ? '' : '，可拖入文件或点「上传」');
     for (const el of [byId('addonUpload'), byId('addonTrash'), byId('addonUpdateAll'), byId('addonMenuUpdate'), byId('addonDetailUpdate'), ...rows.querySelectorAll('[data-stop]')]) {
       el.disabled = blocked;
       el.title = stop ? '停服后可改' : '';
@@ -110,11 +113,12 @@ if (typeof document !== 'undefined') (() => {
     if (item.version) title.append(make('span',' ' + item.version,'addon-version'));
     const caption = [item.id && item.id !== item.file && item.id,item.file].filter(Boolean).join(' · ');
     label.append(title,make('small',caption)); name.title = caption;
-    if (item.warning) label.append(make('small','无法读取信息','warn'));
+    if (item.warning) label.append(make('small','文件信息读取异常，请查看详情。','warn'));
     const update = updates.get(item.file);
     if (update?.state === 'available') {
-      const apply = make('button','可更新 ' + update.version,'ghost addon-update');
+      const apply = make('button','更新到 ' + update.version,'ghost addon-update');
       apply.type = 'button'; apply.dataset.stop = ''; apply.onclick = () => applyUpdates(item.file);
+      apply.setAttribute('aria-label','将 ' + (item.name || item.file) + ' 更新到 ' + update.version);
       label.append(apply);
     }
     wrap.append(addonAvatar(item),label); name.append(wrap);
@@ -132,7 +136,7 @@ if (typeof document !== 'undefined') (() => {
     };
     stateCell.append(toggle);
     const actions = make('td'), button = make('button','…','ghost');
-    button.type = 'button'; button.setAttribute('aria-label',(item.name || item.file) + '的操作'); button.setAttribute('aria-haspopup','menu');
+    button.type = 'button'; button.setAttribute('aria-label','打开「' + (item.name || item.file) + '」的操作菜单'); button.setAttribute('aria-haspopup','menu');
     button.setAttribute('aria-controls','addonMenu'); button.setAttribute('aria-expanded','false');
     button.onclick = () => more(item,button); actions.append(button);
     row.append(name,side,make('td',addonSize(item.size),'numeric'),stateCell,actions);
@@ -146,8 +150,7 @@ if (typeof document !== 'undefined') (() => {
     setText('addonDisabled',String(items.filter(item => !item.enabled).length));
     rows.replaceChildren(...visible.map(renderRow));
     if (!visible.length) {
-      const empty = !items.length ? (kind === 'plugins' ? 'plugins/ 中还没有插件 JAR' : 'mods/ 中还没有模组 JAR') :
-        !checkedAt && filter === 'available' && !search.value ? '尚未检查更新' : '没有匹配的文件';
+      const empty = items.length && !checkedAt && filter === 'available' && !search.value ? '请先点击「检查更新」' : '没有匹配的文件';
       const row = make('tr'), cell = make('td',empty,'empty');
       cell.colSpan = 5; row.append(cell); rows.append(row);
     }
@@ -177,7 +180,7 @@ if (typeof document !== 'undefined') (() => {
       items = data.items || [];
       loadUpdates(data.updates,data);
       listed = true; draw();
-      if (byId('addonStatus').textContent === '读取文件中…') status('');
+      if (byId('addonStatus').textContent === '读取文件中……') status('');
       consumeRoute();
     } catch (error) { if (!request.signal.aborted) { listed = false; controls(true); status(error.message,true); } }
     finally { if (listing === request) listing = null; }
@@ -202,12 +205,12 @@ if (typeof document !== 'undefined') (() => {
     const noun = kind === 'mods' ? '模组' : '插件';
     const count = pending.length + ' 个' + noun;
     const changes = pending.map(item => (item.name || item.file) + ' · ' + (item.version || '版本未知') + ' → ' + updates.get(item.file).version);
-    const hint = '下载并校验新文件后，旧文件将移到废纸篓。' + (kind === 'mods' ? '请提醒玩家同步更新客户端需要的模组。' : '');
+    const hint = '下载并校验新文件后，旧文件会保留在系统废纸篓或服务端归档目录。' + (kind === 'mods' ? '请提醒玩家同步更新客户端需要的模组。' : '');
     const revision = updateRevision;
     void action(async () => {
       if (!await confirmAction('更新 ' + count + '？',hint,'更新 ' + count,{items:changes})) return;
       if (locked()) { status('停服后可更新',true); return; }
-      status('正在下载并校验…');
+      status('正在下载并校验……');
       let data;
       try { data = await post('update',file ? {file,revision} : {all:true,revision}); }
       catch (error) { if (error.code === 'updates_changed') { if (detail.open) detail.close(); await list(); } throw error; }
@@ -228,7 +231,7 @@ if (typeof document !== 'undefined') (() => {
         };
         try {
           if (!file.name.toLowerCase().endsWith('.jar') || file.size > 256*1024*1024) throw Error('请选择 256 MiB 以内的 .jar 文件');
-          const replace = () => confirmAction('替换同名文件？',file.name + ' 已存在。旧文件将移到废纸篓。','替换文件',{danger:true});
+          const replace = () => confirmAction('替换同名文件？',file.name + ' 已存在。旧文件会保留在系统废纸篓或服务端归档目录。','替换文件',{danger:true});
           const exists = items.some(item => item.file === file.name);
           let data;
           if (exists && !await replace()) {
@@ -241,7 +244,7 @@ if (typeof document !== 'undefined') (() => {
             data = await send(true);
           }
           updates.delete(file.name);
-          completed.push({file:file.name,message:data.warning || data.message || '已上传'});
+          completed.push({file:file.name,message:[data.warning || data.message || '已上传', data.retired && '旧文件位置：' + data.retired].filter(Boolean).join('。')});
         } catch (error) { completed.push({file:file.name,state:'error',message:error.message}); }
       }
       status('上传结束'); results(completed); await list();
@@ -251,9 +254,9 @@ if (typeof document !== 'undefined') (() => {
     const item = selected; closeMenu();
     if (locked()) return;
     void action(async () => {
-      if (!await confirmAction('移到废纸篓？',item.file,'移到废纸篓',{danger:true})) return;
+      if (!await confirmAction('移除文件？',item.file + ' 会保留在系统废纸篓或服务端归档目录。','移除文件',{danger:true})) return;
       const data = await post('delete',{file:item.file});
-      status(data.message || '已移到废纸篓'); updates.delete(item.file); await list();
+      status(data.message || '已移除文件'); updates.delete(item.file); await list();
     });
   };
   function openDetail(item) {
@@ -293,7 +296,7 @@ if (typeof document !== 'undefined') (() => {
     const item = findAddonTarget(items,target);
     if (!item) {
       if (detail.open) detail.close();
-      status('当前目录未找到 ' + target,true); return;
+      status('未找到「' + target + '」，请核对文件名或检查文件是否已移除。',true); return;
     }
     const row = [...rows.rows].find(row => row.dataset.file === item.file);
     anchor = row?.querySelector('[aria-haspopup]') || search;
@@ -314,7 +317,7 @@ if (typeof document !== 'undefined') (() => {
     (anchor?.isConnected ? anchor : search).focus();
   });
   byId('addonCheck').onclick = () => action(async () => {
-    status('正在检查 Modrinth 更新…');
+    status('正在检查 Modrinth 更新……');
     const data = await post('check',{});
     loadUpdates(data.results,data);
     const available = data.results.filter(row => row.state === 'available').length;
@@ -369,7 +372,7 @@ if (typeof document !== 'undefined') (() => {
     for (const id of ['addonTotal','addonAvailable','addonDisabled']) setText(id,'—');
     byId('addonResults').hidden = true; byId('addonUpdateAll').hidden = true;
     markMonitorSegment('addonKinds',kind);
-    status('读取文件中…'); controls(true);
+    status('读取文件中……'); controls(true);
     void list();
   };
 })();

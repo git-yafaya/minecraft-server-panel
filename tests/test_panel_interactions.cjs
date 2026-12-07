@@ -343,7 +343,7 @@ async function checkAddons() {
     get('addonClose').click(); await wait(40); get('addonUpdateAll').click(); await wait(30);
     require(get('confirmItems').children.length === 2 && get('confirmItems').textContent.includes('Second · 2.0 → 2.1') && get('confirmTitle').textContent.includes('2 个模组') && get('confirmMessage').textContent.includes('玩家'),'确认列出全部更新并提醒同步客户端');
     get('confirmCancel').click(); await wait(40); get('addonCheck').click(); await wait(50);
-    require(rows.textContent.includes('可更新 1.1') && !get('addonUpdateAll').hidden,'显示更新');
+    require(rows.textContent.includes('更新到 1.1') && !get('addonUpdateAll').hidden,'显示更新');
     rows.querySelector('input').click(); await wait(40);
     require(get('addonDisabled').textContent === '2' && rows.textContent.includes('.disabled'),'禁用后核对文件名');
     const transfer = new DataTransfer(); transfer.items.add(new File(['PK'],'fixture.jar'));
@@ -352,7 +352,7 @@ async function checkAddons() {
     get('confirmCancel').click(); await wait(40);
     require(get('addonResults').textContent.includes('已跳过') && window.addonCalls.filter(([url]) => url.includes('upload')).length === 1,'取消替换未重传');
     get('addonKinds').querySelector('[value=plugins]').click(); await wait(80);
-    require(rows.textContent.includes('plugins/ 中还没有插件 JAR') && get('addonCheck').disabled,'切换到空插件目录');
+    require(rows.textContent.includes('暂无插件 JAR') && get('addonCheck').disabled,'切换到空插件目录');
     get('addonKinds').querySelector('[value=mods]').click(); await wait(80);
     window.fixture.state.game.online = window.fixture.state.game.processActive = true;
     await wait(1700);
