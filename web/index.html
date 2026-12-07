@@ -21,6 +21,7 @@
   <script defer src="/addons.js"></script>
   <link rel="stylesheet" href="/addons.css">
   <script defer src="/routes.js"></script>
+  <script defer src="/schedules.js"></script>
   <script defer src="/crashes.js"></script>
   <script defer src="/monitor.js"></script>
 </head>
@@ -32,6 +33,7 @@
   <symbol id="i-players" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 5a4 4 0 0 1 0 7 M20 21v-2a4 4 0 0 0-3-3.9"/></symbol>
   <symbol id="i-world" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15"/></symbol>
   <symbol id="i-backups" viewBox="0 0 24 24"><path d="M3 4h18v5H3z M5 9v11h14V9 M10 13h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4"/></symbol>
   <symbol id="i-performance" viewBox="0 0 24 24"><path d="M3 4v16h18 M6 15l4-5 4 3 6-8"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M3 6h5m4 0h9 M3 12h11m4 0h3 M3 18h3m4 0h11 M8 3v6 M16 9v6 M8 15v6"/></symbol>
   <symbol id="i-chevrons" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4 m-8 6 4 4 4-4"/></symbol>
@@ -55,6 +57,7 @@
     <a href="#world" data-capability="worlds startup rules chunky properties"><svg class="ui-icon" aria-hidden="true"><use href="#i-world"></use></svg><span>世界</span></a>
     <a href="#addons" id="addonsNav" data-capability="addons"><svg class="ui-icon" aria-hidden="true"><use href="#i-server"></use></svg><span>模组</span></a>
     <a href="#backups" data-capability="worlds"><svg class="ui-icon" aria-hidden="true"><use href="#i-backups"></use></svg><span>备份</span></a>
+    <a href="#schedules"><svg class="ui-icon" aria-hidden="true"><use href="#i-calendar"></use></svg><span>计划</span></a>
     <a href="#diagnostics"><svg class="ui-icon" aria-hidden="true"><use href="#i-performance"></use></svg><span>诊断</span></a>
     <a href="#settings"><svg class="ui-icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>设置</span></a>
   </nav>
@@ -99,6 +102,7 @@
       <div id="powerActions" role="group" aria-label="服务器控制">
         <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" hidden>停服</button>
       </div>
+      <button type="button" id="newSchedule" class="primary" data-views="schedules" hidden>新建任务</button>
     </div>
   </div></header>
   <div id="workspace" data-view="overview">
@@ -458,6 +462,41 @@
   </section>
 </section>
 
+<section class="stack" data-views="schedules" aria-label="计划任务" hidden>
+  <section class="card stack" aria-labelledby="scheduleTitle">
+    <div class="card-head"><h2 id="scheduleTitle">计划任务</h2><small class="hint" id="scheduleZone"></small></div>
+    <div id="scheduleEmpty" class="row" hidden><span class="hint">还没有计划任务</span><button type="button" id="emptyNewSchedule">新建任务</button></div>
+    <div class="config-list-scroll" id="scheduleTable" hidden><table class="monitor-table"><thead><tr><th scope="col">启用</th><th scope="col">名称</th><th scope="col">类型</th><th scope="col">时间规则</th><th scope="col">下次执行</th><th scope="col">上次结果</th><th scope="col" aria-label="任务操作"></th></tr></thead><tbody id="scheduleRows"></tbody></table></div>
+    <p id="scheduleStatus" class="hint" role="status"></p>
+  </section>
+  <div id="scheduleMenu" class="player-row-menu" role="menu" aria-label="计划任务操作" popover="auto">
+    <button role="menuitem" type="button" value="run">立即执行</button><button role="menuitem" type="button" value="edit">编辑</button>
+    <button role="menuitem" type="button" value="copy">复制</button><button role="menuitem" type="button" value="delete" class="danger-text">删除</button>
+  </div>
+  <dialog id="scheduleEditor" aria-labelledby="scheduleEditorTitle" closedby="any">
+    <form id="scheduleForm" class="stack">
+      <div class="card-head"><h2 id="scheduleEditorTitle">新建任务</h2><button id="closeSchedule" type="button" class="ghost">关闭</button></div>
+      <label>名称<input id="scheduleName" maxlength="80" placeholder="留空自动命名"></label>
+      <fieldset><legend>任务类型</legend><div class="segments" id="scheduleAction" role="group" aria-label="任务类型">
+        <button type="button" value="restart">重启</button><button type="button" value="backup">备份</button><button type="button" value="stop">停服</button><button type="button" value="start">开服</button><button type="button" value="command">执行指令</button>
+      </div></fieldset>
+      <label id="scheduleCmdLabel" hidden>指令（每行一条，按顺序执行）<textarea id="scheduleCmd" rows="3" spellcheck="false"></textarea></label>
+      <fieldset><legend>时间规则</legend><div class="segments" id="scheduleRule" role="group" aria-label="时间规则">
+        <button type="button" value="daily">每天</button><button type="button" value="weekly">每周</button><button type="button" value="interval">每隔 N 小时</button><button type="button" value="once">一次性</button>
+      </div></fieldset>
+      <fieldset id="scheduleDays" hidden><legend>星期</legend><div class="row"></div></fieldset>
+      <div class="stack" id="scheduleTimes"><div id="scheduleClocks" class="stack"></div><button id="addScheduleClock" type="button" class="ghost">添加时刻</button></div>
+      <label id="scheduleHoursLabel" hidden>间隔小时数<input id="scheduleHours" type="number" min="1" max="24" step="1"></label>
+      <label id="scheduleAtLabel" hidden><span>起始时刻</span><input id="scheduleAt" type="datetime-local"></label>
+      <label class="world-switch" id="scheduleEmptyOption"><span>仅空服时执行</span><input type="checkbox" id="scheduleEmptyOnly" role="switch"></label>
+      <label id="scheduleWaitLabel" hidden>最多等待<mc-select id="scheduleWait" aria-label="最多等待"><option value="30m">30 分钟</option><option value="2h">2 小时</option><option value="next">一直等到下次触发</option></mc-select></label>
+      <label class="world-switch" id="scheduleAnnounceOption"><span>提前公告</span><input type="checkbox" id="scheduleAnnounce" role="switch"></label>
+      <label id="scheduleMessageLabel" hidden>公告文案（提前 5 分钟、1 分钟、10 秒）<input id="scheduleMessage" placeholder="服务器将在 {剩余} 后重启"></label>
+      <div><strong>接下来 3 次</strong><ol id="schedulePreview"></ol><small id="schedulePreviewHint" class="hint" role="status"></small></div>
+      <div class="rank-footer"><p id="scheduleFeedback" class="hint" role="status"></p><button id="saveSchedule" type="submit" class="primary">保存任务</button></div>
+    </form>
+  </dialog>
+</section>
 <section class="monitor-view stack" data-views="diagnostics" aria-label="诊断" hidden>
   <div class="segments" id="diagnosticTabs" role="group" aria-label="诊断分类">
     <button type="button" value="performance" aria-pressed="true">性能</button>
@@ -472,7 +511,7 @@
       <div class="card-head"><h2 id="crashTitle" tabindex="-1">崩溃详情</h2><a class="ghost" href="#diagnostics?tab=crashes">返回报告列表</a></div>
       <p id="crashDate" class="hint"></p><strong id="crashSummary"></strong>
       <section class="stack" id="crashCauses" hidden><h3>可能原因</h3><div class="stack"></div></section>
-      <section class="stack" id="crashMods" hidden><h3>可疑模组</h3><table class="monitor-table"><thead><tr><th scope="col">模组</th><th scope="col">文件</th></tr></thead><tbody></tbody></table></section>
+      <section class="stack" id="crashMods" hidden><h3>可疑模组</h3><table class="monitor-table"><thead><tr><th scope="col">模组</th><th scope="col">版本</th><th scope="col">文件</th></tr></thead><tbody></tbody></table></section>
       <section class="stack" id="crashException" hidden><h3>异常</h3><code></code><pre></pre><details><summary></summary><pre></pre></details></section>
       <section class="stack"><div class="card-head"><h3>原文</h3><div class="row"><button type="button" id="copyCrash">复制全部</button><button type="button" id="downloadCrash">下载</button></div></div>
         <p id="crashTruncated" class="hint" hidden>报告超过 5 MiB，显示并导出开头和结尾各 1 MiB。</p>

@@ -188,3 +188,14 @@ dialog label,.entry-fields label,.instance-fields label { display:grid; gap:4px;
 .disclosure::-webkit-details-marker { display:none; }
 .disclosure::before { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
 details[open]>.disclosure::before { transform:rotate(45deg); }
+
+.head-inner:has(#newSchedule:not([hidden])),.global-controls:has(#newSchedule:not([hidden])) { flex-wrap:wrap; }
+#scheduleTable table { min-width:720px; }
+#scheduleTable td:last-child { text-align:end; }
+#scheduleEditor legend { margin-bottom:4px; color:var(--muted); font-size:13px; }
+#scheduleEditor .card-head { margin-bottom:0; }
+#scheduleEditor textarea { height:auto; }
+#scheduleDays .row,.schedule-clock { flex-wrap:wrap; }
+#scheduleDays label { display:inline-flex; align-items:center; }
+#schedulePreview { padding-inline-start:20px; }
+#addScheduleClock { justify-self:start; }

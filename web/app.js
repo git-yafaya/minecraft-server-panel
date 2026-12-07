@@ -311,7 +311,7 @@ function paintWorldControls() {
     button.hidden = start ? game.processActive : !game.processActive;
     const ready = start ? !game.processActive : managed(game) && (button.dataset.power === 'stop-server' || game.online);
     button.disabled = Boolean(pendingWorld || world.busy || !ready);
-    button.classList.toggle('primary', start && byId('workspace').dataset.view !== 'backups' && !(byId('workspace').dataset.view === 'world' && hasWorldDraft()));
+    button.classList.toggle('primary', start && !['backups','schedules'].includes(byId('workspace').dataset.view) && !(byId('workspace').dataset.view === 'world' && hasWorldDraft()));
   }
   const stopping = world.busy && /停服|正在正常关闭/.test(world.progress);
   const starting = !stopping && (game.processActive && !game.online || world.busy && /启动|载入/.test(world.progress));

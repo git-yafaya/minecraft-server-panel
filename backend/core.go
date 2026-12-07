@@ -40,6 +40,7 @@ type panel struct {
 	progress        string
 	plan            maintenancePlan
 	backupPlan      maintenancePlan
+	schedules       scheduleBook
 	observed        observedGame
 	buildLog        cachedBuild
 	buildJar        cachedBuild

@@ -138,7 +138,7 @@ function showView(focus = false) {
   if (view === 'access') view = 'players';
   if (view === 'world' && params.get('section') === 'backups') view = 'backups';
   let link = viewLinks.find(item => item.hash === '#' + view) || viewLinks[0];
-  if (profile !== undefined && (!available(link) || view === 'diagnostics' && params.has('at') && profile && profile.edition !== 'java')) {
+  if (profile !== undefined && (!available(link) || view === 'diagnostics' && diagnosticTab(params) === 'lag' && profile && profile.edition !== 'java')) {
     link = viewLinks.at(-1); window.history.replaceState(null,'','#settings');
     notice('当前实例未提供此功能');
   }
@@ -162,6 +162,7 @@ function showView(focus = false) {
     if (focus && ['world','backups','settings'].includes(view)) refreshState();
     window.updateAddonView?.();
     window.updateDashboardView?.();
+    window.updateScheduleView?.();
     window.updateCrashView?.();
     window.updateMonitorView?.();
     window.updatePlayerHistory?.();

@@ -31,6 +31,7 @@ func (s *managedPanel) start(ctx context.Context) {
 	ctx, s.stop = context.WithCancel(ctx)
 	s.done = make(chan struct{})
 	s.handler = s.instanceHandler(ctx)
+	s.schedules.workers.Go(func() { s.scheduleLoop(ctx) })
 	go func() { defer close(s.done); s.collect(ctx) }()
 }
 
@@ -39,6 +40,7 @@ func (s *managedPanel) stopCollection() {
 	<-s.done
 	s.plan.workers.Wait()
 	s.backupPlan.workers.Wait()
+	s.schedules.workers.Wait()
 	s.operation <- struct{}{}
 	<-s.operation
 }
@@ -52,7 +54,8 @@ func (s *managedPanel) close() {
 }
 
 func (s *managedPanel) hasWork() bool {
-	return s.busy() || s.plan.pending() || s.backupPlan.pending()
+	running, _ := s.schedules.active()
+	return running || s.busy() || s.plan.pending() || s.backupPlan.pending()
 }
 
 type instanceManager struct {
@@ -67,9 +70,9 @@ type instanceManager struct {
 	picking                                           chan struct{}
 }
 
-func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedPanel, error) {
-	dbPath, backups := m.store.paths(profile.Dir)
-	if profile.Dir == m.initial {
+func (m *instanceManager) panelPaths(dir string) (dbPath, backups string) {
+	dbPath, backups = m.store.paths(dir)
+	if dir == m.initial {
 		if m.initialDB != "" {
 			dbPath = m.initialDB
 		}
@@ -77,6 +80,11 @@ func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedP
 			backups = m.initialBackups
 		}
 	}
+	return dbPath, backups
+}
+
+func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedPanel, error) {
+	dbPath, backups := m.panelPaths(profile.Dir)
 	lock, err := lockPanelDirectory(profile.Dir)
 	if err != nil {
 		return nil, err
@@ -91,15 +99,21 @@ func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedP
 		return nil, err
 	}
 	p := newPanel(profile.Dir, db, m.port, g)
+	if err = p.loadSchedules(time.Now()); err != nil {
+		db.Close()
+		lock.Close()
+		return nil, err
+	}
 	p.database, p.backupDir = dbPath, backups
 	_, p.gamePort, _ = net.SplitHostPort(g.address)
 	return &managedPanel{panel: p, lock: lock}, nil
 }
 
-// 保留正在处理操作、等空服或仍在运行游戏的实例。其余实例在切走后释放数据库和目录锁。
+// 有定时任务的离线实例也须继续计时，才能在切走后按期开服。
 func (m *instanceManager) releaseIdle() {
 	for dir, s := range m.sessions {
-		if dir == m.active || s.hasWork() {
+		_, upcoming := s.schedules.active()
+		if dir == m.active || upcoming || s.hasWork() {
 			continue
 		}
 		running, err := s.control.Session()
@@ -449,6 +463,7 @@ func serveInstances(port int, initial, db, backups, config string, openPage bool
 			}
 		}
 	}
+	m.resumeScheduledInstances()
 	cleanupDone := make(chan struct{})
 	go func() {
 		defer close(cleanupDone)

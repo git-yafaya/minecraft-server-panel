@@ -51,7 +51,7 @@ if (typeof document !== 'undefined') (() => {
     }));
     mods.hidden = !d.suspectedMods?.length;
     mods.querySelector('tbody').replaceChildren(...(d.suspectedMods || []).map(mod => {
-      const tr = make('tr'), name = make('td'); name.append(modLink(mod)); tr.append(name,make('td',mod.jar || '—')); return tr;
+      const tr = make('tr'), name = make('td'); name.append(modLink(mod)); tr.append(name,make('td',mod.version || '—'),make('td',mod.jar || '—')); return tr;
     }));
     const stack = d.stack || [];
     exception.hidden = !d.exception && !stack.length;
@@ -120,7 +120,7 @@ if (typeof document !== 'undefined') (() => {
       const res = await panelRequest('/api/crashes/download?' + new URLSearchParams({id:report.id}));
       if (!res.ok) throw Error('无法下载报告');
       const url = URL.createObjectURL(await res.blob()), a = make('a');
-      a.href = url; a.download = 'crash-' + report.at + '.txt'; a.click();
+      a.href = url; a.download = 'crash-' + report.at + (report.truncated ? '.excerpt.txt' : '.txt'); a.click();
       setTimeout(() => URL.revokeObjectURL(url),1000);
     } catch (error) { notice(error.message,true); }
   };
@@ -128,12 +128,13 @@ if (typeof document !== 'undefined') (() => {
     const box = byId('crashBanner');
     const key = 'mc-panel-dismissed-crash:' + (pageInstance || panelData?.world?.directory);
     try { dismissed = localStorage.getItem(key) || dismissed; } catch { /* 当前页保留关闭状态。 */ }
-    box.hidden = !alert || dismissed === alert.id;
+    const occurrence = alert && JSON.stringify([alert.id,alert.at]);
+    box.hidden = !alert || dismissed === occurrence;
     if (box.hidden) return;
     setText('crashBannerText','上次异常退出 · ' + alert.summary);
     byId('crashBannerLink').href = crashHash(alert.id);
     byId('dismissCrash').onclick = () => {
-      dismissed = alert.id; box.hidden = true;
+      dismissed = occurrence; box.hidden = true;
       try { localStorage.setItem(key,dismissed); } catch { /* 当前页已关闭。 */ }
     };
   };

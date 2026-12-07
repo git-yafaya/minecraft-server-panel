@@ -22,7 +22,7 @@ const intervalSeconds = 15
 
 var historyTables = []string{"samples", "warnings", "disconnects", "player_joins", "player_samples", "profiles"}
 
-func openHistory(path string) (*sql.DB, error) {
+func historyConnection(path string, readOnly bool) (*sql.DB, error) {
 	absolute, e := filepath.Abs(path)
 	if e != nil {
 		return nil, e
@@ -32,7 +32,14 @@ func openHistory(path string) (*sql.DB, error) {
 		path = "/" + path
 	}
 	u := url.URL{Scheme: "file", Path: path, RawQuery: "_busy_timeout=5000"}
-	db, e := sql.Open("sqlite3", u.String())
+	if readOnly {
+		u.RawQuery += "&mode=ro"
+	}
+	return sql.Open("sqlite3", u.String())
+}
+
+func openHistory(path string) (*sql.DB, error) {
+	db, e := historyConnection(path, false)
 	if e != nil {
 		return nil, e
 	}
@@ -42,6 +49,7 @@ func openHistory(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS player_joins(at INTEGER,name TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS player_samples(at INTEGER,name TEXT,ms INTEGER,route TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS scheduled_tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS entry_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, settings TEXT);
  INSERT OR IGNORE INTO entry_settings(id,revision) VALUES(1,0);`)
 	for column, kind := range map[string]string{"tpsAt": "INTEGER", "players": "INTEGER", "tpsSource": "TEXT", "msptSource": "TEXT"} {
