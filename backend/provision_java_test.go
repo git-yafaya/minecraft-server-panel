@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"compress/gzip"
+	"debug/elf"
 	"fmt"
 	"net/http"
 	"os"
@@ -69,6 +70,17 @@ func TestJavaArchiveProtectionAndModes(t *testing.T) {
 
 func fixtureJRE(t *testing.T, home, version, arch, body string) string {
 	t.Helper()
+	if body == "" {
+		// 只参与识别的夹具不执行 Java，Linux 需要与声明架构一致的 ELF 头。
+		body = "#!/bin/sh\nexit 55\n"
+		if runtime.GOOS == "linux" {
+			machine := elf.EM_X86_64
+			if arch == "arm64" {
+				machine = elf.EM_AARCH64
+			}
+			body = fixtureELF(t, machine)
+		}
+	}
 	put(t, filepath.Join(home, "release"), fmt.Sprintf("JAVA_VERSION=\"%s\"\nOS_ARCH=\"%s\"\n", version, arch))
 	bin := filepath.Join(home, "bin", "java")
 	put(t, bin, body)
@@ -85,17 +97,34 @@ func TestJavaRequirementsInventoryAndSelection(t *testing.T) {
 		}
 	}
 	if runtime.GOOS == "windows" {
-		t.Skip("macOS 启动脚本")
+		t.Skip("使用 POSIX 启动脚本；Windows 批处理独立覆盖")
 	}
 	home := t.TempDir()
 	game, err := instanceDirectory(t.TempDir())
 	must(t, err)
-	bundle := filepath.Join(game, "java 17", "Contents", "Home")
-	java17 := fixtureJRE(t, bundle, "17.0.15", "aarch64", "#!/bin/sh\nprintf 'old\\n'\n")
-	java21 := fixtureJRE(t, filepath.Join(home, "runtimes", "java-21", "package", "Contents", "Home"), "21.0.1", "aarch64", "#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
-	intel := fixtureJRE(t, filepath.Join(game, "jdk-intel"), "1.8.0_392", "x86_64", "#!/bin/sh\nexit 66\n")
-	ref := fixtureJRE(t, filepath.Join(t.TempDir(), "external jre", "Contents", "Home"), "21.0.2", "arm64", "#!/bin/sh\nexit 55\n")
-	put(t, filepath.Join(game, "start.sh"), "#!/bin/sh\nexec \""+ref+"\" -jar paper-1.21.1-133.jar nogui\n")
+	javaHome := func(base string) string {
+		if runtime.GOOS == "darwin" {
+			return filepath.Join(base, "Contents", "Home")
+		}
+		return base
+	}
+	native, other := hostTemurin().nativeArch, "x86_64"
+	if native == other {
+		other = "arm64"
+	}
+	selectedLauncher := "#!/bin/sh\nexec /bin/sh \"$@\"\n"
+	if runtime.GOOS == "linux" {
+		// 用本机 sh 作回显参数的 ELF 探针。
+		program, err := os.ReadFile("/bin/sh")
+		must(t, err)
+		selectedLauncher = string(program)
+	}
+	java17 := fixtureJRE(t, javaHome(filepath.Join(game, "java 17")), "17.0.15", native, "")
+	java21 := fixtureJRE(t, javaHome(filepath.Join(home, "runtimes", "java-21", "package")), "21.0.1", native, selectedLauncher)
+	foreign := fixtureJRE(t, filepath.Join(game, "jdk-other"), "1.8.0_392", other, "")
+	ref := fixtureJRE(t, javaHome(filepath.Join(t.TempDir(), "external jre")), "21.0.2", native, "")
+	script := "#!/bin/sh\nexec \"" + ref + "\" -c 'printf \"%s\\n\" \"$@\"' java -jar paper-1.21.1-133.jar nogui\n"
+	put(t, filepath.Join(game, "start.sh"), script)
 	put(t, filepath.Join(game, "paper-1.21.1-133.jar"), "fixture")
 	g, err := bindGame(game)
 	must(t, err)
@@ -105,7 +134,7 @@ func TestJavaRequirementsInventoryAndSelection(t *testing.T) {
 	if status.Required != 21 || status.Override || status.Current == nil || status.Current.Path != ref {
 		t.Fatalf("%+v", status)
 	}
-	for bin, source := range map[string]string{java21: "面板下载", java17: "服务端自带", intel: "服务端自带", ref: "本机"} {
+	for bin, source := range map[string]string{java21: "面板下载", java17: "服务端自带", foreign: "服务端自带", ref: "本机"} {
 		if !slices.ContainsFunc(status.Runtimes, func(r javaRuntime) bool { return r.Path == bin && r.Source == source }) {
 			t.Fatalf("缺少 %s %s：%#v", bin, source, status.Runtimes)
 		}
@@ -113,9 +142,9 @@ func TestJavaRequirementsInventoryAndSelection(t *testing.T) {
 	if err := saveJavaSelection(t.Context(), home, game, "/tmp/arbitrary"); err == nil {
 		t.Fatal("接受了不在清单中的程序")
 	}
-	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		if err := saveJavaSelection(t.Context(), home, game, intel); err == nil {
-			t.Fatal("选择了 x64")
+	if canManageJava {
+		if err := saveJavaSelection(t.Context(), home, game, foreign); err == nil {
+			t.Fatal("允许选择不同架构的 Java")
 		}
 		must(t, saveJavaSelection(t.Context(), home, game, java17))
 		if _, err := g.preflightJava(t.Context()); err == nil || !strings.Contains(err.Error(), "需要 Java 21，当前为 Java 17.0.15") {
@@ -143,7 +172,7 @@ func TestJavaRequirementsInventoryAndSelection(t *testing.T) {
 	if string(out) != "-jar\npaper-1.21.1-133.jar\nnogui\n" {
 		t.Fatalf("脚本未使用所选 Java 或参数变化：%s", out)
 	}
-	if !strings.Contains(read(t, filepath.Join(game, "start.sh")), ref) {
+	if read(t, filepath.Join(game, "start.sh")) != script {
 		t.Fatal("原脚本内容有变化")
 	}
 	put(t, filepath.Join(game, ".mc-panel", "launch.json"), encode(t, launchConfig{Edition: "java", Command: []string{java17, "-jar", "paper-1.21.1-133.jar"}}))
@@ -155,10 +184,12 @@ func TestJavaRequirementsInventoryAndSelection(t *testing.T) {
 	if !status.Override || status.Current == nil || status.Current.Path != java17 {
 		t.Fatalf("launch.json 优先级错误：%+v", status)
 	}
-	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+	if canManageJava {
 		if _, err := g.preflightJava(t.Context()); err == nil || !strings.Contains(err.Error(), "launch.json") {
 			t.Fatal(err)
 		}
+	}
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
 		t.Setenv("JAVA_HOME", filepath.Dir(filepath.Dir(java21)))
 		g.args[0] = "/usr/bin/java"
 		status, err = javaStatus(t.Context(), home, g)

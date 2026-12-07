@@ -131,6 +131,18 @@ func (m *instanceManager) jobRead(w http.ResponseWriter, r *http.Request, events
 
 func (m *instanceManager) provisionRequest(w http.ResponseWriter, r *http.Request) {
 	endpoint := strings.TrimPrefix(r.URL.Path, "/api/provision/")
+	switch endpoint {
+	case "defaults", "versions", "loaders", "validate", "create":
+		if !canProvision {
+			panelError(w, 400, "新建服务端目前支持 Apple Silicon Mac")
+			return
+		}
+	case "java", "java/select", "java/download", "events", "job", "cancel":
+		if !canManageJava {
+			panelError(w, 400, "Java 管理目前支持 "+javaPlatforms)
+			return
+		}
+	}
 	q := r.URL.Query()
 	if r.Method == http.MethodGet {
 		switch endpoint {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -13,11 +14,38 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
+type temurinTarget struct{ os, arch, nativeArch, executable, extension string }
+
+func hostTemurin() temurinTarget {
+	return temurinFor(runtime.GOOS, runtime.GOARCH)
+}
+
+func temurinFor(goos, goarch string) temurinTarget {
+	p := temurinTarget{os: goos, executable: "java", extension: ".tar.gz"}
+	switch goos {
+	case "darwin":
+		p.os = "mac"
+	case "windows":
+		p.executable, p.extension = "java.exe", ".zip"
+	}
+	switch goarch {
+	case "amd64":
+		p.arch, p.nativeArch = "x64", "x86_64"
+	case "arm64":
+		p.arch, p.nativeArch = "aarch64", "arm64"
+	}
+	return p
+}
+
 // 仅在本次新建的暂存目录中展开。先写普通文件，最后处理链接及只读目录权限。
 func extractJava(ctx context.Context, archive, dest string) error {
+	if filepath.Ext(archive) == ".zip" {
+		return extractJavaZip(ctx, archive, dest)
+	}
 	source, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -128,17 +156,86 @@ func extractJava(ctx context.Context, archive, dest string) error {
 	return ctx.Err()
 }
 
-func temurinPackage(ctx context.Context, major int) (officialFile, error) {
+func extractJavaZip(ctx context.Context, archive, dest string) error {
+	z, err := zip.OpenReader(archive)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	left, err := availableBytes(dest)
+	if err != nil {
+		return err
+	}
+	for _, entry := range z.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := strings.TrimSuffix(entry.Name, "/")
+		local, err := filepath.Localize(name)
+		if err != nil || name == "." || strings.ContainsAny(name, "\\\x00:") {
+			return errors.New("Java 压缩包含越界路径")
+		}
+		for part := range strings.SplitSeq(name, "/") {
+			if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+				return errors.New("Java 压缩包含无效的 Windows 文件名")
+			}
+		}
+		mode := entry.Mode()
+		switch {
+		case mode.Type() == fs.ModeDir:
+			err = root.MkdirAll(local, 0700)
+		case mode.IsRegular():
+			if entry.UncompressedSize64 > left {
+				return errors.New("解压 Java 的可用磁盘空间不足")
+			}
+			left -= entry.UncompressedSize64
+			err = extractJavaZipFile(root, local, entry)
+		default:
+			return fmt.Errorf("Java ZIP 中应为普通文件或目录：%s", name)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func extractJavaZipFile(root *os.Root, name string, entry *zip.File) error {
+	if err := root.MkdirAll(filepath.Dir(name), 0700); err != nil {
+		return err
+	}
+	src, err := entry.Open()
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, src)
+	return errors.Join(err, f.Close())
+}
+
+func (platform temurinTarget) javaPackage(ctx context.Context, major int, kind string) (officialFile, error) {
 	var file officialFile
 	if major != 8 && major != 17 && major != 21 && major != 25 {
 		return file, invalid("可下载的 Java 主版本为 8、17、21、25")
 	}
-	api := fmt.Sprintf("https://api.adoptium.net/v3/assets/latest/%d/hotspot?architecture=aarch64&image_type=jre&os=mac&vendor=eclipse", major)
+	api := fmt.Sprintf("https://api.adoptium.net/v3/assets/latest/%d/hotspot?architecture=%s&image_type=%s&os=%s&vendor=eclipse", major, platform.arch, kind, platform.os)
 	resp, err := officialRequest(ctx, http.MethodGet, api, nil)
 	if err != nil {
 		return file, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return file, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		return file, fmt.Errorf("Adoptium 返回 HTTP %d", resp.StatusCode)
 	}
@@ -162,20 +259,24 @@ func temurinPackage(ctx context.Context, major int) (officialFile, error) {
 		p := b.Package
 		repo := fmt.Sprintf("https://github.com/adoptium/temurin%d-binaries/releases/download/", major)
 		name := path.Base(p.Link)
-		if b.Architecture == "aarch64" && b.OS == "mac" && b.ImageType == "jre" && asset.Version.Major == major &&
-			strings.HasPrefix(p.Link, repo) && strings.Contains(name, "-jre_aarch64_mac_") && strings.HasSuffix(name, ".tar.gz") &&
+		if b.Architecture == platform.arch && b.OS == platform.os && b.ImageType == kind && asset.Version.Major == major &&
+			strings.HasPrefix(p.Link, repo) && strings.Contains(name, "-"+kind+"_"+platform.arch+"_"+platform.os+"_") && strings.HasSuffix(name, platform.extension) &&
 			p.Size > 0 && len(p.Checksum) == 64 {
 			return officialFile{URL: p.Link, SHA256: p.Checksum, Size: p.Size}, nil
 		}
 	}
-	return file, invalid(fmt.Sprintf("Adoptium 暂未发布 macOS ARM64 的 Java %d JRE，可选择本机已安装的兼容运行环境", major))
+	return file, nil
 }
 
 func installJava(ctx context.Context, home string, major int, report func(downloadProgress)) (javaRuntime, error) {
-	var zero javaRuntime
-	if !canProvision {
-		return zero, invalid("自动下载 Java 目前支持 macOS ARM64")
+	if !canManageJava {
+		return javaRuntime{}, invalid("自动下载 Java 目前支持 " + javaPlatforms)
 	}
+	return hostTemurin().install(ctx, home, major, report)
+}
+
+func (platform temurinTarget) install(ctx context.Context, home string, major int, report func(downloadProgress)) (javaRuntime, error) {
+	var zero javaRuntime
 	dir := filepath.Join(home, "runtimes")
 	name := fmt.Sprintf("java-%d", major)
 	target := filepath.Join(dir, name)
@@ -188,7 +289,7 @@ func installJava(ctx context.Context, home string, major int, report func(downlo
 		return zero, err
 	}
 	defer lock.Close()
-	archive := filepath.Join(cache, name+".tar.gz")
+	archive := filepath.Join(cache, name+platform.extension)
 	stage := filepath.Join(cache, name+".extract")
 	defer func() {
 		if errors.Is(context.Cause(ctx), errDownloadCanceled) {
@@ -197,7 +298,7 @@ func installJava(ctx context.Context, home string, major int, report func(downlo
 			os.RemoveAll(stage)
 		}
 	}()
-	if item, ok := installedJava(target); ok && item.Major == major && item.Arch == "arm64" {
+	if item, ok := platform.installedJava(target); ok && item.Major == major && item.Arch == platform.nativeArch {
 		return item, nil
 	}
 	if _, err := os.Lstat(target); err == nil {
@@ -205,9 +306,25 @@ func installJava(ctx context.Context, home string, major int, report func(downlo
 	} else if !os.IsNotExist(err) {
 		return zero, err
 	}
-	file, err := temurinPackage(ctx, major)
+	file, err := platform.javaPackage(ctx, major, "jre")
 	if err != nil {
 		return zero, err
+	}
+	if file.URL == "" && platform.os == "windows" {
+		file, err = platform.javaPackage(ctx, major, "jdk")
+		if err != nil {
+			return zero, err
+		}
+	}
+	if file.URL == "" {
+		label := "Linux " + platform.arch
+		switch platform.os {
+		case "mac":
+			label = "macOS ARM64"
+		case "windows":
+			label = "Windows x64"
+		}
+		return zero, invalid(fmt.Sprintf("Adoptium 暂未发布 %s 的 Java %d，可选择本机已安装的兼容运行环境", label, major))
 	}
 	if err := downloadOfficial(ctx, archive, file, report); err != nil {
 		return zero, err
@@ -223,8 +340,8 @@ func installJava(ctx context.Context, home string, major int, report func(downlo
 	if err := extractJava(ctx, archive, stage); err != nil {
 		return zero, err
 	}
-	item, ok := installedJava(stage)
-	if !ok || item.Major != major || item.Arch != "arm64" {
+	item, ok := platform.installedJava(stage)
+	if !ok || item.Major != major || item.Arch != platform.nativeArch {
 		return zero, errors.New("解压后的 Java 版本或架构不匹配")
 	}
 	if err := ctx.Err(); err != nil {
@@ -233,24 +350,29 @@ func installJava(ctx context.Context, home string, major int, report func(downlo
 	if err := os.Rename(stage, target); err != nil {
 		return zero, fmt.Errorf("保存 Java 运行环境：%w", err)
 	}
-	item, ok = installedJava(target)
+	item, ok = platform.installedJava(target)
 	if !ok {
 		return zero, errors.New("无法读取已安装的 Java 运行环境")
 	}
 	return item, nil
 }
 
-func installedJava(dir string) (javaRuntime, bool) {
+func (platform temurinTarget) installedJava(dir string) (javaRuntime, bool) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		if e.IsDir() {
-			if item, ok := javaAt(filepath.Join(dir, e.Name(), "Contents", "Home", "bin", "java"), "面板下载"); ok {
-				return item, true
+			if platform.os == "mac" {
+				if item, ok := platform.javaAt(filepath.Join(dir, e.Name(), "Contents", "Home", "bin", "java"), "面板下载"); ok {
+					return item, true
+				}
 			}
-			if item, ok := javaAt(filepath.Join(dir, e.Name(), "bin", "java"), "面板下载"); ok {
+			if item, ok := platform.javaAt(filepath.Join(dir, e.Name(), "bin", platform.executable), "面板下载"); ok {
 				return item, true
 			}
 		}
 	}
-	return javaAt(filepath.Join(dir, "Contents", "Home", "bin", "java"), "面板下载")
+	if platform.os == "mac" {
+		return platform.javaAt(filepath.Join(dir, "Contents", "Home", "bin", "java"), "面板下载")
+	}
+	return platform.javaAt(filepath.Join(dir, "bin", platform.executable), "面板下载")
 }

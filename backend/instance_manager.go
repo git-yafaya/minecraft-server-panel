@@ -340,7 +340,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 				recent[i].Identity = m.menuIdentity(record)
 			}
 		}
-		data := object{"active": m.active, "dataDirectory": m.store.home, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "canProvision": canProvision, "canReveal": runtime.GOOS == "darwin", "states": states, "version": panelVersion}
+		data := object{"active": m.active, "dataDirectory": m.store.home, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "canProvision": canProvision, "canManageJava": canManageJava, "canReveal": runtime.GOOS == "darwin", "states": states, "version": panelVersion}
 		if session := m.sessions[m.active]; session != nil {
 			data["database"] = session.database
 		}
@@ -450,10 +450,6 @@ func (m *instanceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/provision/") {
-		if !canProvision {
-			panelError(w, 400, "新建服务端和 Java 管理支持 Apple Silicon Mac")
-			return
-		}
 		m.provisionRequest(w, r)
 		return
 	}

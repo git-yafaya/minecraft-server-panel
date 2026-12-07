@@ -195,13 +195,13 @@ func TestDefaultCreateParentOnlyCreatedWhenBuilding(t *testing.T) {
 
 func TestDetectedJava8EnablesLegacyCreation(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("Windows 未开放新建服务端和 Java 管理，此夹具使用 POSIX 可执行的 bin/java")
+		t.Skip("此夹具使用 POSIX 的 bin/java")
 	}
 	store, err := openInstanceStore(t.TempDir(), 8766)
 	must(t, err)
 	defer store.close()
-	vm := filepath.Join(t.TempDir(), "legacy", "Contents", "Home")
-	fixtureJRE(t, vm, "1.8.0_442", "aarch64", "#!/bin/sh\nexit 0\n")
+	vm := filepath.Join(t.TempDir(), "legacy")
+	fixtureJRE(t, vm, "1.8.0_442", hostTemurin().nativeArch, "")
 	t.Setenv("JAVA_HOME", vm)
 	m := instanceManager{store: store, port: 8766}
 	has, err := m.hasJava8(t.Context())

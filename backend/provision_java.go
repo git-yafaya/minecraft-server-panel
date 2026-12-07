@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"debug/macho"
+	"debug/pe"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,11 +26,13 @@ type javaRuntime struct {
 	Major   int    `json:"major"`
 }
 type javaStatusInfo struct {
-	Runtimes []javaRuntime `json:"runtimes"`
-	Selected string        `json:"selected"`
-	Current  *javaRuntime  `json:"current"`
-	Required int           `json:"required"`
-	Override bool          `json:"override"`
+	Runtimes    []javaRuntime `json:"runtimes"`
+	Selected    string        `json:"selected"`
+	Current     *javaRuntime  `json:"current"`
+	Required    int           `json:"required"`
+	Override    bool          `json:"override"`
+	FixedScript bool          `json:"fixedScript,omitempty"`
+	NativeArch  string        `json:"nativeArch"`
 }
 
 var minecraftReleaseNumbers = regexp.MustCompile(`^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?(?:$|[-+ ])`)
@@ -57,16 +60,22 @@ func requiredJava(mc string) int {
 }
 
 func javaAt(bin, source string) (javaRuntime, bool) {
-	return inspectJava(javaRuntime{Path: bin, Source: source})
+	return hostTemurin().javaAt(bin, source)
 }
 
-func inspectJava(result javaRuntime) (javaRuntime, bool) {
+func (platform temurinTarget) javaAt(bin, source string) (javaRuntime, bool) {
+	return platform.inspectJava(javaRuntime{Path: bin, Source: source})
+}
+
+func (platform temurinTarget) inspectJava(result javaRuntime) (javaRuntime, bool) {
 	resolved, err := filepath.EvalSymlinks(result.Path)
-	if err != nil || filepath.Base(resolved) != "java" {
+	exe := platform.os == "windows"
+	name := filepath.Base(resolved)
+	if err != nil || name != platform.executable && !(exe && strings.EqualFold(name, platform.executable)) {
 		return result, false
 	}
 	info, err := os.Stat(resolved)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+	if err != nil || !info.Mode().IsRegular() || !exe && info.Mode().Perm()&0111 == 0 {
 		return result, false
 	}
 	home := filepath.Dir(filepath.Dir(resolved))
@@ -104,7 +113,36 @@ func inspectJava(result javaRuntime) (javaRuntime, bool) {
 		result.Arch = "arm64"
 	case "x86_64", "x64", "amd64":
 		result.Arch = "x86_64"
-	case "":
+	case "x86", "i386", "i586", "i686":
+		result.Arch = "x86"
+	}
+	if exe {
+		// 启动器的 Java 17/21/25 release 可能只给版本，PE 头记录实际可执行架构。
+		p, err := pe.Open(resolved)
+		if err != nil {
+			return javaRuntime{}, false
+		}
+		p.Close()
+		arch := ""
+		switch p.Machine {
+		case pe.IMAGE_FILE_MACHINE_AMD64:
+			arch = "x86_64"
+		case pe.IMAGE_FILE_MACHINE_ARM64:
+			arch = "arm64"
+		case pe.IMAGE_FILE_MACHINE_I386:
+			arch = "x86"
+		}
+		if arch == "" || result.Arch != "" && result.Arch != arch {
+			return javaRuntime{}, false
+		}
+		result.Arch = arch
+	} else if platform.os == "linux" {
+		arch := linuxJavaArch(resolved)
+		if arch == "" || result.Arch != "" && result.Arch != arch {
+			return javaRuntime{}, false
+		}
+		result.Arch = arch
+	} else if platform.os == "mac" && result.Arch == "" {
 		if m, err := macho.Open(resolved); err == nil {
 			switch m.Cpu {
 			case macho.CpuArm64:
@@ -185,16 +223,23 @@ func javaInventory(ctx context.Context, home, game string) ([]javaRuntime, error
 	all := []javaRuntime{}
 	seen := map[string]bool{}
 	addRuntime := func(r javaRuntime, ok bool) {
-		if ok && !seen[r.Path] {
-			seen[r.Path] = true
+		key := r.Path
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if ok && !seen[key] {
+			seen[key] = true
 			all = append(all, r)
 		}
 	}
 	add := func(bin, source string) { addRuntime(javaAt(bin, source)) }
+	platform := hostTemurin()
 	roots := func(base, source string) {
-		add(filepath.Join(base, "bin", "java"), source)
-		add(filepath.Join(base, "Contents", "Home", "bin", "java"), source)
-		add(filepath.Join(base, "jre", "bin", "java"), source)
+		add(filepath.Join(base, "bin", platform.executable), source)
+		if platform.os == "mac" {
+			add(filepath.Join(base, "Contents", "Home", "bin", "java"), source)
+		}
+		add(filepath.Join(base, "jre", "bin", platform.executable), source)
 	}
 	shared := filepath.Join(home, "runtimes")
 	entries, _ := os.ReadDir(shared)
@@ -203,9 +248,7 @@ func javaInventory(ctx context.Context, home, game string) ([]javaRuntime, error
 			continue
 		}
 		base := filepath.Join(shared, e.Name())
-		if item, ok := installedJava(base); ok {
-			add(item.Path, "面板下载")
-		}
+		addRuntime(platform.installedJava(base))
 		roots(base, "面板下载")
 	}
 	if runtime.GOOS == "darwin" {
@@ -216,7 +259,7 @@ func javaInventory(ctx context.Context, home, game string) ([]javaRuntime, error
 			line = strings.TrimSpace(line)
 			if entry := macJavaRegistration.FindStringSubmatch(line); entry != nil {
 				// 一些旧 JRE 不带 release；此处的版本与架构来自 macOS 已登记的运行环境。
-				addRuntime(inspectJava(javaRuntime{Path: filepath.Join(entry[3], "bin", "java"), Version: entry[1], Arch: entry[2], Source: "本机"}))
+				addRuntime(platform.inspectJava(javaRuntime{Path: filepath.Join(entry[3], "bin", "java"), Version: entry[1], Arch: entry[2], Source: "本机"}))
 			} else if filepath.IsAbs(line) {
 				roots(line, "本机")
 			}
@@ -227,11 +270,18 @@ func javaInventory(ctx context.Context, home, game string) ([]javaRuntime, error
 			roots(filepath.Join(dir, vm.Name()), "本机")
 		}
 	}
-	if h := os.Getenv("JAVA_HOME"); h != "" {
-		roots(h, "本机")
-	}
-	if bin, err := exec.LookPath("java"); err == nil {
-		add(bin, "本机")
+	switch runtime.GOOS {
+	case "windows":
+		windowsJavaCandidates(add)
+	case "linux":
+		linuxJavaCandidates("/usr/lib/jvm", add)
+	default:
+		if h := os.Getenv("JAVA_HOME"); h != "" {
+			roots(h, "本机")
+		}
+		if bin, err := exec.LookPath("java"); err == nil {
+			add(bin, "本机")
+		}
 	}
 	if game != "" {
 		roots(game, "服务端自带")
@@ -249,10 +299,12 @@ func javaInventory(ctx context.Context, home, game string) ([]javaRuntime, error
 				}
 			}
 		}
-		for _, script := range []string{"start.sh", "run.sh", "启动服务器.command"} {
-			if data, err := adapterData(game, script); err == nil {
-				if _, bin := scriptJava(game, string(data)); bin != "" {
-					add(bin, scriptJavaSource(game, bin))
+		if runtime.GOOS != "windows" {
+			for _, script := range []string{"start.sh", "run.sh", "启动服务器.command"} {
+				if data, err := adapterData(game, script); err == nil {
+					if _, bin := scriptJava(game, string(data)); bin != "" {
+						add(bin, scriptJavaSource(game, bin))
+					}
 				}
 			}
 		}
@@ -309,7 +361,7 @@ func saveJavaSelection(ctx context.Context, home, game, bin string) error {
 }
 
 func nativeJava(r javaRuntime) bool {
-	return runtime.GOARCH != "arm64" || r.Arch == "arm64"
+	return r.Arch != "" && r.Arch == hostTemurin().nativeArch
 }
 
 func matchingJava(rows []javaRuntime, selected string, major int) *javaRuntime {
@@ -342,23 +394,31 @@ func chooseJava(ctx context.Context, home, game string, major int) (javaRuntime,
 	return javaRuntime{}, invalid(fmt.Sprintf("需要 Java %d，请选择兼容的运行环境或下载", major))
 }
 
-func (g *localGame) javaEntry() (known bool, bin string) {
+func javaCommandName(name string) bool {
+	return name == "java" || runtime.GOOS == "windows" && (strings.EqualFold(name, "java") || strings.EqualFold(name, "java.exe"))
+}
+
+func (g *localGame) javaEntry() (known bool, bin string, fixed bool) {
 	if len(g.args) == 0 {
-		return false, ""
+		return false, "", false
 	}
 	idx := 0
 	if filepath.Base(g.args[0]) == "env" {
 		idx++
 	}
-	if idx < len(g.args) && filepath.Base(g.args[idx]) == "java" {
-		if g.args[idx] != "java" {
-			return true, g.args[idx]
+	if idx < len(g.args) && javaCommandName(filepath.Base(g.args[idx])) {
+		if !javaCommandName(g.args[idx]) {
+			return true, g.args[idx], false
 		}
-		return true, ""
+		return true, "", false
 	}
 	p := &panel{game: g.root, control: g}
-	token, bin := scriptJava(g.root, p.launchScriptText())
-	return token != "", bin
+	script := p.launchScriptText()
+	if runtime.GOOS == "windows" {
+		return batchJava(g.root, script, g.launchOverride)
+	}
+	token, bin := scriptJava(g.root, script)
+	return token != "", bin, false
 }
 
 func configuredJavaPath(ctx context.Context, bin string) string {
@@ -383,7 +443,7 @@ func configuredJavaPath(ctx context.Context, bin string) string {
 }
 
 func javaStatus(ctx context.Context, home string, g *localGame) (javaStatusInfo, error) {
-	var result javaStatusInfo
+	result := javaStatusInfo{NativeArch: hostTemurin().nativeArch}
 	var game, ref string
 	var known bool
 	if g != nil {
@@ -391,7 +451,7 @@ func javaStatus(ctx context.Context, home string, g *localGame) (javaStatusInfo,
 		result.Override = g.launchOverride
 		if g.edition == "java" {
 			result.Required = requiredJava((&panel{game: game, control: g}).configuredBuild().minecraft)
-			known, ref = g.javaEntry()
+			known, ref, result.FixedScript = g.javaEntry()
 		}
 	}
 	var err error
@@ -403,7 +463,7 @@ func javaStatus(ctx context.Context, home string, g *localGame) (javaStatusInfo,
 	if err != nil {
 		return result, err
 	}
-	if !known {
+	if !known && !(g != nil && g.managedBatch() && (result.Selected != "" || result.Required > 0)) {
 		return result, nil
 	}
 	if result.Override {
@@ -420,13 +480,11 @@ func javaStatus(ctx context.Context, home string, g *localGame) (javaStatusInfo,
 		} else if ok {
 			result.Runtimes = append(result.Runtimes, r)
 		}
-		if ok {
-			if result.Override || result.Selected == "" && nativeJava(r) && (result.Required == 0 || r.Major >= result.Required) {
-				result.Current = &r
-			}
+		if ok && (result.Override || result.FixedScript || result.Selected == "" && nativeJava(r) && (result.Required == 0 || r.Major >= result.Required)) {
+			result.Current = &r
 		}
 	}
-	if result.Override {
+	if result.Override || result.FixedScript {
 		return result, nil
 	}
 	if result.Current == nil {
@@ -435,11 +493,20 @@ func javaStatus(ctx context.Context, home string, g *localGame) (javaStatusInfo,
 	return result, nil
 }
 
+func (g *localGame) managedBatch() bool {
+	if runtime.GOOS != "windows" || g.launchOverride || len(g.args) == 0 {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(g.args[0]))
+	return ext == ".bat" || ext == ".cmd"
+}
+
 func (g *localGame) preflightJava(ctx context.Context) (*javaRuntime, error) {
-	if !canProvision || g.edition != "java" {
+	if !canManageJava || g.edition != "java" {
 		return nil, nil
 	}
-	if known, _ := g.javaEntry(); !known {
+	known, _, _ := g.javaEntry()
+	if !known && !g.managedBatch() {
 		return nil, nil
 	}
 	home, err := panelDataHome(g.panelHome)
@@ -450,20 +517,41 @@ func (g *localGame) preflightJava(ctx context.Context) (*javaRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	if status.Current == nil || !nativeJava(*status.Current) || status.Current.Major < status.Required {
-		hint := "当前没有可用的 Java，请选择或下载兼容的运行环境"
+	if !known && status.Required == 0 && status.Selected == "" {
+		return nil, nil
+	}
+	return status.forStart()
+}
+
+func (status javaStatusInfo) forStart() (*javaRuntime, error) {
+	if status.Current == nil || status.Current.Arch != status.NativeArch || status.Current.Major < status.Required {
+		hint := "当前没有可用的 Java"
 		if status.Current != nil {
-			hint = fmt.Sprintf("当前为 Java %s (%s)，请选择兼容的运行环境", status.Current.Version, status.Current.Arch)
+			hint = fmt.Sprintf("当前为 Java %s (%s)", status.Current.Version, status.Current.Arch)
+			if status.Current.Arch != status.NativeArch {
+				hint += "，需要 " + status.NativeArch + " 架构"
+			}
+		} else if status.Selected != "" && !status.Override && !status.FixedScript {
+			hint = "已选 Java 不可用"
+		} else if !status.Override && !status.FixedScript && len(status.Runtimes) > 0 {
+			r := status.Runtimes[0]
+			hint = fmt.Sprintf("已识别 Java %s (%s)，没有匹配的运行环境", r.Version, r.Arch)
 		}
-		if status.Override {
-			hint += "。请检查 launch.json 指定的 Java"
+		hint += "。请前往「设置 → 服务端资料 → Java」"
+		switch {
+		case status.Override:
+			hint += "查看或下载兼容版本，并检查 launch.json 指定的 Java"
+		case status.FixedScript:
+			hint += "查看或下载兼容版本，并检查启动脚本固定的 Java 路径"
+		default:
+			hint += "选择或下载兼容版本"
 		}
 		if status.Required > 0 {
 			return nil, invalid(fmt.Sprintf("需要 Java %d，%s", status.Required, hint))
 		}
 		return nil, invalid("需要 Java 运行环境，" + hint)
 	}
-	if status.Override {
+	if status.Override || status.FixedScript {
 		return nil, nil
 	}
 	return status.Current, nil
@@ -478,9 +566,9 @@ func (g *localGame) javaServerCommand(selected *javaRuntime) (*exec.Cmd, error) 
 	if filepath.Base(args[0]) == "env" && len(args) > 1 {
 		i++
 	}
-	if filepath.Base(args[i]) == "java" {
+	if javaCommandName(filepath.Base(args[i])) {
 		args[i] = selected.Path
-	} else if _, ref := g.javaEntry(); ref != "" {
+	} else if _, ref, fixed := g.javaEntry(); ref != "" && !fixed && runtime.GOOS != "windows" {
 		path, _ := filepath.EvalSymlinks(ref)
 		if path != selected.Path {
 			// 仅在原脚本固定了另一套 Java 时替换命令字，保留前置命令、参数和脚本的 $0。

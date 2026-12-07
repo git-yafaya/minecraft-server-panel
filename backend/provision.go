@@ -14,6 +14,9 @@ import (
 )
 
 const canProvision = runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
+const canManageJava = canProvision || runtime.GOOS == "windows" && runtime.GOARCH == "amd64" ||
+	runtime.GOOS == "linux" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64")
+const javaPlatforms = "Apple Silicon Mac、Windows x64 和 Linux x64/ARM64"
 
 // 先在同一文件系统写完下载、安装和配置，最后才把完整目录交给实例管理器。
 type createServer struct {

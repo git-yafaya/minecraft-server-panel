@@ -767,7 +767,7 @@ function provisionPage() {
   const p = page('paper'), {ctx,byId,make,data,load} = p;
   const streams = [], stored = new Map(), stepButtons = Array.from({length:5}, () => make('button'));
   Object.assign(ctx, {
-    registry:{canProvision:true,canBrowse:true}, instanceStale:false, reloadingInstance:false, pageInstance:'/servers/old',
+    registry:{canProvision:true,canManageJava:true,canBrowse:true}, instanceStale:false, reloadingInstance:false, pageInstance:'/servers/old',
     profile:{edition:'java'}, enterSegment() {}, setDrawer() {}, notice() {}, dismissNotice() {},
     backupSize:n => n + ' B', localStorage:{getItem:k => stored.get(k),setItem:(k,v) => stored.set(k,v)},
     EventSource:class { constructor(url) { this.url = url; streams.push(this); } close() { this.closed = true; }
@@ -979,7 +979,7 @@ test('Java 设置显示标记与来源，缺少 Java 时下载后只在原服务
   const {ctx,data,load,byId,streams,flush} = provisionPage();
   const arm = {path:'/panel/java21',version:'21.0.4',major:21,arch:'arm64',source:'面板下载'};
   const intel = {...arm,path:'/system/java21',arch:'x86_64',source:'本机'};
-  let status = {current:null,selected:'/missing',runtimes:[intel],required:21,override:false};
+  let status = {current:null,selected:'/missing',runtimes:[intel],required:21,override:false,nativeArch:'arm64'};
   const calls = []; let starts = 0, jobs = 0, canStart = false;
   ctx.panelRequest = async (url, options) => {
     const path = url.slice('/api/provision/'.length), body = options.body && JSON.parse(options.body);
@@ -1013,6 +1013,74 @@ test('Java 设置显示标记与来源，缺少 Java 时下载后只在原服务
   choice.value = 'download:17'; await choice.onchange(); await flush();
   streams[2].send({id:'j3',status:'done',stage:'java'}); await flush();
   assert.equal(starts,3); assert.equal(byId('javaDialog').open,false);
+});
+
+test('Windows 仅开放 Java 管理，按 x64 筛选并显示 Forge 缺少 Java 的处理路径', async () => {
+  const {ctx,data,load,run,byId,streams,flush} = provisionPage();
+  load('console_tools','app'); ctx.state = data; run('panelData = state');
+  ctx.registry.canProvision = false;
+  const x64 = {path:'C:/Panel/jre/bin/java.exe',version:'17.0.13',major:17,arch:'x86_64',source:'面板下载'};
+  const arm = {...x64,path:'C:/other/bin/java.exe',arch:'arm64',source:'本机'};
+  const status = {nativeArch:'x86_64',current:null,selected:'',runtimes:[arm],required:17,override:false};
+  let starts = 0, downloadMajor, selected;
+  ctx.panelRequest = async (url, options) => {
+    if (url.endsWith('/java')) return Response.json(status);
+    if (url.endsWith('/java/download')) {
+      downloadMajor = JSON.parse(options.body).major;
+      return Response.json({id:'win'});
+    }
+    if (url.endsWith('/java/select')) {
+      selected = JSON.parse(options.body).path;
+      return Response.json({ok:true});
+    }
+    throw Error(url);
+  };
+  ctx.postAction = async () => {
+    if (++starts === 1) throw Error('需要 Java 17，当前没有可用的 Java。请前往「设置 → 服务端资料 → Java」选择或下载兼容版本');
+  };
+  ctx.submitWorld = async (body,_button,_feedback,perform) => { try { await perform(body); return true; } catch { return false; } };
+  load('java'); byId('workspace').dataset.view = 'settings'; ctx.window.updateJavaView(); await flush();
+  assert.equal(byId('bindingJava').hidden,false);
+  const choice = byId('javaChoice');
+  assert.equal(choice.children.find(opt => opt.value === arm.path).disabled,true);
+  await byId('powerActions').onclick({target:{closest:() => ({dataset:{power:'start-server'}})}});
+  assert.match(byId('javaMessage').textContent,/设置 → 服务端资料 → Java/);
+  const work = byId('downloadJava').onclick(); await flush();
+  status.runtimes.push(x64);
+  streams[0].send({id:'win',status:'done',stage:'java'}); await work;
+  assert.equal(downloadMajor,17); assert.equal(selected,x64.path); assert.equal(starts,2);
+  assert.equal(choice.children.find(opt => opt.value === x64.path).disabled,false);
+  status.fixedScript = true; status.current = x64; await byId('retryJava').onclick();
+  assert.match(byId('javaCurrent').textContent,/启动脚本指定/);
+  assert.equal(choice.children.find(opt => opt.value === x64.path).disabled,true);
+});
+
+test('Linux x64 和 ARM64 可选择同架构 Java，添加服务端仍只提供接入', async () => {
+  for (const nativeArch of ['x86_64','arm64']) {
+    const {ctx,load,byId,flush} = provisionPage();
+    ctx.registry.canProvision = false;
+    const runtimes = ['x86_64','arm64'].map(arch => ({arch,major:21,version:'21.0.5',source:'本机',path:'/usr/lib/jvm/21-' + arch + '/bin/java'}));
+    const status = {nativeArch,current:null,selected:'',runtimes,required:21};
+    ctx.panelRequest = async (url, options) => {
+      if (url.endsWith('/java')) return Response.json(status);
+      if (url.endsWith('/java/select')) {
+        status.selected = JSON.parse(options.body).path;
+        return Response.json({ok:true});
+      }
+      throw Error(url);
+    };
+    load('create_server','java'); ctx.window.openCreateServer();
+    assert.equal(!!byId('createDialog').open,false);
+    byId('workspace').dataset.view = 'settings'; ctx.window.updateJavaView(); await flush();
+    assert.equal(byId('bindingJava').hidden,false);
+    const choice = byId('javaChoice');
+    for (const r of runtimes) assert.equal(choice.children.find(o => o.value === r.path).disabled,r.arch !== nativeArch);
+    const local = runtimes.find(r => r.arch === nativeArch);
+    choice.value = local.path; await choice.onchange();
+    assert.equal(status.selected,local.path);
+    ctx.profile.edition = 'bedrock'; ctx.window.updateJavaView();
+    assert.equal(byId('bindingJava').hidden,true);
+  }
 });
 
 test('进度推送断线后以原任务编号读取终态，不重复创建任务', async () => {

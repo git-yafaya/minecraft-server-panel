@@ -469,7 +469,7 @@ byId('powerActions').onclick = async event => {
     if (!await confirmAction(title, message, verb, {danger:true})) return;
   }
   const body = {action,current};
-  if (action === 'start-server' && window.startWithJava && registry?.canProvision && profile?.edition === 'java') await window.startWithJava(body, button);
+  if (action === 'start-server' && window.startWithJava && registry?.canManageJava && profile?.edition === 'java') await window.startWithJava(body, button);
   else await submitWorld(body, button);
 };
 async function sendConsoleCommand(text, button) {

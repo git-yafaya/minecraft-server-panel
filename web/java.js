@@ -12,16 +12,17 @@
   }
   function paintStatus(data) {
     status = data;
+    const pinned = data.override ? 'launch.json 指定' : data.fixedScript ? '启动脚本指定' : '';
     const missing = (data.required ? '需要 Java ' + data.required + '，' : '') + '当前没有可用的 Java';
     const current = data.current ? runtimeLabel(data.current) : missing;
-    setText('javaCurrent', current + (data.override ? ' · launch.json 指定' : ''));
+    setText('javaCurrent', current + (pinned ? ' · ' + pinned : ''));
     byId('javaCurrent').title = data.current?.path || '';
     const selected = data.selected || '', options = [];
-    if (data.override) options.push(new Option('由 launch.json 指定', 'override'));
-    const auto = new Option('自动选择', ''); auto.disabled = data.override; options.push(auto);
+    if (pinned) options.push(new Option('由' + (data.override ? ' launch.json ' : '启动脚本') + '指定', 'override'));
+    const auto = new Option('自动选择', ''); auto.disabled = !!pinned; options.push(auto);
     for (const r of data.runtimes || []) {
       const item = new Option(runtimeLabel(r) + ' · ' + r.arch + ' · ' + r.path, r.path);
-      item.disabled = data.override || r.arch !== 'arm64'; options.push(item);
+      item.disabled = !!pinned || r.arch !== data.nativeArch; options.push(item);
     }
     if (selected && !options.some(option => option.value === selected)) {
       const missing = new Option('已选 Java 不可用 · ' + selected, selected);
@@ -29,7 +30,7 @@
     }
     const majors = new Set([data.required, 8, 17, 21, 25].filter(n => [8,17,21,25].includes(n)));
     for (const major of majors) options.push(new Option('下载 Java ' + major, 'download:' + major));
-    choice.replaceChildren(...options); choice.value = data.override ? 'override' : selected;
+    choice.replaceChildren(...options); choice.value = pinned ? 'override' : selected;
     choice.disabled = false; retry.hidden = true;
   }
   async function loadStatus() {
@@ -46,7 +47,7 @@
     }
   }
   window.updateJavaView = () => {
-    const show = !!registry?.canProvision && profile?.edition === 'java' && byId('workspace').dataset.view === 'settings';
+    const show = !!registry?.canManageJava && profile?.edition === 'java' && byId('workspace').dataset.view === 'settings';
     row.hidden = !show;
     if (show === visible) return;
     visible = show;
@@ -56,9 +57,9 @@
   choice.onchange = async () => {
     if (!status || saving) return;
     const value = choice.value;
-    choice.value = status.override ? 'override' : status.selected || '';
+    choice.value = status.override || status.fixedScript ? 'override' : status.selected || '';
     if (value.startsWith('download:')) { openDownload(Number(value.slice(9))); return; }
-    if (status.override) return;
+    if (status.override || status.fixedScript) return;
     saving = true; choice.disabled = true; feedback('javaFeedback','正在保存……');
     try {
       await provisionRequest('java/select', {path:value});
@@ -72,7 +73,7 @@
   function missingJava(intent, error) {
     const match = /需要 Java (8|17|21|25)\b/.exec(error);
     if (!match || !sameServer(intent) || dialog.open) return;
-    dismissNotice(); openDownload(Number(match[1]), intent);
+    dismissNotice(); openDownload(Number(match[1]), {...intent,reason:error});
   }
   async function start(body, button, offer = true) {
     const intent = {dir:pageInstance, body, button}, before = panelData;
@@ -103,7 +104,7 @@
     flow = {major, intent, dir:pageInstance, task:null, installed:false, cancelling:false};
     const label = '下载 Java ' + major;
     setText('javaTitle', intent ? '需要 Java ' + major : label);
-    setText('javaMessage', intent ? '当前没有可用的 Java。下载完成后继续开服。' : '');
+    setText('javaMessage', intent ? intent.reason + '。下载后将再次检查，Java 就绪后继续开服。' : '');
     byId('javaProgress').hidden = true; feedback('javaDownloadFeedback','');
     download.textContent = label; download.hidden = false; download.disabled = false;
     cancel.textContent = '取消'; cancel.disabled = false;
@@ -116,9 +117,9 @@
     if (visible) { paintStatus(data); feedback('javaFeedback',''); }
     const intent = request.intent;
     if (intent && sameServer(intent) && !panelData.game.processActive) {
-      const installed = data.runtimes?.find(r => r.major === request.major && r.arch === 'arm64' && r.source === '面板下载');
-      if (!data.current || data.current.arch !== 'arm64' || data.current.major < request.major) {
-        if (data.override) throw Error('Java 已下载，请在 launch.json 中指定可用的 Java' + (installed ? '：' + installed.path : ''));
+      const installed = data.runtimes?.find(r => r.major === request.major && r.arch === data.nativeArch && r.source === '面板下载');
+      if (!data.current || data.current.arch !== data.nativeArch || data.current.major < request.major) {
+        if (data.override || data.fixedScript) throw Error('Java 已下载，请在' + (data.override ? ' launch.json ' : '启动脚本') + '中指定可用的 Java' + (installed ? '：' + installed.path : ''));
         if (!installed) throw Error('未能识别下载的 Java，请重试');
         await provisionRequest('java/select', {path:installed.path});
       }
