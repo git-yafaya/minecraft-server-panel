@@ -17,8 +17,8 @@
 - **世界 → 服务器属性**可编辑常用设置和其他已有键，保存前在 `.mc-panel/server.properties.bak` 留下上一版。修改保留原注释与键顺序，重启后生效。基岩版只显示本实例文件已有的键。
 - **玩家 → 名单**管理 Java 版白名单、管理员、玩家及 IP 封禁。运行中通过游戏指令修改并核对名单，停服时直接保存 JSON。
 
-- **计划 → 新建任务**可按每天、每周、间隔小时或一次性时刻安排开服、停服、重启、备份和多行指令。时间按面板主机的本地时区计算，保存前可预览接下来三次。可选择等待空服，或为停服、重启设置提前公告。面板关闭期间错过的任务会留下记录。
-- **诊断 → 崩溃**汇总最近 50 份游戏、JVM 和受管进程退出报告。打开详情可查看原文证据、可疑模组和异常栈，搜索、复制或下载日志。超过 5 MiB 的文件保留开头与结尾各 1 MiB。
+- **计划 → 新建任务**可按每天、每周、间隔小时或一次性时刻安排开服、停服、重启、备份和多行指令。按 24 小时制输入时刻，保存前可预览面板主机时区内的接下来三次执行。概览状态卡会显示最近的启用任务，点击可进入计划页。可选择等待空服，或为停服、重启设置提前公告。面板关闭期间错过的任务会留下记录。
+- **诊断 → 崩溃**汇总最近 50 份游戏、JVM 和受管进程退出报告。打开详情可按可能原因查看处理建议与原文证据，定位相关模组。异常栈默认显示前 12 帧，展开原文可搜索、复制或下载。超过 5 MiB 的文件保留开头与结尾各 1 MiB。
 - **备份 → 空服维护**安排一次保存并重启。面板核对游戏服在线人数，空服满 60 秒后再由游戏线程核对一次。等待期间有玩家加入会重新计时，进入重启阶段前可取消。关闭浏览器后计划继续，退出面板进程或更换游戏进程会取消等待中的计划。
 - **诊断 → 卡顿 → 卡顿诊断**在线运行游戏自带的 `perf start`，采集接下来的 10 秒。报告显示 tick 工作和等待的占比、平均工作耗时、最长 tick 周期以及耗时最多的末级环节。每个百分比的分母标在界面上。诊断摘要保留 24 小时，时段内可选最近 12 份。点开历史告警时，仅展示采样与告警落后时段重合的报告。原始 ZIP 由游戏保存在 `debug/profiling/`。
 
@@ -77,7 +77,7 @@ go build -o .build/mc-panel ./backend
 ./.build/mc-panel -manage -open
 ```
 
-在 Bash 运行 `bash scripts/package.sh` 可生成当前平台的 `dist/MC-Server-Panel-<系统>-<架构>.zip`。macOS 也可运行 `bash scripts/package-macos.sh`。开发验证使用 `go test -race ./...`、`go vet ./...` 和 `node --test tests/test_*.cjs`。设置 `MC_PANEL_SKIP_BROWSER_TESTS=1` 可跳过真实浏览器交互。测试使用临时服务端，分发包测试使用独立的端口和设置目录。
+在 Bash 运行 `bash scripts/package.sh` 可生成当前平台的 `dist/MC-Server-Panel-<系统>-<架构>.zip`。macOS 也可运行 `bash scripts/package-macos.sh`。开发验证使用 `go test -race ./...`、`go vet ./...` 和 `node --test tests/test_*.cjs`。Node 测试同时扫描 `web/` 的设计规范。设置 `MC_PANEL_SKIP_BROWSER_TESTS=1` 可跳过真实浏览器交互。测试使用临时服务端，分发包测试使用独立的端口和设置目录。
 
 玩家网络采集使用整合包自带的 KubeJS。重新部署时，把 `bridges/player_network.js` 复制到游戏服的 `kubejs/server_scripts/panel_player_network.js`，再在控制台执行 `kubejs reload server-scripts`。玩家和规则采集文件分别为 `local/panel-player-network.json` 和 `local/panel-world-rules.json`，超过 15 秒自动回退到游戏服提供的在线名单。
 

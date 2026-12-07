@@ -22,9 +22,9 @@ The header and browser tab use the server name confirmed during setup. The panel
 - **Players → Lists.** Manage the Java whitelist, operators, player bans and IP bans. The panel verifies changes made by live commands and edits the game JSON files while stopped.
 
 
-**计划 → 新建任务 (Schedules)** runs power actions, backups or a sequence of console commands daily, weekly, at hourly intervals or once. Preview the next three occurrences in the panel host’s local time, and optionally wait for an empty server or announce a shutdown or restart. Occurrences missed while the panel was closed are recorded.
+**计划 → 新建任务 (Schedules)** runs power actions, backups or a sequence of console commands daily, weekly, at hourly intervals or once. Enter times in 24-hour format and preview the next three occurrences in the panel host’s local time. The overview links to the next enabled task. Tasks can wait for an empty server or announce a shutdown or restart. Occurrences missed while the panel was closed are recorded.
 
-**诊断 → 崩溃 (Crash reports)** lists the latest 50 game, JVM and managed-process exit reports. Open a report to inspect matching evidence, suspected mods and stack frames, or search, copy and download its text. Reports over 5 MiB show the first and last 1 MiB.
+**诊断 → 崩溃 (Crash reports)** lists the latest 50 game, JVM and managed-process exit reports. Open a report to see advice and evidence for each matching cause and locate related mods. The stack shows the first 12 frames. Expand the raw report to search, copy or download it. Reports over 5 MiB show the first and last 1 MiB.
 
 **备份 → 空服维护** queues one restart after 60 seconds with zero players. A join resets the countdown. The game checks for players again in the command that stops it. The plan can be cancelled while waiting and survives closing the browser. Exiting the panel process or switching game processes cancels the pending plan.
 
@@ -88,7 +88,7 @@ Each server stores its confirmed setup in `.mc-panel/profile.json`. The panel ke
 
 ## Build and test
 
-Build from source with Go 1.25 or newer and a C compiler (Xcode Command Line Tools, GCC/Clang on Linux, or MinGW-w64 GCC on Windows). Run `go build -o .build/mc-panel ./backend` and `./.build/mc-panel -manage -open`. On Windows use `go build -o .build/mc-panel.exe ./backend`. Run `bash scripts/package.sh` in Bash to build the native release ZIP with the embedded frontend and optional bridges. The macOS packaging command `bash scripts/package-macos.sh` is also supported. Run `go test -race ./...`, `go vet ./...` and `node --test tests/test_*.cjs` for development checks. Set `MC_PANEL_SKIP_BROWSER_TESTS=1` to skip tests that launch a real browser.
+Build from source with Go 1.25 or newer and a C compiler (Xcode Command Line Tools, GCC/Clang on Linux, or MinGW-w64 GCC on Windows). Run `go build -o .build/mc-panel ./backend` and `./.build/mc-panel -manage -open`. On Windows use `go build -o .build/mc-panel.exe ./backend`. Run `bash scripts/package.sh` in Bash to build the native release ZIP with the embedded frontend and optional bridges. The macOS packaging command `bash scripts/package-macos.sh` is also supported. Run `go test -race ./...`, `go vet ./...` and `node --test tests/test_*.cjs` for development checks. The Node tests also check design rules across `web/`. Set `MC_PANEL_SKIP_BROWSER_TESTS=1` to skip tests that launch a real browser.
 
 The player list shows the game server's KeepAlive latency and identifies each relay from its active loopback connection. New logins can show a pending latency, and unmatched routes show as unknown. To redeploy the collector, copy `bridges/player_network.js` into the game's `kubejs/server_scripts/panel_player_network.js` and run `kubejs reload server-scripts` in the console. KubeJS updates `local/panel-player-network.json` and `local/panel-world-rules.json` about every five seconds. After 15 seconds without a fresh sample the panel falls back to the server list.
 
