@@ -265,10 +265,10 @@
   </div>
   <section class="card people" id="onlineCard" aria-labelledby="players-title">
     <div class="card-head"><h2 id="players-title">在线玩家</h2><span class="monitor-count" id="playerCount">—</span></div>
-    <table class="monitor-table player-table" aria-labelledby="players-title">
+    <div class="config-list-scroll"><table class="monitor-table player-table" aria-labelledby="players-title">
       <thead><tr><th scope="col">名字</th><th scope="col" data-network-column>入口</th><th scope="col" class="numeric" data-network-column>延迟</th><th scope="col" class="numeric">在线时长</th><th scope="col" aria-label="玩家操作"></th></tr></thead>
       <tbody id="players"><tr><td colspan="5" class="empty">正在读取在线名单…</td></tr></tbody>
-    </table>
+    </table></div>
   </section>
   <div id="playerRowMenu" class="player-row-menu" role="menu" aria-label="玩家操作" popover="auto">
     <button id="playerMenuLogs" role="menuitem" type="button">查看相关日志</button>
@@ -434,7 +434,7 @@
     </div><span class="hint" id="addonChecked"></span></div>
     <p class="hint" id="addonStatus" role="status"></p>
     <ul class="addon-results" id="addonResults" aria-live="polite" hidden></ul>
-    <table class="addon-table monitor-table"><thead><tr><th scope="col">名称与版本</th><th scope="col">适用端</th><th class="numeric" scope="col">大小</th><th scope="col">启用</th><th scope="col" aria-label="文件操作"></th></tr></thead><tbody id="addonRows"></tbody></table>
+    <div class="config-list-scroll"><table class="addon-table monitor-table"><thead><tr><th scope="col">名称与版本</th><th scope="col">适用端</th><th class="numeric" scope="col">大小</th><th scope="col">启用</th><th scope="col" aria-label="文件操作"></th></tr></thead><tbody id="addonRows"></tbody></table></div>
   </section>
   <div id="addonMenu" class="player-row-menu" role="menu" aria-label="文件操作" popover="auto"><button role="menuitem" type="button" id="addonDetails">查看详情</button><button role="menuitem" type="button" id="addonMenuUpdate" hidden></button><button role="menuitem" type="button" id="addonTrash">移到废纸篓</button></div>
   <dialog id="addonDetail" closedby="any" aria-labelledby="addonTitle"><div class="card-head"><div class="addon-name"><span id="addonIcon"></span><div><h2 id="addonTitle"></h2><small id="addonVersion"></small></div></div><button class="ghost" type="button" id="addonClose">关闭</button></div>
@@ -453,14 +453,10 @@
     <div class="card-head"><h2 id="recoveryTitle">恢复点</h2><small id="backupCount" class="world-caption"></small></div>
     <p id="recoveryStatus" class="world-note" role="status"></p>
     <table id="backupTable" class="backup-table" aria-labelledby="recoveryTitle" hidden>
-      <thead><tr><th scope="col">备份时间</th><th scope="col">存档与维度</th><th scope="col">大小</th><th scope="col">类型</th><th class="restore-cell" scope="col">操作</th></tr></thead>
+      <thead><tr><th scope="col">备份时间</th><th scope="col">存档与维度</th><th scope="col">大小</th><th scope="col">类型</th><th class="restore-cell" scope="col" aria-label="恢复备份"></th></tr></thead>
       <tbody id="backupList"></tbody>
     </table>
     <p id="restoreHint" class="world-note" hidden></p>
-  </section>
-  <section id="maintenanceCard" class="card world-group" aria-labelledby="maintenanceTitle" hidden>
-    <div class="card-head"><h2 id="maintenanceTitle">空服维护</h2></div>
-    <div class="world-action-line"><p class="world-note" id="maintenanceStatus" role="status"></p><button type="button" id="planMaintenance" class="secondary" hidden>安排空服重启</button><button type="button" id="cancelMaintenance" class="secondary" hidden>取消维护</button></div>
   </section>
 </section>
 
@@ -470,6 +466,10 @@
     <div id="scheduleEmpty" class="row" hidden><span class="hint">还没有计划任务</span><button type="button" id="emptyNewSchedule">新建任务</button></div>
     <div class="config-list-scroll" id="scheduleTable" hidden><table class="monitor-table"><thead><tr><th scope="col">启用</th><th scope="col">名称</th><th scope="col">类型</th><th scope="col">时间规则</th><th scope="col">下次执行</th><th scope="col">上次结果</th><th scope="col" aria-label="任务操作"></th></tr></thead><tbody id="scheduleRows"></tbody></table></div>
     <p id="scheduleStatus" class="hint" role="status"></p>
+  </section>
+  <section id="maintenanceCard" class="card world-group" aria-labelledby="maintenanceTitle" hidden>
+    <div class="card-head"><h2 id="maintenanceTitle">空服维护</h2></div>
+    <div class="world-action-line"><p class="world-note" id="maintenanceStatus" role="status"></p><button type="button" id="planMaintenance" class="secondary" hidden>安排空服重启</button><button type="button" id="cancelMaintenance" class="secondary" hidden>取消维护</button></div>
   </section>
   <div id="scheduleMenu" class="player-row-menu" role="menu" aria-label="计划任务操作" popover="auto">
     <button role="menuitem" type="button" value="run">立即执行</button><button role="menuitem" type="button" value="edit">编辑</button>

@@ -126,7 +126,9 @@ function showInstanceProfile(data) {
   const editing = data.confirmed && data.dir === pageInstance;
   byId('instanceTitle').textContent = editing ? '编辑接入资料' : '确认接入资料';
   byId('selectInstance').textContent = editing ? '保存接入资料' : '确认并接入';
-  byId('inspectedDir').textContent = data.dir;
+  const path = byId('inspectedDir'), letters = Array.from(data.dir), middle = Math.ceil(letters.length / 2);
+  path.title = data.dir;
+  path.replaceChildren(make('span',letters.slice(0,middle).join('')),make('span',letters.slice(middle).join('')));
   const select = byId('instanceEntry'), entries = [...new Set([...(data.entries || []), data.entry].filter(Boolean))];
   select.replaceChildren(new Option('选择启动入口', ''));
   for (const entry of entries) select.add(new Option(entry === '.mc-panel/launch.json' ? (data.configPath || entry) + '（自定义命令）' : entry, entry));

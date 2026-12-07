@@ -6,17 +6,12 @@
 #addonChecked { margin-inline-start:auto; }
 #addonDrop[data-dragging] { outline:2px dashed var(--accent); outline-offset:-2px; }
 .addon-results { max-height:12rem; overflow:auto; font-size:13px; }
-.addon-table { table-layout:fixed; }
-.addon-table th:first-child { width:58%; }
-.addon-table th:nth-last-child(2) { width:54px; }
-.addon-table th:last-child { width:48px; }
 .addon-table :is(th,td):first-child { padding-inline-start:0; }
 .addon-table :is(th,td):last-child { padding-inline-end:0; text-align:end; }
 .addon-table .numeric { text-align:end; }
 .addon-name { display:flex; gap:12px; align-items:center; }
 .addon-name>.dash-avatar,.addon-name img { flex:none; width:32px; height:32px; border-radius:8px; object-fit:contain; }
-.addon-label { display:grid; min-width:0; text-align:start; justify-items:start; }
-.addon-label :is(strong,small) { max-width:100%; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.addon-label { display:grid; text-align:start; justify-items:start; white-space:nowrap; }
 .addon-label small,.addon-version { color:var(--muted); font-weight:400; }
 .addon-update { color:var(--accent); padding:0; min-height:24px; }
 #addonDetail .card-head { align-items:flex-start; }
@@ -37,8 +32,6 @@
 #addonStatus:empty { display:none; }
 @media (max-width:680px) {
   .addon-toolbar>.row { margin-inline-start:0; }
-  .addon-table th:first-child { width:auto; }
-  .addon-table th:nth-last-child(2),.addon-table th:last-child { width:44px; }
   .addon-table :is(td,th):nth-child(2),.addon-table :is(td,th):nth-child(3) { display:none; }
   .addon-table :is(th,td) { padding-inline:4px; }
   .addon-name { gap:8px; }

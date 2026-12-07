@@ -41,7 +41,7 @@
 .backup-table th:last-child, .backup-table td:last-child { text-align: end; padding-inline-end: 0; }
 .backup-table tr + tr td, .backup-table tbody tr:first-child td { border-block-start: 1px solid var(--line); }
 .backup-table td { overflow-wrap: anywhere; }
-.backup-table .backup-time { white-space: nowrap; }
+.backup-table .backup-time, .backup-table td:nth-child(3), .backup-table td:nth-child(4) { white-space: nowrap; }
 .backup-table[data-can-restore="false"] .restore-cell { display: none; }
 .extension-row:first-child { padding-top: 0; }
 .extension-state { flex-shrink: 0; color: var(--muted); font-size: 12px; }
@@ -94,7 +94,6 @@
 .config-list-scroll { overflow: auto; }
 #gameList { width: 100%; }
 #gameList td { overflow-wrap: anywhere; }
-#gameList button { white-space: nowrap; }
 #gameList td:last-child { text-align: end; width: 1%; }
 @media (max-width: 560px) {
   #gameList thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
@@ -103,6 +102,6 @@
   #gameList tr+tr { border-top:1px solid var(--line); }
   #gameList td { border:0; height:auto; padding:0; min-width:0; }
   #gameList td[data-label] { color:var(--muted); }
-  #gameList td[data-label]::before { content:attr(data-label) " "; font-size:12px; }
+  #gameList td[data-label]::before { content:attr(data-label) " "; font-size:12px; white-space:nowrap; }
   #gameList td:last-child { width:auto; margin-inline-start:auto; }
 }

@@ -102,8 +102,12 @@ async function checkInteractions() {
     check(distance.value==='21' && get('simulationDistance').value==='10', '轮询覆写了启动设置草稿');
     get('discardWorld').click();
     check(distance.value==='16' && get('saveWorld').disabled, '放弃修改应恢复最新设置');
+    state.backups.points = [{id:'point',world:'test_world',bytes:1024,at:1000,reason:'manual'}];
     await navigate('backups'); await wait(1550);
-    check(visible(get('backupWorld')) && !visible(get('worldForm')), '备份与维护应只显示对应的控件');
+    check(visible(get('backupWorld')) && !visible(get('maintenanceCard')) && !visible(get('worldForm')), '备份页只展示备份控件');
+    const restore = get('backupList').querySelector('button.ghost');
+    check(restore?.textContent === '恢复' && getComputedStyle(restore).whiteSpace === 'nowrap' &&
+      restore.getBoundingClientRect().right <= restore.closest('td').getBoundingClientRect().right + 1,'行尾应完整显示恢复按钮');
     get('backupWorld').click();
     check(get('confirmDialog').open, '备份前应说明在线保存影响'); get('confirmAccept').click(); await wait(10);
     check(get('backupWorld').getAttribute('aria-busy')==='true','提交期间应显示进行中');
@@ -178,7 +182,7 @@ async function checkInteractions() {
 }
 
 function fakeManager() {
-  const first = '/test/云杉 A+%', other = '/test/矿镇 B';
+  const first = '/test/' + '服务端目录/'.repeat(12) + '云杉 A+%', other = '/test/矿镇 B';
   const stored = JSON.parse(sessionStorage.getItem('mockInstances') || 'null') || {active:'', profiles:{
     [other]:{dir:other,entry:'run.sh',entries:['run.sh'],name:'矿镇',packName:'',packVersion:'',confirmed:true}
   }};
@@ -235,6 +239,12 @@ async function checkInstances() {
       check(get('instanceFeedback').textContent.includes('找不到') && get('instanceDir').value.endsWith('不存在'),'错误应保留目录');
       get('instanceDir').value=first; get('inspectInstance').click(); await wait(20);
       check(!get('manualEntryLabel').hidden && !get('instanceProfile').hidden && !events.some(e=>e.url.endsWith('/select')),'缺少识别信息应允许手填并等待确认');
+      const path = get('inspectedDir'), prefix = path.firstElementChild, choose = get('chooseAgain');
+      const tail = document.createRange(), text = path.lastElementChild.firstChild;
+      tail.setStart(text,text.length - 1); tail.setEnd(text,text.length);
+      check(path.title === first && prefix.scrollWidth > prefix.clientWidth && getComputedStyle(prefix).textOverflow === 'ellipsis' &&
+        tail.getBoundingClientRect().right <= path.getBoundingClientRect().right + 1 && getComputedStyle(choose).whiteSpace === 'nowrap',
+        '长路径应在中间省略，保留末尾，重选目录保持单行');
       get('manualEntry').value='start.sh'; get('instanceName').value='模拟失败'; get('instancePack').value='稻谷'; get('instancePackVersion').value='2.0';
       get('selectInstance').click(); await wait(20);
       check(get('instanceFeedback').textContent.includes('入口暂时不可用') && get('instancePackVersion').value==='2.0','提交失败应保留编辑');

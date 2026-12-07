@@ -168,8 +168,11 @@ if (typeof document !== 'undefined') (() => {
       if (key !== lastList && !menu.matches(':popover-open')) {
         lastList = key;
         const rows = [...plans.map(([p,a]) => pendingRow(p,a)),...d.tasks.map(t => taskRow(t,now))];
-        byId('scheduleRows').replaceChildren(...rows);
+        const list = byId('scheduleRows');
+        list.replaceChildren(...rows);
+        list.dataset.maintenance = plans.find(([,action]) => action === 'cancel-empty-restart')?.[0].id || '';
         byId('scheduleEmpty').hidden = Boolean(rows.length); byId('scheduleTable').hidden = !rows.length;
+        if (panelData) drawMaintenancePlan(panelData);
       }
     } catch (error) { if (!req.signal.aborted) setText('scheduleStatus',error.message); }
     finally { if (reading === req && current()) poll = setTimeout(load,5000); }

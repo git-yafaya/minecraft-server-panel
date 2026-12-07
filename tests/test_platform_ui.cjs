@@ -168,22 +168,87 @@ test('计划的未来操作按能力筛选，立即执行还核对受管进程�
   await refresh(); assert.equal(byId('scheduleEmptyOption').hidden,true); assert.equal(byId('saveSchedule').disabled,false);
 });
 
-test('恢复点显示所含维度，旧格式仍显示存档名，裸服在线可安排空服维护', () => {
+test('备份页保留独立恢复按钮和空服备份，空服维护入口属于计划页', () => {
   const {ctx,data,load,byId} = page('paper');
   load('world');
-  Object.assign(data,{emptyBackup:{phase:'idle'},maintenance:{phase:'idle'},backups:{points:[
+  const views = web('index.html').split(/<section\b[^>]* data-views="([^"]+)"[^>]*>/);
+  const backups = views[views.indexOf('backups') + 1], schedules = views[views.indexOf('schedules') + 1];
+  assert.match(backups,/<th\b[^>]*class="restore-cell"[^>]*aria-label="[^"]+"[^>]*><\/th>/);
+  assert.doesNotMatch(backups,/id="maintenanceCard"/);
+  assert.match(schedules,/id="maintenanceCard"/);
+  Object.assign(data,{emptyBackup:{phase:'idle'},backups:{points:[
     {id:'split',world:'world',at:1000,reason:'manual',bytes:1024,dimensions:['主世界','下界','末地']},
     {id:'old',world:'旧世界',at:0,reason:'manual',bytes:512}
   ]}});
-  ctx.drawBackupsPage(data);
+  byId('workspace').dataset.view = 'backups';
+  ctx.paintWorldViews();
   const [split, old] = byId('backupList').children;
   assert.equal(split.cells[1].textContent,'world · 主世界、下界、末地');
   assert.equal(old.cells[1].textContent,'旧世界');
-  assert.equal(split.cells[4].firstElementChild.dataset.point,'split');
-  for (const id of ['scheduleBackup','planMaintenance','backupWorld']) assert.equal(byId(id).hidden,false,id);
-  data.game.online = data.game.processActive = false; ctx.drawBackupsPage(data);
-  for (const id of ['scheduleBackup','planMaintenance']) assert.equal(byId(id).hidden,true,id);
+  const restore = split.cells.at(-1).firstElementChild;
+  assert.equal(restore.textContent,'恢复'); assert.equal(restore.className,'ghost');
+  assert.equal(restore.dataset.point,'split'); assert.match(restore.getAttribute('aria-label'),/world/);
+  for (const id of ['scheduleBackup','backupWorld']) assert.equal(byId(id).hidden,false,id);
+  data.game.online = data.game.processActive = false; ctx.paintWorldViews();
+  assert.equal(byId('scheduleBackup').hidden,true);
   assert.equal(byId('backupWorld').hidden,false);
+});
+
+test('计划页能安排一次空服重启、在等待行取消，停服和无能力时不提供创建操作', async () => {
+  const {ctx,data,caps,load,byId} = page('paper');
+  load('world','schedules');
+  byId('workspace').dataset.view = 'schedules';
+  data.maintenance = {phase:'idle'};
+  const requests = [], button = byId('planMaintenance');
+  ctx.panelRequest = async () => ({ok:true,json:async () => ({now:'2026-12-07T09:00:00Z',tasks:[],maintenance:data.maintenance})});
+  ctx.confirmAction = async () => true;
+  ctx.notice = () => {};
+  ctx.submitWorld = async body => {
+    requests.push([body.action,body.current]);
+    data.maintenance = {id:'job',phase:'waiting',message:'等待玩家离开'};
+    ctx.paintWorldViews();
+    assert.equal(byId('maintenanceCard').hidden,false);
+    assert.equal(byId('cancelMaintenance').dataset.ticket,'job');
+    return true;
+  };
+  ctx.postAction = async body => {
+    requests.push([body.action,body.id]);
+    data.maintenance = {phase:'cancelled',message:'本次计划已取消'};
+    return {};
+  };
+  ctx.paintWorldViews();
+  assert.equal(button.hidden,false); assert.equal(button.disabled,false);
+  await button.onclick({currentTarget:button});
+  await new Promise(setImmediate);
+  const [row] = byId('scheduleRows').children;
+  assert.equal(row.cells[3].textContent,'仅此一次'); assert.equal(row.cells[4].textContent,'等待玩家离开');
+  assert.equal(byId('maintenanceCard').hidden,true);
+  await row.cells.at(-1).firstElementChild.onclick();
+  await new Promise(setImmediate);
+  ctx.paintWorldViews();
+  assert.deepEqual(requests,[['schedule-empty-restart','world'],['cancel-empty-restart','job']]);
+  assert.equal(byId('scheduleRows').children.length,0); assert.equal(button.hidden,false);
+  data.game.online = data.game.processActive = false; ctx.paintWorldViews();
+  assert.equal(button.hidden,true);
+  caps.players = false; ctx.paintWorldViews();
+  assert.equal(byId('maintenanceCard').hidden,true);
+});
+
+test('确认接入保存完整路径提示，重选目录沿用完整输入', () => {
+  const {ctx,load,run,byId,make} = page('fabric');
+  load('instances');
+  run('registry = {canBrowse:false}');
+  ctx.Option = function(label,value) { return Object.assign(make('option',label),{value}); };
+  const entry = byId('instanceEntry'); entry.add = item => entry.append(item); entry.selectedOptions = [];
+  for (const dir of ['/test/短路径','C:\\' + '很长的目录📁\\'.repeat(12) + 'Fabric 测试服']) {
+    ctx.showInstanceProfile({dir,entries:['start.sh']});
+    const path = byId('inspectedDir');
+    assert.equal(path.title,dir);
+    assert.equal(path.children.map(part => part.textContent).join(''),dir);
+    byId('chooseAgain').onclick();
+    assert.equal(byId('instanceDir').value,dir);
+    assert.equal(byId('chooseInstance').hidden,false);
+  }
 });
 
 test('Paper 和 Fabric 的命令通过相同发送入口进入上下键历史，快捷查询保留输入草稿', async () => {

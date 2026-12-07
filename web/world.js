@@ -350,7 +350,7 @@ function drawRecoveryPoints(points) {
     if (!row) {
       row = make('tr');
       row.append(make('td',undefined,'backup-time'),make('td'),make('td'),make('td'),make('td',undefined,'restore-cell'));
-      const button = make('button','恢复…','ghost');
+      const button = make('button','恢复','ghost');
       button.type = 'button';
       button.dataset.point = point.id;
       row.cells[4].append(button);
@@ -369,7 +369,7 @@ function drawRecoveryPoints(points) {
 }
 
 function drawBackupsPage(data) {
-  const {world, game, maintenance, emptyBackup} = data;
+  const {world, game, emptyBackup} = data;
   const supported = hasCapability('worlds'), busy = pendingWorld || world.busy;
   const liveHint = gameEditHint(game), canBackup = connected && supported && (!game.processActive || !liveHint);
   const phase = emptyBackup?.phase, queued = ['waiting','countdown','backing-up'].includes(phase);
@@ -383,15 +383,6 @@ function drawBackupsPage(data) {
   showWorldAction('scheduleBackup',canSchedule && Boolean(emptyBackup) && !queued,busy);
   showWorldAction('cancelBackup',connected && queued && phase !== 'backing-up',pendingWorld);
   byId('cancelBackup').dataset.ticket = emptyBackup?.id || '';
-
-  const maintenanceQueued = ['waiting','countdown','restarting'].includes(maintenance?.phase);
-  byId('maintenanceCard').hidden = !maintenanceQueued && (!supported || !hasCapability('players'));
-  const maintenanceHint = !connected ? liveHint : maintenance?.phase !== 'idle' ? maintenance?.message :
-    liveHint || '连续空服 60 秒后保存并重启。玩家加入会重新计时。';
-  worldMessage('maintenanceStatus', maintenanceHint || '正在读取维护计划…');
-  showWorldAction('planMaintenance',canSchedule && Boolean(maintenance) && !maintenanceQueued,busy);
-  showWorldAction('cancelMaintenance',connected && maintenanceQueued && maintenance.phase !== 'restarting',pendingWorld);
-  byId('cancelMaintenance').dataset.ticket = maintenance?.id || '';
 
   if (backupWorldName !== world.name) { backupWorldName = world.name; backupSnapshot = undefined; }
   if (Object.hasOwn(data,'backups')) backupSnapshot = data.backups;
@@ -410,6 +401,21 @@ function drawBackupsPage(data) {
   worldMessage('restoreHint', supported && !restore ? '此平台支持创建备份。需要恢复时，请停服并手动解压所选恢复点。' : '');
 }
 
+function drawMaintenancePlan({maintenance, world, game}) {
+  const supported = hasCapability('worlds') && hasCapability('players');
+  const waiting = ['waiting','countdown'].includes(maintenance?.phase), restarting = maintenance?.phase === 'restarting';
+  const liveHint = gameEditHint(game);
+  // 等待行出现后由它接管取消操作；任务表未载入时也能取消当前计划。
+  const listed = waiting && byId('scheduleRows').dataset.maintenance === maintenance.id;
+  byId('maintenanceCard').hidden = listed || (!supported && !waiting && !restarting);
+  const hint = !connected ? liveHint : maintenance?.phase !== 'idle' ? maintenance?.message :
+    liveHint || '连续空服 60 秒后保存并重启一次。玩家加入会重新计时。';
+  worldMessage('maintenanceStatus',hint || '正在读取维护计划…');
+  showWorldAction('planMaintenance',supported && !liveHint && Boolean(maintenance) && !waiting && !restarting,pendingWorld || world.busy);
+  showWorldAction('cancelMaintenance',connected && waiting,pendingWorld);
+  byId('cancelMaintenance').dataset.ticket = maintenance?.id || '';
+}
+
 const planActions = [
   ['scheduleBackup','schedule-empty-backup','等空服再备份？','最后一位玩家离开满 60 秒后，自动创建一次恢复点。','安排空服备份'],
   ['cancelBackup','cancel-empty-backup','取消空服备份？','本次等待中的备份计划将结束。','取消计划'],
@@ -421,7 +427,7 @@ for (const [id, action, title, message, accept] of planActions) {
     const button = event.currentTarget, body = {action,current:panelData?.world.name,id:button.dataset.ticket};
     if (button.disabled || button.hidden || !body.current || !await confirmAction(title,message,accept)) return;
     if (body.id !== button.dataset.ticket || button.hidden) { notice('计划已变化，请重新确认。',true); return; }
-    await submitWorld(body,button);
+    if (await submitWorld(body,button) && byId('workspace').dataset.view === 'schedules') window.updateScheduleView?.();
   };
 }
 byId('backupWorld').onclick = async event => {
@@ -488,5 +494,6 @@ function paintWorldViews() {
   }
   if (view === 'world') drawWorldPage(panelData);
   if (view === 'backups') drawBackupsPage(panelData);
+  if (view === 'schedules') drawMaintenancePlan(panelData);
   if (view === 'settings') drawExtensions(panelData);
 }
