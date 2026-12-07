@@ -35,6 +35,10 @@ go_license="$goroot/LICENSE"
 if [[ ! -f $go_license ]]; then go_license="$goroot/../LICENSE"; fi
 install -m 644 "$go_license" "$folder/licenses/Go.txt"
 install -m 644 "$(go list -m -f '{{.Dir}}' github.com/mattn/go-sqlite3)/LICENSE" "$folder/licenses/go-sqlite3.txt"
+install -m 644 "$(go list -m -f '{{.Dir}}' github.com/pelletier/go-toml/v2)/LICENSE" "$folder/licenses/go-toml.txt"
+yaml_dir=$(go list -m -f '{{.Dir}}' go.yaml.in/yaml/v3)
+install -m 644 "$yaml_dir/LICENSE" "$folder/licenses/yaml.txt"
+install -m 644 "$yaml_dir/NOTICE" "$folder/licenses/yaml-NOTICE.txt"
 archive="MC-Server-Panel-$platform-$arch.zip"
 if [[ $(uname -s) == Darwin ]]; then
   LC_ALL=en_US.UTF-8 /usr/bin/tar --format zip --no-mac-metadata -cf "$stage/$archive" -C "$stage" MC-Server-Panel

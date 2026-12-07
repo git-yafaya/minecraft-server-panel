@@ -18,6 +18,8 @@
   <script defer src="/config.js"></script>
   <script defer src="/workspace.js"></script>
   <script defer src="/dashboard.js"></script>
+  <script defer src="/addons.js"></script>
+  <link rel="stylesheet" href="/addons.css">
   <script defer src="/routes.js"></script>
   <script defer src="/monitor.js"></script>
 </head>
@@ -50,6 +52,7 @@
     <a href="#console"><svg class="ui-icon" aria-hidden="true"><use href="#i-console"></use></svg><span>控制台</span></a>
     <a href="#players" data-capability="players operators" id="playersNav"><svg class="ui-icon" aria-hidden="true"><use href="#i-players"></use></svg><span>玩家</span></a>
     <a href="#world" data-capability="worlds startup rules chunky properties"><svg class="ui-icon" aria-hidden="true"><use href="#i-world"></use></svg><span>世界</span></a>
+    <a href="#addons" id="addonsNav" data-capability="addons"><svg class="ui-icon" aria-hidden="true"><use href="#i-server"></use></svg><span>模组</span></a>
     <a href="#backups" data-capability="worlds"><svg class="ui-icon" aria-hidden="true"><use href="#i-backups"></use></svg><span>备份</span></a>
     <a href="#performance"><svg class="ui-icon" aria-hidden="true"><use href="#i-performance"></use></svg><span>性能</span></a>
     <a href="#settings"><svg class="ui-icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>设置</span></a>
@@ -404,6 +407,24 @@
     <span id="worldDraftStatus" role="status"></span>
     <div class="row"><button type="button" id="discardWorld" class="ghost">放弃</button><button type="submit" form="worldForm" id="saveWorld" class="primary">保存</button></div>
   </div>
+</section>
+
+<section class="stack addons-view" data-views="addons" aria-label="模组与插件" hidden>
+  <div class="segments players-tabs" id="addonKinds" role="group" aria-label="文件类别" hidden>
+    <button type="button" value="mods" aria-pressed="true">模组</button><button type="button" value="plugins" aria-pressed="false">插件</button>
+  </div>
+  <section class="card stack" id="addonDrop">
+    <div class="addon-toolbar"><label class="addon-search"><span class="sr-only">按名称、ID 或文件名搜索</span><input type="search" id="addonSearch" placeholder="搜索名称、ID 或文件名" autocomplete="off"></label>
+      <span class="hint" id="addonCount"></span><div class="row"><button type="button" id="addonUpload" class="secondary">上传</button>
+      <input type="file" id="addonFiles" multiple accept=".jar" hidden>
+      <button type="button" id="addonCheck" class="secondary">检查更新</button><button type="button" id="addonUpdateAll" class="secondary" hidden>全部更新</button></div>
+    </div>
+    <p class="hint" id="addonStatus" role="status"></p>
+    <ul class="addon-results" id="addonResults" aria-live="polite" hidden></ul>
+    <table class="addon-table monitor-table"><thead><tr><th scope="col">名称与版本</th><th scope="col">适用端</th><th class="numeric" scope="col">大小</th><th scope="col">启用</th><th scope="col" aria-label="文件操作"></th></tr></thead><tbody id="addonRows"></tbody></table>
+  </section>
+  <div id="addonMenu" class="player-row-menu" role="menu" aria-label="文件操作" popover="auto"><button role="menuitem" type="button" id="addonDetails">查看详情</button><button role="menuitem" type="button" id="addonTrash">移到废纸篓</button></div>
+  <dialog id="addonDetail" closedby="any" aria-labelledby="addonTitle"><div class="card-head"><h2 id="addonTitle"></h2><button class="ghost" type="button" id="addonClose">关闭</button></div><p id="addonDescription"></p><dl class="about-data" id="addonInfo"></dl></dialog>
 </section>
 
 <section class="stack backup-view" data-views="backups" aria-label="存档备份" hidden>

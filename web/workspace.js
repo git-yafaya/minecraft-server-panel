@@ -5,6 +5,7 @@ const viewLinks = [...document.querySelectorAll('.view-nav a')];
 const editionNames = {java:'Java 版', bedrock:'基岩版', custom:'自定义程序'};
 let profile, profileKey;
 function hasCapability(key) {
+  if (key === 'addons') return addonKindsFor(panelData?.identity?.platform).length > 0;
   if (key === 'operators') return profile === null || profile?.edition === 'java';
   return profile === null || profile?.capabilities?.[key] === true;
 }
@@ -30,9 +31,11 @@ function setPath(id, path) {
   };
 }
 function applyProfile(next) {
-  const key = JSON.stringify(next ?? null);
+  const kinds = addonKindsFor(panelData?.identity?.platform);
+  const key = JSON.stringify([next ?? null, kinds]);
   if (key === profileKey) return;
   profileKey = key;
+  byId('addonsNav').querySelector('span').textContent = kinds.length === 2 ? '模组与插件' : kinds[0] === 'plugins' ? '插件' : '模组';
   profile = next ?? null;
   root.dataset.binding = 'ready';
   for (const el of document.querySelectorAll('[data-capability],[data-edition]')) el.toggleAttribute('data-unavailable', !available(el));
@@ -151,6 +154,7 @@ function showView(focus = false) {
   if (hasPanelInstance()) {
     paintWorldControls();
     if (focus && ['world','backups','settings'].includes(view)) refreshState();
+    window.updateAddonView?.();
     window.updateDashboardView?.();
     window.updateMonitorView?.();
     window.updatePlayerHistory?.();

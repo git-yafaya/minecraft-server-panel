@@ -339,7 +339,7 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 
 func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p.serveConfig(w, r) {
+		if p.serveAddons(w, r) || p.serveConfig(w, r) {
 			return
 		}
 		h := w.Header()

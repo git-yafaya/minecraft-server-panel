@@ -211,6 +211,7 @@ async function poll() {
     }
     drawActivity();
     drawDashboard(data, entries);
+    window.paintAddonControls?.();
     window.paintListControls?.();
     cursor = log.cursor;
   } catch (error) {
@@ -224,6 +225,7 @@ async function poll() {
     setText('connectionIssue', '暂时无法读取服务端状态，将自动重试。' + (error instanceof TypeError || error instanceof SyntaxError ? '' : error.message));
     byId('status').classList.remove('up','busy');
     drawDashboard(null, entries);
+    window.paintAddonControls?.();
     window.paintListControls?.();
     paintWorldControls();
     byId('newRank').disabled = true;

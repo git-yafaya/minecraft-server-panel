@@ -25,6 +25,7 @@ import (
 type object = map[string]any
 
 type panel struct {
+	addons          addonCache
 	game            string
 	instanceProfile *instanceProfile
 	database        string
