@@ -22,10 +22,23 @@ type serverCapabilities struct {
 	Restore       bool `json:"restore"`
 }
 type serverCompatibility struct {
-	Edition      string             `json:"edition"`
-	Entry        string             `json:"entry"`
-	WorldReason  string             `json:"worldReason,omitempty"`
-	Capabilities serverCapabilities `json:"capabilities"`
+	Edition          string             `json:"edition"`
+	Entry            string             `json:"entry"`
+	WorldReason      string             `json:"worldReason,omitempty"`
+	Capabilities     serverCapabilities `json:"capabilities"`
+	beforeFirstStart bool
+}
+
+func (p *panel) beforeFirstWorld(name string) bool {
+	if p.instanceProfile == nil || !p.instanceProfile.Confirmed || !localWorldName(name) || p.pendingWorldRestore() != nil {
+		return false
+	}
+	for _, path := range []string{"level.dat", name, name + "_nether", name + "_the_end"} {
+		if _, err := os.Lstat(filepath.Join(p.game, path)); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *panel) serverEdition() string {
@@ -92,7 +105,13 @@ func (p *panel) compatibilityFor(settings map[string]string, build serverBuild) 
 	}
 	a.Worlds = c.WorldReason == ""
 	a.Restore = a.Worlds && runtime.GOOS != "windows"
-	a.Startup = localWorldName(settings["name"]) && settings["view"] != "" && settings["simulation"] != "" && exists(filepath.Join(p.game, settings["name"], "level.dat"))
+	if a.Properties && localWorldName(settings["name"]) {
+		_, err := requireFolder(filepath.Join(p.game, settings["name"]))
+		a.Startup = err == nil
+	}
+	if !a.Startup && a.Properties && p.beforeFirstWorld(settings["name"]) {
+		c.beforeFirstStart, a.Startup = true, true
+	}
 	a.RoutesProbe = a.Players
 	bridge := func(script, snapshot string) bool {
 		return exists(filepath.Join(p.game, "kubejs/server_scripts", script)) || exists(filepath.Join(p.game, "local", snapshot))
@@ -169,7 +188,9 @@ func (p *panel) checkAction(action string) error {
 		allowed = a.Ranks
 	case "start-chunky", "cancel-chunky":
 		allowed = a.Chunky
-	case "save-startup", "save-distances":
+	case "save-distances":
+		allowed = a.Startup && !c.beforeFirstStart
+	case "save-startup":
 		allowed = a.Startup
 	}
 	if !allowed {

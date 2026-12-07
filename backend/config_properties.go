@@ -307,7 +307,7 @@ func savePropertyFile(root *os.Root, doc propertyFile, updates, allowNew map[str
 	if err != nil || bytes.Equal(next, doc.raw) {
 		return err
 	}
-	if err = previousProperties(root, doc.raw); err != nil {
+	if err = previousConfig(root, "server.properties", doc.raw); err != nil {
 		return err
 	}
 	return replaceConfigFile(root, "server.properties", doc.raw, next, false)

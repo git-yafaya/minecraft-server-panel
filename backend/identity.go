@@ -225,7 +225,7 @@ func (b *serverBuild) readFML(text string) {
 	}
 }
 
-func (p *panel) launchScriptText() string {
+func (p *panel) launchScriptName() string {
 	name := "run.sh"
 	if control, ok := p.control.(*localGame); ok {
 		name = ""
@@ -246,6 +246,11 @@ func (p *panel) launchScriptText() string {
 			}
 		}
 	}
+	return name
+}
+
+func (p *panel) launchScriptText() string {
+	name := p.launchScriptName()
 	if name == "" {
 		return ""
 	}

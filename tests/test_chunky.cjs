@@ -142,3 +142,22 @@ test('saving rules and startup confirms rules first and preserves the startup dr
     }
   }
 });
+
+test('首次开服前只保存内存，已有存档的属性编辑也不会带入过期的区块距离', () => {
+  const {ctx, data, byId} = worldEditorFixture();
+  ctx.profile = {edition:'java',capabilities:{properties:true}};
+  byId('heapMax').value = 3;
+  data.world.beforeFirstStart = true;
+  data.world.view = data.world.simulation = '';
+  data.game.online = data.game.processActive = false;
+  const fresh = ctx.worldSavePlan().startup;
+  assert.equal(fresh.heap.maxMiB, 3072);
+  assert.equal(fresh.beforeFirstStart, true);
+  assert.equal(Object.hasOwn(fresh, 'view'), false);
+  data.world.beforeFirstStart = false;
+  data.world.view = '8';
+  data.world.simulation = '6';
+  const existing = ctx.worldSavePlan().startup;
+  assert.equal(existing.fromOffline, true);
+  assert.equal(Object.hasOwn(existing, 'simulation'), false);
+});

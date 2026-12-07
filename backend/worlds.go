@@ -1,12 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,59 +56,6 @@ func (p *panel) folder(expected string) (string, error) {
 	return folder, err
 }
 
-var heapLine = regexp.MustCompile(`^([ \t]*)-Xm([sx])(\d+)([MmGg])([ \t]*(?:#[^\r\n]*)?)(\r?)$`)
-
-type heapConfig struct {
-	Initial int `json:"initialMiB"`
-	Max     int `json:"maxMiB"`
-}
-
-func heapFile(text string, change *heapConfig) (heapConfig, string, error) {
-	var h heapConfig
-	seen := map[string]bool{}
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		before, _, _ := strings.Cut(line, "#")
-		if !strings.Contains(before, "-Xms") && !strings.Contains(before, "-Xmx") {
-			continue
-		}
-		m := heapLine.FindStringSubmatch(line)
-		if m == nil || seen[m[2]] {
-			return h, "", invalid("请将 -Xms 和 -Xmx 各写一行，单位使用 M 或 G")
-		}
-		seen[m[2]] = true
-		n, e := strconv.Atoi(m[3])
-		if e != nil || n > int(^uint(0)>>1)/1024 {
-			return h, "", invalid("启动内存数值过大，请调小后重试")
-		}
-		if strings.EqualFold(m[4], "G") {
-			n *= 1024
-		}
-		if m[2] == "s" {
-			h.Initial = n
-			if change != nil {
-				n = change.Initial
-			}
-		} else {
-			h.Max = n
-			if change != nil {
-				n = change.Max
-			}
-		}
-		if change != nil {
-			unit := "M"
-			if n%1024 == 0 {
-				n /= 1024
-				unit = "G"
-			}
-			lines[i] = m[1] + "-Xm" + m[2] + strconv.Itoa(n) + unit + m[5] + m[6]
-		}
-	}
-	if len(seen) != 2 {
-		return h, "", invalid("请检查 user_jvm_args.txt 中的 -Xms 和 -Xmx")
-	}
-	return h, strings.Join(lines, "\n"), nil
-}
 func (p *panel) checkedHeap(v any) (*heapConfig, error) {
 	m, _ := v.(object)
 	i, ok := integer(m["initialMiB"])
@@ -471,15 +418,9 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 	if e != nil {
 		return e
 	}
-	path := filepath.Join(p.game, "user_jvm_args.txt")
-	var old []byte
-	var updated string
+	var file startupHeap
 	if heap != nil {
-		old, e = os.ReadFile(path)
-		if e != nil {
-			return e
-		}
-		_, updated, e = heapFile(string(old), heap)
+		file, e = p.readStartupHeap(heap)
 		if e != nil {
 			return e
 		}
@@ -496,38 +437,42 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 		return e
 	}
 	wrote := false
+	var stopAttempt func() error
 	apply := func() error {
-		if heap != nil && updated != string(old) {
-			now, e := os.ReadFile(path)
-			if e != nil {
-				return e
-			}
-			if string(now) != string(old) {
-				return errors.New("启动参数已变化，请刷新后重试")
-			}
-			if e = atomicWrite(path, []byte(updated)); e != nil {
+		if heap != nil && !bytes.Equal(file.before, file.next) {
+			if e := p.writeHeap(file, false); e != nil {
 				return e
 			}
 			wrote = true
 		}
-		if e := p.properties(updates); e != nil {
-			return e
+		if len(updates) != 0 {
+			if e := p.properties(updates); e != nil {
+				return e
+			}
 		}
 		p.setProgress("正在载入 " + name)
-		return p.launchWorld(folder)
+		stopAttempt, e = p.launchWorldAttempt(folder)
+		return e
 	}
 	if cause := apply(); cause != nil {
+		if stopAttempt != nil {
+			if err := stopAttempt(); err != nil {
+				return errors.Join(cause, err)
+			}
+		}
 		pid, probeErr := p.runtimePID(folder)
 		if probeErr != nil || pid != "" {
 			return cause
 		}
 		if wrote {
-			if e = atomicWrite(path, old); e != nil {
+			if e = p.writeHeap(file, true); e != nil {
 				return errors.Join(cause, e)
 			}
 		}
-		if e = p.properties(map[string]string{"view-distance": previous["view"], "simulation-distance": previous["simulation"]}); e != nil {
-			return errors.Join(cause, e)
+		if len(updates) != 0 {
+			if e = p.properties(map[string]string{"view-distance": previous["view"], "simulation-distance": previous["simulation"]}); e != nil {
+				return errors.Join(cause, e)
+			}
 		}
 		if offline {
 			return wrap("启动失败，已恢复原配置", cause)

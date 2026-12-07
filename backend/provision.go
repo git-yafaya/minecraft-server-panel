@@ -189,7 +189,28 @@ func (c createServer) writeConfig(dir, java string, args []string) error {
 		return invalid("请先阅读并同意 Minecraft EULA")
 	}
 	home := filepath.Dir(filepath.Dir(java))
-	script := "#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\nJAVA_HOME=${JAVA_HOME:-" + launchArgument(home) + "}\nexec \"$JAVA_HOME/bin/java\"" + fmt.Sprintf(" -Xms1G -Xmx%dG", c.MemoryGiB)
+	script := "#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\nJAVA_HOME=${JAVA_HOME:-" + launchArgument(home) + "}\nexec \"$JAVA_HOME/bin/java\""
+	if c.Type == "neoforge" {
+		root, err := configRoot(dir)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		raw, err := readConfigFile(root, heapArgsName)
+		if err != nil {
+			return err
+		}
+		heap := heapConfig{1024, c.MemoryGiB * 1024}
+		_, next, err := heapFile(string(raw), &heap, &heap)
+		if err != nil {
+			return fmt.Errorf("%s：%w", heapArgsName, err)
+		}
+		if err = replaceConfigFile(root, heapArgsName, raw, []byte(next), false); err != nil {
+			return err
+		}
+	} else {
+		script += fmt.Sprintf(" -Xms1G -Xmx%dG", c.MemoryGiB)
+	}
 	for _, arg := range args {
 		script += " " + launchArgument(arg)
 	}

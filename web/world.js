@@ -124,7 +124,7 @@ function paintWorldDraft() {
   worldForm.dataset.dirty = String(dirty);
   byId('worldSaveBar').hidden = !dirty && !save.hasAttribute('aria-busy');
   const hint = stale ? '存档已切换，放弃旧草稿后可继续。' : unavailable || !connected ? '有未保存的修改，等待服务端设置就绪。' :
-    needsStartup ? '有未保存的修改，保存后将' + (game.processActive ? '重启。' : '开服。') : '有未保存的修改';
+    needsStartup && !world.beforeFirstStart ? '有未保存的修改，保存后将' + (game.processActive ? '重启。' : '开服。') : '有未保存的修改';
   setText('worldDraftStatus',dirty ? hint : '');
   byId('discardWorld').disabled = Boolean(pendingWorld);
   save.disabled = !dirty || stale || unavailable || !connected || Boolean(pendingWorld || world.busy) ||
@@ -156,7 +156,7 @@ function drawWorldPage({world, game, chunky}) {
   }
   const canStartOffline = !game.processActive && world.heap && connected;
   const startupHint = canStartOffline ? '' : liveHint;
-  const heapHint = !connected ? liveHint : !world.heap ? '请检查 user_jvm_args.txt 中的 -Xms 和 -Xmx。' : startupHint;
+  const heapHint = !connected ? liveHint : !world.heap ? world.heapIssue || '等待读取启动内存。' : startupHint;
   worldFieldset('heapFields','heapStatus',heapHint,busy || stale);
   worldFieldset('distances','distanceStatus',startupHint,busy || stale);
   byId('worldDistanceCard').hidden = hasGenericProperties();
@@ -172,7 +172,12 @@ function drawWorldPage({world, game, chunky}) {
 }
 
 function startupRequest(world, game) {
-  const body = {action:'save-distances',current:world.name,view:hasGenericProperties() ? Number(world.view) : byId('viewDistance').valueAsNumber,simulation:hasGenericProperties() ? Number(world.simulation) : byId('simulationDistance').valueAsNumber};
+  const body = {action:'save-distances',current:world.name};
+  if (!hasGenericProperties() && world.view && world.simulation) {
+    body.view = byId('viewDistance').valueAsNumber;
+    body.simulation = byId('simulationDistance').valueAsNumber;
+  }
+  if (world.beforeFirstStart) body.beforeFirstStart = true;
   if (world.heap) Object.assign(body, {action:'save-startup',fromOffline:!game.processActive,heap:{
     initialMiB:Number(worldFieldValue('heapInitial')), maxMiB:Number(worldFieldValue('heapMax'))
   }});
@@ -192,7 +197,7 @@ function worldSavePlan() {
 }
 
 function startupSnapshot({world,game}) {
-  return JSON.stringify([world.name,world.view,world.simulation,world.heap?.initialMiB,world.heap?.maxMiB,game.online,game.processActive,managed(game)]);
+  return JSON.stringify([world.name,world.view,world.simulation,world.heap?.initialMiB,world.heap?.maxMiB,world.beforeFirstStart,game.online,game.processActive,managed(game)]);
 }
 
 async function applyWorldPlan({rules, startup}, snapshot) {
@@ -235,11 +240,13 @@ worldForm.onsubmit = async event => {
   const save = byId('saveWorld');
   if (save.disabled || !worldForm.reportValidity()) return;
   const plan = worldSavePlan(), snapshot = startupSnapshot(panelData);
-  if (plan.startup) {
+  if (plan.startup && !plan.startup.beforeFirstStart) {
     const {current, view, simulation, heap} = plan.startup;
     const offline = !panelData.game.processActive, verb = offline ? '保存并开服' : '保存并重启';
-    const memory = heap ? '，堆内存 ' + heap.initialMiB / 1024 + '–' + heap.maxMiB / 1024 + ' GiB' : '';
-    const message = current + ' 将使用视距 ' + view + '、模拟距离 ' + simulation + memory + '。' +
+    const settings = [];
+    if (view != null) settings.push('视距 ' + view + '、模拟距离 ' + simulation);
+    if (heap) settings.push('堆内存 ' + heap.initialMiB / 1024 + '–' + heap.maxMiB / 1024 + ' GiB');
+    const message = current + ' 将使用' + settings.join('，') + '。' +
       (plan.rules ? '先保存游戏规则，再应用启动设置。' : '') + (offline ? '保存后将开服。' : '在线玩家会断开连接。');
     if (!await confirmAction(verb + '？', message, verb, {danger:!offline})) return;
   }

@@ -178,7 +178,7 @@ func TestPowerStartupRollbackAndStaleWorld(t *testing.T) {
 		t.Fatal("partly written properties")
 	}
 	for _, text := range []string{"-Xms2G\n-Xmx2G\n-Xmx4G", "-Xms4G -Xmx4G", "-Xms4096\n-Xmx4G"} {
-		if _, _, e := heapFile(text, nil); e == nil {
+		if _, _, e := heapFile(text, nil, nil); e == nil {
 			t.Fatal(text)
 		}
 	}

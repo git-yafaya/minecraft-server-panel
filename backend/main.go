@@ -194,10 +194,11 @@ func (p *panel) state(q url.Values) (object, error) {
 	game["processActive"], game["performance"] = active, performance
 	world["heap"] = nil
 	if compat.Capabilities.Startup {
-		if b, e := os.ReadFile(filepath.Join(p.game, "user_jvm_args.txt")); e == nil {
-			if h, _, e := heapFile(string(b), nil); e == nil {
-				world["heap"] = h
-			}
+		world["beforeFirstStart"] = compat.beforeFirstStart
+		if h, err := p.readStartupHeap(nil); err == nil {
+			world["heap"] = h.values
+		} else {
+			world["heapIssue"] = err.Error()
 		}
 	}
 	world["hostMiB"], world["rules"], world["busy"], world["progress"] = p.hostMiB, reading.Rules, p.busy(), p.getProgress()
@@ -292,9 +293,12 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 	case "save-rules":
 		return 200, "游戏规则已生效并保存", p.saveRules(b)
 	case "save-startup", "save-distances":
-		updates, e := distances(b)
-		if e != nil {
-			return 0, "", e
+		var updates map[string]string
+		var e error
+		if action == "save-distances" || b["view"] != nil || b["simulation"] != nil {
+			if updates, e = distances(b); e != nil {
+				return 0, "", e
+			}
 		}
 		var heap *heapConfig
 		offline := false
@@ -303,6 +307,9 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 			heap, e = p.checkedHeap(b["heap"])
 			if e != nil {
 				return 0, "", e
+			}
+			if b["beforeFirstStart"] == true {
+				return queue("正在保存启动内存", func() error { return p.saveFirstHeap(name, heap) })
 			}
 			offline = b["fromOffline"] == true
 			msg = "已开始应用启动设置"

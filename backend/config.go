@@ -173,7 +173,7 @@ func replaceConfigFile(root *os.Root, name string, old, data []byte, private boo
 	return root.Rename(tmp, name)
 }
 
-func previousProperties(root *os.Root, raw []byte) error {
+func previousConfig(root *os.Root, filename string, raw []byte) error {
 	const dir = ".mc-panel"
 	if err := root.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
 		return err
@@ -191,7 +191,7 @@ func previousProperties(root *os.Root, raw []byte) error {
 	if err != nil || !os.SameFile(st, actual) {
 		return invalid("备份目录已变化")
 	}
-	const name = "server.properties.bak"
+	name := filename + ".bak"
 	old, err := readConfigFile(backup, name)
 	if err != nil && !os.IsNotExist(err) {
 		return err
