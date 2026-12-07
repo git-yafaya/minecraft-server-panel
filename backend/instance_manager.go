@@ -305,15 +305,8 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 		for dir, session := range m.sessions {
 			o := &session.observed
 			o.mu.Lock()
-			if !o.at.IsZero() {
-				switch {
-				case o.status.Online:
-					states[dir] = "online"
-				case o.active:
-					states[dir] = "starting"
-				case o.probed && o.err == nil:
-					states[dir] = "offline"
-				}
+			if !o.at.IsZero() && o.probed && o.err == nil {
+				states[dir] = o.status.availability(o.active)
 			}
 			o.mu.Unlock()
 		}

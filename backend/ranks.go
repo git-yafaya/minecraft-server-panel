@@ -49,13 +49,17 @@ func (p *panel) readRankBridge(world string, online bool) rankSnapshot {
 	return s
 }
 
-func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot {
-	s := p.readRankBridge(world, online)
+func (p *panel) rankState(world, state string, ops []object) rankSnapshot {
+	s := p.rankDetails(world, state == "online", ops)
 	switch {
 	case s.Ready:
 		s.Message = "FTB Ranks 已连接"
-	case !online:
-		s.Message = "服务端未响应，请在开服后修改指令权限"
+	case state == "offline":
+		s.Message = "开服后可修改指令权限"
+	case state == "starting":
+		s.Message = "开服完成后可修改指令权限"
+	case state == "unresponsive":
+		s.Message = "服务端未响应"
 	case s.World != "":
 		s.Message = "等待服务端同步 FTB Ranks，暂时无法保存"
 	case exists(filepath.Join(p.game, "kubejs/server_scripts/panel_rank_bridge.js")):
@@ -63,6 +67,11 @@ func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot 
 	default:
 		s.Message = "尚未连接 FTB Ranks"
 	}
+	return s
+}
+
+func (p *panel) rankDetails(world string, online bool, ops []object) rankSnapshot {
+	s := p.readRankBridge(world, online)
 	if s.Catalog == nil {
 		s.Catalog = map[string][]string{}
 	}
@@ -96,7 +105,7 @@ func (p *panel) saveRank(b object) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	live := p.rankState(world, p.control.Status().Online, ops)
+	live := p.rankDetails(world, p.control.Status().Online, ops)
 	if !live.Ready || str(b["session"]) != live.Session {
 		return "", errors.New("FTB Ranks 尚未就绪或已重新加载，请重新打开授权窗口")
 	}

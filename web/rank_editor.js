@@ -25,7 +25,7 @@ function drawOps(ops, ranks, world) {
   byId('newRank').type = canRank ? 'submit' : 'button';
   byId('newRank').disabled = rankBusy || !canRank || !ranks.ready;
   const status = !connected ? '面板连接中断' : !canRank ? '指令授权需要 FTB Ranks'
-    : ranks.ready ? 'FTB Ranks 已连接' : panelData.game.online ? '等待权限桥接同步' : '服务端未响应';
+    : ranks.ready ? 'FTB Ranks 已连接' : panelData.game.online ? '等待权限桥接同步' : ranks.message;
   setText('rankStatus', status);
   byId('rankStatus').title = ranks.message || '';
   byId('rankExtensionLink').hidden = !connected || (canRank && ranks.ready);

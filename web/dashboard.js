@@ -112,7 +112,7 @@ function dashboardUptime(seconds) {
       write(unit, suffix);
       const severity = dashboardSeverity(key, raw);
       if (card.dataset.severity !== severity) card.dataset.severity = severity;
-      const noteText = !game ? '未同步' : !game.online ? '' :
+      const noteText = !game ? '未同步' : !game.online ? unavailableGameMessage(game, key === 'players' ? '显示在线玩家' : '显示读数') :
         !valid ? '暂无读数' : plotted ? '' : trendError ? '趋势未同步' : '等待采样';
       write(note, noteText);
       path.ownerSVGElement.toggleAttribute('hidden', !game?.online || !plotted);

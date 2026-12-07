@@ -44,6 +44,32 @@ func TestDashboardRemembersOnlyConfirmedInactiveProcess(t *testing.T) {
 	}
 }
 
+func TestStateDistinguishesStoppedStartingAndUnresponsive(t *testing.T) {
+	p, game := testPanel(t)
+	for _, tc := range []struct {
+		status gameStatus
+		active bool
+		state  string
+		hint   string
+	}{
+		{gameStatus{}, false, "offline", "开服后可修改指令权限"},
+		{gameStatus{Managed: true, AwaitingReady: true}, true, "starting", "开服完成后可修改指令权限"},
+		{gameStatus{Managed: true}, true, "unresponsive", "服务端未响应"},
+		{gameStatus{}, true, "unresponsive", "服务端未响应"},
+		{gameStatus{Online: true, AwaitingReady: true}, true, "online", "尚未连接 FTB Ranks"},
+	} {
+		p.observed = observedGame{folder: game.folder, at: time.Now(), probed: true, active: tc.active, status: tc.status}
+		state, err := p.state(nil)
+		must(t, err)
+		if got := state["game"].(object)["state"]; got != tc.state {
+			t.Errorf("game.state = %v, want %s", got, tc.state)
+		}
+		if got := state["ranks"].(rankSnapshot).Message; got != tc.hint {
+			t.Errorf("%s: ranks.message = %q, want %q", tc.state, got, tc.hint)
+		}
+	}
+}
+
 func TestConfiguredServerIdentity(t *testing.T) {
 	p, _ := testPanel(t)
 	props := filepath.Join(p.game, "server.properties")

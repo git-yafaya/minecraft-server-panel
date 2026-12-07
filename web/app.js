@@ -336,8 +336,8 @@ function paintWorldControls() {
     button.classList.toggle('primary', start && !['backups','schedules'].includes(byId('workspace').dataset.view) && !(byId('workspace').dataset.view === 'world' && hasWorldDraft()));
   }
   const stopping = world.busy && /停服/.test(world.progress);
-  const starting = !stopping && (game.processActive && !game.online || world.busy && /开服|启动|载入/.test(world.progress));
-  const label = stopping ? '停服中' : starting ? '开服中' : game.online ? '运行中' : '已停服';
+  const starting = !stopping && (game.state === 'starting' || world.busy && /开服|启动|载入/.test(world.progress));
+  const label = stopping ? '停服中' : starting ? '开服中' : game.online ? '运行中' : game.processActive ? '服务端未响应' : '已停服';
   setText('status', label);
   byId('status').classList.toggle('up', label === '运行中');
   byId('status').classList.toggle('busy', stopping || starting);

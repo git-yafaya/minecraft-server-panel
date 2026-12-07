@@ -39,8 +39,14 @@ function metricNumber(value, digits = 1) {
   return value.toFixed(digits === 0 && value > 0 && value < 1 ? 1 : digits);
 }
 
+function unavailableGameMessage(game, action) {
+  if (game.state === 'starting') return '开服完成后' + action;
+  if (game.processActive === false) return '开服后' + action;
+  return '服务端未响应';
+}
+
 function emptyRosterMessage(game) {
-  if (!game.online) return '服务端未响应';
+  if (!game.online) return unavailableGameMessage(game, '显示在线玩家');
   if (!Number.isFinite(game.count) || game.count < 0) return '在线人数未知';
   return game.count ? '服务端未返回玩家名' : '暂无在线玩家';
 }

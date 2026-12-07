@@ -135,8 +135,34 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
     assert.equal(card.querySelector('.trend-line').ownerSVGElement.hasAttribute('hidden'),true);
   }
   data.game.online = false;
-  ctx.window.drawDashboard(data,[]);
-  assert.ok(cards.every(c => c.querySelector('strong').textContent === '—'));
+  for (const [state, roster, metric] of [
+    ['offline','开服后显示在线玩家','开服后显示读数'],
+    ['starting','开服完成后显示在线玩家','开服完成后显示读数'],
+    ['unresponsive','服务端未响应','服务端未响应']
+  ]) {
+    Object.assign(data.game,{state,processActive:state !== 'offline'});
+    ctx.window.drawDashboard(data,[]);
+    assert.equal(byId('dashboardPlayerList').querySelector('.dash-empty').textContent,roster);
+    assert.deepEqual(cards.map(c => c.querySelector('.metric-trend span').textContent),[roster,metric,metric,metric]);
+    assert.ok(cards.every(c => c.querySelector('strong').textContent === '—'));
+  }
+});
+
+test('玩家表在人数不变时也会刷新停服、开服中和未响应提示', () => {
+  const {ctx,data,load,byId} = page('paper');
+  load('players');
+  ctx.profile = {edition:'java'};
+  ctx.syncMonitorRows = (list, rows) => list.replaceChildren(...rows);
+  byId('workspace').dataset.view = 'players';
+  Object.assign(data.game,{online:false,count:null});
+  for (const [state, message] of [
+    ['unresponsive','服务端未响应'],['offline','开服后显示在线玩家'],
+    ['starting','开服完成后显示在线玩家'],['unresponsive','服务端未响应']
+  ]) {
+    Object.assign(data.game,{state,processActive:state !== 'offline'});
+    ctx.drawPlayers(data.game);
+    assert.equal(byId('players').firstElementChild.cells[0].textContent,message);
+  }
 });
 
 test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的文件目录与空状态', async () => {

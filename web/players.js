@@ -210,7 +210,9 @@ function drawPlayers(game) {
   if (byId('workspace').dataset.view !== 'players' || byId('onlineCard').hidden) return;
   const network = hasPlayerNetwork();
   const list = byId('players');
-  const key = JSON.stringify([names, network, game.online, game.count, game.limit]);
+  const message = !names.length ? emptyRosterMessage(game) :
+    names.length < game.count ? '仅显示服务端返回的部分玩家' : '';
+  const key = JSON.stringify([names, network, game.online, game.count, game.limit, message]);
   if (key !== rosterKey) {
     rosterKey = key;
     const count = Number.isFinite(game.count) ? String(game.count) : '—';
@@ -219,9 +221,6 @@ function drawPlayers(game) {
     const rows = names.map(name => existing.get(name) || makePlayerRow(name));
     for (const row of rows) row.cells[1].hidden = row.cells[2].hidden = !network;
     for (const th of byId('onlineCard').querySelectorAll('[data-network-column]')) th.hidden = !network;
-    let message = '';
-    if (!names.length) message = emptyRosterMessage(game);
-    else if (names.length < game.count) message = '仅显示服务端返回的部分玩家';
     if (message) {
       const row = make('tr'), cell = make('td', message, 'empty');
       cell.colSpan = network ? 5 : 3;

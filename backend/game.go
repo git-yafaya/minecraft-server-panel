@@ -27,6 +27,7 @@ import (
 
 type gameStatus struct {
 	Online, Managed, PlayersKnown bool
+	AwaitingReady                 bool
 	StartedAt                     int64
 	LastInactiveAtMS              int64
 	Count, Limit                  int
@@ -35,6 +36,20 @@ type gameStatus struct {
 	PublicName                    string
 	CountSource                   string
 }
+
+func (s gameStatus) availability(active bool) string {
+	switch {
+	case s.Online:
+		return "online"
+	case !active:
+		return "offline"
+	case s.AwaitingReady:
+		return "starting"
+	default:
+		return "unresponsive"
+	}
+}
+
 type gameControl interface {
 	Status() gameStatus
 	Holder(string) (string, error)
@@ -222,6 +237,7 @@ func (g *localGame) Status() gameStatus {
 	}
 	status.Managed = r.PID > 0
 	status.StartedAt = r.StartedAt
+	status.AwaitingReady = r.AwaitingReady
 	if !status.Managed {
 		if g.edition != "java" {
 			return status

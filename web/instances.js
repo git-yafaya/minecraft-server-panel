@@ -194,8 +194,8 @@ async function openInstanceMenu(event) {
     const target = byId('recentInstances');
     target.replaceChildren(...data.recent.map(record => {
       const li = make('li'), use = make('button', undefined, 'ghost');
-      const state = record.dir === pageInstance && connected ? (panelData?.game.online ? 'online' : panelData?.game.processActive ? 'starting' : 'offline') : data.states?.[record.dir];
-      const stateText = {online:'运行中',starting:'开服中',offline:'已停服'}[state] || '状态未知';
+      const state = record.dir === pageInstance && connected ? panelData?.game.state : data.states?.[record.dir];
+      const stateText = {online:'运行中',starting:'开服中',offline:'已停服',unresponsive:'服务端未响应'}[state] || '状态未知';
       const dot = make('span', undefined, 'dot'); dot.dataset.state = state || ''; dot.title = stateText;
       const label = make('span',undefined,'instance-label');
       label.append(make('strong',record.name || record.dir));

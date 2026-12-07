@@ -149,7 +149,8 @@ func (p *panel) state(q url.Values) (object, error) {
 		compat.WorldReason = "当前存档正由未接管的进程占用"
 		compat.Capabilities.Worlds, compat.Capabilities.Restore = false, false
 	}
-	game := object{"managed": managed, "online": g.Online, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
+	availability := g.availability(active)
+	game := object{"managed": managed, "online": g.Online, "state": availability, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
 	if g.StartedAt > 0 {
 		game["startedAt"] = g.StartedAt * 1000
 		game["uptimeSeconds"] = max(int64(0), time.Now().Unix()-g.StartedAt)
@@ -214,7 +215,7 @@ func (p *panel) state(q url.Values) (object, error) {
 		state["ops"] = ops
 		state["ranks"] = rankSnapshot{Members: []rankMember{}, Catalog: map[string][]string{}, Profiles: map[string]string{}}
 		if compat.Edition == "java" {
-			state["ranks"] = p.rankState(name, g.Online, ops)
+			state["ranks"] = p.rankState(name, availability, ops)
 		}
 	}
 	if slices.Equal(q["disconnects"], []string{"1"}) {
