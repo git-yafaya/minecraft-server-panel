@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type transferRoundTrip func(*http.Request) (*http.Response, error)
@@ -62,6 +63,8 @@ func TestOfficialRangeResumeAndCancel(t *testing.T) {
 	var phase atomic.Int32
 	var mu sync.Mutex
 	requested := map[int]int{}
+	var arrived atomic.Int32
+	allRanges := make(chan struct{})
 	mockOfficialTransfer(t, func(req *http.Request) (*http.Response, error) {
 		if req.UserAgent() != "mc-panel/0.6.0" {
 			t.Errorf("UA %q", req.UserAgent())
@@ -77,6 +80,14 @@ func TestOfficialRangeResumeAndCancel(t *testing.T) {
 			// 八段均返回部分字节后断开；实际已写长度取决于哪个协程首先观察到失败。
 			r.Body = io.NopCloser(bytes.NewReader(data[from : from+15]))
 		} else {
+			if arrived.Add(1) == 8 {
+				close(allRanges)
+			}
+			select {
+			case <-allRanges:
+			case <-time.After(2 * time.Second):
+				return nil, errors.New("八段请求没有同时到达")
+			}
 			if req.Header.Get("If-Range") != `"r1"` {
 				t.Error("未绑定原文件版本")
 			}

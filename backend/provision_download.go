@@ -309,7 +309,12 @@ func fetchOfficial(ctx context.Context, dest, parts string, file officialFile, r
 		}
 		segments = []string{name}
 	}
-	if err := joinDownload(ctx, dest, segments, file); err != nil {
+	joinDir := filepath.Dir(dest)
+	if filepath.Dir(parts) == joinDir {
+		// Java 缓存同盘，将合并中断留下的文件也纳入分段的清理范围。
+		joinDir = parts
+	}
+	if err := joinDownload(ctx, dest, joinDir, segments, file); err != nil {
 		return err
 	}
 	return os.RemoveAll(parts)
@@ -414,9 +419,9 @@ func writeDownloadPart(name string, input io.Reader, size int64, meter *transfer
 	return err
 }
 
-func joinDownload(ctx context.Context, dest string, segments []string, file officialFile) error {
+func joinDownload(ctx context.Context, dest, joinDir string, segments []string, file officialFile) error {
 	// 服务端目录与面板缓存可能在不同磁盘，合并文件放到目标同目录再原子发布。
-	f, err := os.CreateTemp(filepath.Dir(dest), ".mc-panel-assemble-*")
+	f, err := os.CreateTemp(joinDir, ".mc-panel-assemble-*")
 	if err != nil {
 		return err
 	}
