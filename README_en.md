@@ -10,7 +10,7 @@ A local web panel for creating, running and managing Minecraft servers on a Mac.
 
 [![Version](https://img.shields.io/github/v/release/git-yafaya/minecraft-server-panel?color=2F7A4F)](https://github.com/git-yafaya/minecraft-server-panel/releases)
 [![License](https://img.shields.io/badge/license-MIT-2F7A4F)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-1B1E1C)](#requirements)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-1B1E1C)](#requirements)
 
 <img src="docs/images/overview.png" width="860" alt="Overview page: a running server with performance metrics and online players">
 
@@ -39,6 +39,7 @@ The panel interface is in Simplified Chinese.
 
 - A Mac with Apple Silicon running macOS 13.0 or later.
 - The panel uses a compatible local Java runtime when available and can download one if needed. To create an older server that requires Java 8, install an ARM64 Java 8 runtime first.
+- Windows 10 or later (64-bit) can use the Windows package. It has not been tested on real hardware and does not support creating servers or managing Java.
 
 ## Quick start
 
@@ -48,6 +49,8 @@ The panel interface is in Simplified Chinese.
 4. To add an existing server, click **接入已有目录** (Add Existing Folder). Select the server's root folder, click **确认接入** (Confirm), then click **开服** (Start) in the page header.
 
 Closing the browser does not stop the server. To quit the panel, double-click `退出面板.command` (Quit Panel).
+
+On Windows, download `MC-Server-Panel-Windows-amd64.zip`, unzip it and double-click `start-panel.cmd`. See `使用说明.md` in the package for details.
 
 ### Run from source
 

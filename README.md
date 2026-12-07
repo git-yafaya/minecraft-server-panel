@@ -10,7 +10,7 @@
 
 [![版本](https://img.shields.io/github/v/release/git-yafaya/minecraft-server-panel?color=2F7A4F)](https://github.com/git-yafaya/minecraft-server-panel/releases)
 [![许可证](https://img.shields.io/badge/license-MIT-2F7A4F)](LICENSE)
-[![平台](https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-1B1E1C)](#运行环境)
+[![平台](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-1B1E1C)](#运行环境)
 
 <img src="docs/images/overview.png" width="860" alt="概览页：运行中的服务端、性能指标和在线玩家">
 
@@ -37,6 +37,7 @@
 
 - 搭载 Apple Silicon、运行 macOS 13.0 或更高版本的 Mac。
 - 面板优先使用本机兼容的 Java，缺少时可下载。创建需要 Java 8 的旧版服务端前，请先安装 ARM64 Java 8。
+- Windows 10 或更高版本（64 位）可使用 Windows 版。Windows 版未经实机验证，不支持新建服务端和 Java 管理。
 
 ## 快速开始
 
@@ -46,6 +47,8 @@
 4. 接入：点「接入已有目录」，选择服务端根目录并点「确认接入」，再在页头点「开服」。
 
 关闭浏览器不会停止服务端。要退出面板，双击「退出面板.command」。
+
+Windows：下载 `MC-Server-Panel-Windows-amd64.zip`，解压后双击「start-panel.cmd」，用法见包内的「使用说明.md」。
 
 ### 从源码运行
 

@@ -30,6 +30,7 @@
 ### 升级说明
 
 - 全新安装：在 [Releases](https://github.com/git-yafaya/minecraft-server-panel/releases) 下载 `MC-Server-Panel-macOS-arm64.zip`，解压后双击「启动面板.command」。
+- Windows：下载 `MC-Server-Panel-Windows-amd64.zip`，解压后双击「start-panel.cmd」。
 - 从旧版升级：先双击旧版的「退出面板.command」，再双击新版的「启动面板.command」。已接入的服务端、备份、计划任务和历史记录都会保留。
 
-*注：* 本分发包适用于搭载 Apple Silicon、运行 macOS 13.0 或更高版本的 Mac。首次打开时，若 macOS 提示无法验证开发者，请在「系统设置 → 隐私与安全性」中点「仍要打开」，再按提示确认。
+*注：* macOS 版适用于搭载 Apple Silicon、运行 macOS 13.0 或更高版本的 Mac。首次打开时，若 macOS 提示无法验证开发者，请在「系统设置 → 隐私与安全性」中点「仍要打开」，再按提示确认。Windows 版未经实机验证，不支持新建服务端和 Java 管理。
