@@ -36,7 +36,7 @@ test('分发包首次接入、同窗口换服、退出后重开，保留各服�
 }, async t => {
   const tmp = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'mc-panel-release-')));
   const dir = path.join(tmp, 'MC-Server-Panel');
-  const port = await freePort();
+  const port = Number(process.env.MC_PANEL_TEST_PORT) || await freePort();
   const url = 'http://127.0.0.1:' + port;
   const env = {...process.env, MC_PANEL_HOME:path.join(tmp, '设置'), MC_PANEL_PORT:String(port),
     MC_PANEL_NO_OPEN:'1', SCREENDIR:path.join(tmp, 'screens')};
