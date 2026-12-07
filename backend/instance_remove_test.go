@@ -99,6 +99,7 @@ func TestRemoveInstanceAndRebind(t *testing.T) {
 		INSERT INTO disconnects VALUES(unixepoch()*1000,'x','bye'); INSERT INTO player_joins VALUES(unixepoch()*1000,'x'); INSERT INTO player_samples VALUES(unixepoch()*1000,'x',0,'local');
 		INSERT INTO profiles VALUES(unixepoch()*1000,unixepoch()*1000,'{}'); INSERT INTO scheduled_tasks VALUES('old','{}');
 		INSERT INTO collection_lines VALUES('log',0,0,'list',X'00'); UPDATE entry_settings SET settings='{}',revision=42;
+		INSERT INTO crash_restart VALUES(1,'{"disabled":true}');
 		CREATE TABLE unrelated(x); INSERT INTO unrelated VALUES(1);`)
 	must(t, err)
 	before := instanceFiles(t, old.Dir)
@@ -124,7 +125,7 @@ func TestRemoveInstanceAndRebind(t *testing.T) {
 	check, err := historyConnection(path, true)
 	must(t, err)
 	defer check.Close()
-	for _, table := range append(append([]string{}, historyTables...), "scheduled_tasks", "entry_settings", "collection_lines") {
+	for _, table := range append(append([]string{}, historyTables...), "scheduled_tasks", "entry_settings", "collection_lines", "crash_restart") {
 		must(t, check.QueryRow("SELECT COUNT(*) FROM "+table).Scan(&count))
 		if count != 0 {
 			t.Fatal(table, count)

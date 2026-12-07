@@ -660,6 +660,7 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 	if e = p.checkWorldOwners(folders, pid); e != nil {
 		return e
 	}
+	p.clearCrashRestartWait()
 	temp, e := os.MkdirTemp(p.game, ".面板恢复-")
 	if e != nil {
 		return e

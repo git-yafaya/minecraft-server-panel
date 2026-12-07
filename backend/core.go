@@ -41,6 +41,7 @@ type panel struct {
 	plan            maintenancePlan
 	backupPlan      maintenancePlan
 	schedules       scheduleBook
+	restarts        crashRestart
 	observed        observedGame
 	buildLog        cachedBuild
 	buildJar        cachedBuild

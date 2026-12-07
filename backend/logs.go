@@ -203,9 +203,15 @@ func (p *panel) collectionMarks(file string, start, end int64) (map[int64][]byte
 }
 
 func (p *panel) logUpdate(cursor string, includeCollection bool) (object, error) {
+	cursor, after, withNoticeCursor := strings.Cut(cursor, "|")
+	lastAttempt, _ := strconv.ParseInt(after, 10, 64)
+	p.restarts.mu.Lock()
+	notices := p.restarts.stored.Notices
+	p.restarts.mu.Unlock()
 	f, err := openInstanceLog(p.logPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return object{"cursor": "", "reset": true, "lines": []string{}, "collection": []int{}}, nil
+		page := object{"cursor": "", "reset": cursor != "" || !withNoticeCursor, "lines": []string{}, "collection": []int{}}
+		return withRestartLog(page, notices, lastAttempt, "", nil), nil
 	}
 	if err != nil {
 		return nil, err
@@ -240,6 +246,7 @@ func (p *panel) logUpdate(cursor string, includeCollection bool) (object, error)
 	cursorEnd := end
 	lines := []string{}
 	collection := []int{}
+	var offsets []int64
 	var visibleBytes int64
 	// 只在首次或重置时往前补可见行。增量请求以调用方的原始字节游标为下限。
 	for end > floor && len(lines) < 400 && visibleBytes < displayLogLimit {
@@ -290,6 +297,9 @@ func (p *panel) logUpdate(cursor string, includeCollection bool) (object, error)
 			if marked {
 				collection = append(collection, len(lines))
 			}
+			if len(notices) > 0 {
+				offsets = append(offsets, start+int64(i))
+			}
 			lines = append(lines, strings.ToValidUTF8(strings.TrimSuffix(string(raw), "\r"), "�"))
 		}
 		end = start
@@ -299,7 +309,9 @@ func (p *panel) logUpdate(cursor string, includeCollection bool) (object, error)
 		collection[i] = len(lines) - 1 - collection[i]
 	}
 	slices.Reverse(collection)
-	return object{"cursor": fmt.Sprintf("%s:%d", file, cursorEnd), "reset": reset, "lines": lines, "collection": collection}, nil
+	slices.Reverse(offsets)
+	page := object{"cursor": fmt.Sprintf("%s:%d", file, cursorEnd), "reset": reset, "lines": lines, "collection": collection}
+	return withRestartLog(page, notices, lastAttempt, file, offsets), nil
 }
 func logEvents(path string, prev logCursor) (logCursor, []logEvent, error) {
 	f, e := openInstanceLog(path)

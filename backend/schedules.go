@@ -94,7 +94,7 @@ func (m *instanceManager) resumeScheduledInstances() {
 			continue
 		}
 		if err := m.resumeScheduledInstance(record.Dir); err != nil {
-			log.Printf("恢复 %s 的计划任务：%v", record.Name, err)
+			log.Printf("恢复 %s 的后台管理：%v", record.Name, err)
 		}
 	}
 }
@@ -102,8 +102,20 @@ func (m *instanceManager) resumeScheduledInstances() {
 func (m *instanceManager) resumeScheduledInstance(dir string) error {
 	path, _ := m.panelPaths(dir)
 	found, err := storedSchedules(path)
-	if err != nil || !found {
+	if err != nil {
 		return err
+	}
+	if !found {
+		// 无计划的服务端只在本机有监管记录时才检查，离线目录不获取面板锁。
+		controlPath, err := supervisorPath(dir)
+		if err != nil {
+			return err
+		}
+		if _, err = os.Stat(controlPath); os.IsNotExist(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
 	}
 	profile, err := m.inspectDir(dir)
 	if err != nil || !profile.Confirmed {
@@ -113,9 +125,21 @@ func (m *instanceManager) resumeScheduledInstance(dir string) error {
 	if err != nil {
 		return err
 	}
+	var liveID string
+	if !found {
+		live, err := g.managed("")
+		if err != nil || live.PID == 0 {
+			return err
+		}
+		liveID = live.LaunchID
+	}
 	s, err := m.open(profile, g)
 	if err != nil {
 		return err
+	}
+	if liveID != "" && s.restarts.seen.LaunchID == liveID {
+		// 接管已核实的运行进程时，保留探测与打开历史库之间发生的退出。
+		s.restarts.seen = managedExit{}
 	}
 	s.instanceProfile = &profile
 	m.sessions[dir] = s

@@ -6,6 +6,8 @@ Extract the ZIP for the game host. On macOS double-click **启动面板.command*
 
 Reopening the panel restores the last confirmed server for that panel port. Use the **server switcher** in the sidebar to return to a recent server or add another directory. The previous server's game and active jobs continue when you switch.
 
+Automatic crash restart is enabled per server under **Settings → Server details**. After an abnormal managed process exit, the header shows a 10-second countdown with a cancel button. If three automatic starts within ten minutes end in another crash, the server stays offline and Overview links to its report. A normal stop ends the restart sequence.
+
 Java servers, Bedrock executables and custom foreground programs can be managed on their native hosts. Logs, process status, memory, stdin commands and graceful shutdown are available for managed processes. If the launch file is in a subdirectory, enter its path relative to the game directory. For custom arguments, a different Java executable or a proxy, create `.mc-panel/launch.json` inside the game directory.
 
 ```json

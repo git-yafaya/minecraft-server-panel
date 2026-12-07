@@ -84,10 +84,12 @@ function guardEditor(dialog, close, isDirty, isSaving) {
   dialog.oncancel = event => { event.preventDefault(); void requestClose(); };
 }
 
-function appendLog(raw, collection) {
+function appendLog(raw, collection, panel) {
   const row = parseConsoleLine(raw, lastSeverity);
   row.collection = collection;
-  lastSeverity = row.severity;
+  row.panel = panel;
+  if (panel) row.message = row.message.replace(/^面板：/, '');
+  if (!panel) lastSeverity = row.severity;
   return row;
 }
 
@@ -214,13 +216,14 @@ async function poll() {
       syncButton = null;
     }
     panelData = data;
+    restartDeadline = performance.now() + (data.crashRestart?.remainingMs || 0);
     connected = true;
     const {identity, game, ops, ranks, log, world, disconnects} = data;
     applyProfile(data.compatibility);
     byId('connectionIssue').hidden = true;
     if (wantDisconnects) lastDisconnects = disconnects ?? null;
     drawInstanceDetails(data);
-    drawCrashBanner(data.crashAlert);
+    drawCrashBanner(data.crashAlert, data.crashRestart);
     paintWorldControls();
     if (previousWorldBusy && !world.busy) window.updateMonitorView?.();
     previousWorldBusy = world.busy;
@@ -232,8 +235,8 @@ async function poll() {
     if (log.reset || log.lines.length) {
       trackLogScroll();
       if (log.reset) { entries = []; lastSeverity = ''; }
-      const collection = new Set(log.collection);
-      entries = entries.concat(log.lines.map((raw, i) => appendLog(raw, collection.has(i)))).slice(-400);
+      const collection = new Set(log.collection), panelRows = new Set(log.panel);
+      entries = entries.concat(log.lines.map((raw, i) => appendLog(raw, collection.has(i), panelRows.has(i)))).slice(-400);
       if (changedLogMode && pausedEntries && view === 'console') pausedEntries = entries;
       if (follow.checked || changedLogMode) drawLog();
     }
@@ -253,6 +256,7 @@ async function poll() {
     issue.hidden = false;
     setText('connectionIssue', '暂时无法读取服务端状态，将自动重试。' + (error instanceof TypeError || error instanceof SyntaxError ? '' : error.message));
     byId('status').classList.remove('up','busy');
+    delete byId('status').dataset.state;
     drawDashboard(null, entries);
     window.paintAddonControls?.();
     window.paintListControls?.();
@@ -313,11 +317,58 @@ function paintCommandControls() {
     button.disabled = !online || button.hasAttribute('aria-busy');
   }
 }
+let restartDeadline = 0, restartTimer;
+const cancelRestart = byId('cancelCrashRestart'), autoRestart = byId('autoRestart');
+function drawRestartCountdown() {
+  clearTimeout(restartTimer);
+  if (!connected || !hasPanelInstance() || !panelData?.crashRestart?.id) return;
+  const remaining = Math.max(0, restartDeadline - performance.now());
+  const seconds = Math.ceil(remaining / 1000);
+  setText('status', '即将重启 · ' + seconds + ' 秒');
+  if (seconds > 0) restartTimer = setTimeout(drawRestartCountdown, remaining - (seconds - 1) * 1000 + 1);
+}
+cancelRestart.onclick = async () => {
+  const id = panelData?.crashRestart?.id;
+  if (!connected || !id) return;
+  if (await submit({action:'cancel-crash-restart',id}, cancelRestart)) {
+    if (panelData?.crashRestart?.id === id) delete panelData.crashRestart.id;
+    actionRevision++;
+  }
+  paintWorldControls();
+  refreshState();
+};
+autoRestart.onchange = async () => {
+  if (!connected || autoRestart.disabled) return;
+  const enabled = autoRestart.checked;
+  autoRestart.disabled = true;
+  autoRestart.setAttribute('aria-busy','true');
+  try {
+    const result = await postAction({action:'set-crash-restart',enabled});
+    if (!hasPanelInstance()) return;
+    actionRevision++;
+    panelData.crashRestart.enabled = enabled;
+    if (!enabled) delete panelData.crashRestart.id;
+    notice(result.message);
+  } catch (error) { notice(error.message,true); }
+  finally {
+    autoRestart.removeAttribute('aria-busy');
+    paintWorldControls();
+    refreshState();
+  }
+};
 function paintWorldControls() {
+  const restart = panelData?.crashRestart, waiting = Boolean(connected && restart?.id);
+  clearTimeout(restartTimer);
+  cancelRestart.hidden = !waiting;
+  cancelRestart.disabled = !waiting || cancelRestart.hasAttribute('aria-busy');
+  if (!autoRestart.hasAttribute('aria-busy')) {
+    autoRestart.checked = restart?.enabled !== false;
+    autoRestart.disabled = !connected || !restart;
+  }
   const remove = byId('removeInstance');
   const running = Boolean(panelData?.game.processActive || panelData?.game.online);
-  remove.disabled = !connected || !panelData || running || Boolean(panelData.world.busy || pendingWorld || remove.hasAttribute('aria-busy'));
-  remove.title = running ? '请先停服' : '';
+  remove.disabled = !connected || !panelData || running || waiting || Boolean(panelData.world.busy || pendingWorld || remove.hasAttribute('aria-busy'));
+  remove.title = waiting ? '请先取消自动重启' : running ? '请先停服' : '';
   paintCommandControls();
   paintWorldViews();
   const diagnose = byId('profileServer');
@@ -334,7 +385,7 @@ function paintWorldControls() {
   const {game, world} = panelData;
   for (const button of powerButtons) {
     const start = button.dataset.power === 'start-server';
-    button.hidden = start ? game.processActive : !game.processActive;
+    button.hidden = waiting || (start ? game.processActive : !game.processActive);
     const ready = start ? !game.processActive : managed(game) && (button.dataset.power === 'stop-server' || game.online);
     button.disabled = Boolean(pendingWorld || world.busy || !ready);
     button.classList.toggle('primary', start && !['backups','schedules'].includes(byId('workspace').dataset.view) && !(byId('workspace').dataset.view === 'world' && hasWorldDraft()));
@@ -342,9 +393,17 @@ function paintWorldControls() {
   const stopping = world.busy && /停服/.test(world.progress);
   const starting = !stopping && (game.state === 'starting' || world.busy && /开服|启动|载入/.test(world.progress));
   const label = stopping ? '停服中' : starting ? '开服中' : game.online ? '运行中' : game.processActive ? '服务端未响应' : '已停服';
-  setText('status', label);
-  byId('status').classList.toggle('up', label === '运行中');
-  byId('status').classList.toggle('busy', stopping || starting);
+  const status = byId('status');
+  if (waiting) {
+    status.dataset.state = 'restart-pending';
+    drawRestartCountdown();
+  } else {
+    if (starting) status.dataset.state = 'starting';
+    else delete status.dataset.state;
+    setText('status', label);
+  }
+  status.classList.toggle('up', !waiting && label === '运行中');
+  status.classList.toggle('busy', waiting || stopping || starting);
   const steady = !world.busy && ((game.online && ['服务端已启动','服务端进程已启动，可在控制台查看加载进度'].includes(world.progress)) ||
     (!game.processActive && world.progress === '服务端已停服'));
   setText('worldProgress', steady ? '' : world.progress || '');

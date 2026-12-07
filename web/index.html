@@ -99,7 +99,7 @@
 <main id="mainContent" tabindex="-1" hidden>
   <header class="page-head"><div class="head-inner">
     <div class="head-title"><button id="menuButton" class="ghost" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-menu"></use></svg></button><h1 id="viewTitle" tabindex="-1">概览</h1></div>
-    <div class="global-controls"><span id="status" class="status" role="status"></span>
+    <div class="global-controls"><span id="status" class="status" role="status"></span><button type="button" id="cancelCrashRestart" class="secondary" hidden>取消重启</button>
       <div id="powerActions" role="group" aria-label="服务端控制">
         <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" hidden>停服</button>
       </div>
@@ -110,6 +110,7 @@
     <p id="connectionIssue" class="connection-issue" role="status" hidden></p>
     <p id="worldProgress" role="status"></p>
 <section class="dashboard stack" data-views="overview" aria-label="服务端概览">
+  <div id="crashBanner" class="card crash-banner" hidden><strong id="crashBannerText"></strong><a id="crashBannerLink" class="secondary">查看原因</a><button type="button" id="dismissCrash" class="ghost" aria-label="关闭异常退出提示">关闭</button></div>
   <div class="card dash-status">
     <div class="dash-world-icon" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 0 8 9 5 9-5V8M12 13v8"/></svg>
@@ -125,7 +126,6 @@
       <p id="controlHint" class="hint" hidden></p>
     </div>
   </div>
-  <div id="crashBanner" class="card crash-banner" hidden><strong id="crashBannerText"></strong><a id="crashBannerLink" class="secondary">查看原因</a><button type="button" id="dismissCrash" class="ghost" aria-label="关闭异常退出提示">关闭</button></div>
   <div class="dash-metrics">
     <div class="card dash-metric" data-metric="players" data-capability="players">
       <h3>在线玩家</h3>
@@ -595,7 +595,7 @@
 <div><dt>整合包</dt><dd id="bindingPack">—</dd></div>
 <div><dt>整合包版本</dt><dd id="bindingPackVersion">—</dd></div>
 <div class=wide><dt>服务端目录</dt><dd><button type="button" class="ghost copy-path" id="bindingDir">—</button></dd></div>
-</dl><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><dl id="featureSupport"></dl></details>
+</dl><label class="world-switch"><span>崩溃后自动重启</span><input type="checkbox" role="switch" id="autoRestart" checked disabled></label><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><dl id="featureSupport"></dl></details>
     <button type="button" id="removeInstance" class="ghost danger-text" aria-haspopup="dialog" aria-controls="confirmDialog" hidden disabled>从面板移除</button>
   </section><section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
   <div class="card-head"><h3 id="routeSettingsTitle">联机入口</h3>

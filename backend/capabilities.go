@@ -146,7 +146,7 @@ func (p *panel) extensionStates(world string, online, network, rules bool, chunk
 func (p *panel) checkAction(action string) error {
 	// 基础进程操作不依赖世界解析或可选的 Java 数据。
 	switch action {
-	case "start-server", "stop-server", "restart-server", "command", "cancel-empty-restart", "cancel-empty-backup":
+	case "start-server", "stop-server", "restart-server", "command", "cancel-empty-restart", "cancel-empty-backup", "cancel-crash-restart", "set-crash-restart":
 		return nil
 	}
 	c := p.compatibility()

@@ -214,10 +214,22 @@ if (typeof document !== 'undefined') (() => {
       setTimeout(() => URL.revokeObjectURL(url),1000);
     } catch (error) { notice(error.message,true); }
   };
-  window.drawCrashBanner = function (alert) {
+  window.drawCrashBanner = function (alert, restart) {
     const box = byId('crashBanner');
     const key = 'mc-panel-dismissed-crash:' + (pageInstance || panelData?.world?.directory);
     try { dismissed = localStorage.getItem(key) || dismissed; } catch { /* 当前页保留关闭状态。 */ }
+    if (restart?.limited) {
+      box.hidden = false;
+      box.dataset.restartLimit = 'true';
+      setText('crashBannerText','10 分钟内已自动开服 3 次，服务端仍然异常退出，已保持停服。');
+      const link = byId('crashBannerLink');
+      link.hidden = !restart.reportId;
+      if (restart.reportId) link.href = crashHash(restart.reportId);
+      byId('dismissCrash').hidden = true;
+      return;
+    }
+    delete box.dataset.restartLimit;
+    byId('crashBannerLink').hidden = byId('dismissCrash').hidden = false;
     const occurrence = alert && JSON.stringify([alert.id,alert.at]);
     box.hidden = !alert || dismissed === occurrence;
     if (box.hidden) return;

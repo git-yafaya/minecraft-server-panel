@@ -24,20 +24,20 @@ type managedPanel struct {
 	lock    *os.File
 	handler http.Handler
 	stop    context.CancelFunc
-	done    chan struct{}
+	workers sync.WaitGroup
 }
 
 func (s *managedPanel) start(ctx context.Context) {
 	ctx, s.stop = context.WithCancel(ctx)
-	s.done = make(chan struct{})
 	s.handler = s.instanceHandler(ctx)
 	s.schedules.workers.Go(func() { s.scheduleLoop(ctx) })
-	go func() { defer close(s.done); s.collect(ctx) }()
+	s.workers.Go(func() { s.collect(ctx) })
+	s.workers.Go(func() { s.watchCrashRestarts(ctx) })
 }
 
 func (s *managedPanel) stopCollection() {
 	s.stop()
-	<-s.done
+	s.workers.Wait()
 	s.plan.workers.Wait()
 	s.backupPlan.workers.Wait()
 	s.schedules.workers.Wait()
@@ -55,7 +55,7 @@ func (s *managedPanel) close() {
 
 func (s *managedPanel) hasWork() bool {
 	running, _ := s.schedules.active()
-	return running || s.busy() || s.plan.pending() || s.backupPlan.pending()
+	return running || s.plan.pending() || s.backupPlan.pending() || s.crashRestartPending() || s.busy()
 }
 
 type instanceManager struct {
@@ -107,7 +107,10 @@ func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedP
 		return nil, err
 	}
 	p := newPanel(profile.Dir, db, m.port, g)
-	if err = p.loadSchedules(time.Now()); err != nil {
+	if err = p.loadCrashRestart(); err == nil {
+		err = p.loadSchedules(time.Now())
+	}
+	if err != nil {
 		db.Close()
 		lock.Close()
 		return nil, err
@@ -121,11 +124,11 @@ func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedP
 func (m *instanceManager) releaseIdle() {
 	for dir, s := range m.sessions {
 		_, upcoming := s.schedules.active()
-		if dir == m.active || upcoming || s.hasWork() {
+		if dir == m.active || upcoming {
 			continue
 		}
 		running, err := s.control.Session()
-		if err != nil || running {
+		if err != nil || running || s.hasWork() {
 			continue
 		}
 		s.close()
@@ -322,6 +325,9 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 				states[dir] = o.status.availability(o.active)
 			}
 			o.mu.Unlock()
+			if session.crashRestartStatus(time.Now())["id"] != nil {
+				states[dir] = "restart-pending"
+			}
 		}
 		recent := m.store.recent()
 		if r.URL.Query().Get("versions") == "1" {

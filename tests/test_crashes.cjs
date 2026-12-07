@@ -56,7 +56,7 @@ function crashView(detail, installed) {
   const make = (tag,text) => { const e = new Element(tag); if (text !== undefined) e.textContent = text; return e; };
   const byId = id => { if (!ids.has(id)) ids.set(id,make(id)); return ids.get(id); };
   const window = {getSelection:() => ''}, location = {hash:'#diagnostics?tab=crashes'};
-  const ctx = vm.createContext({window,location,byId,make,URLSearchParams,AbortController,
+  const ctx = vm.createContext({window,location,pageInstance:"/test/game",byId,make,URLSearchParams,AbortController,
     setText:(id,text) => { byId(id).textContent = text; }, initialAvatar:name => make('span',name[0]),
     hasPanelInstance:() => true, hasCapability:() => true, hasGenericProperties:() => true,
     panelData:{identity:{platform:'neoforge'}}, panelRequest:async path => ({
@@ -114,4 +114,23 @@ test('报告列表到诊断详情可定位模组、跳转设置、展开栈和�
   location.hash = link.href; await window.updateCrashView();
   for (const id of ['crashCauses','crashMods','crashException']) assert.equal(byId(id).hidden,true);
   assert.equal(byId('crashOriginal').open,false);
+});
+
+
+test('连续重启触顶的概览链接指向本次退出，正常状态恢复旧提示行为', () => {
+  const {window, byId} = crashView({},[]);
+  const alert = {id:'minecraft/old.txt', at:1, summary:'旧报告'};
+  const reportId = 'minecraft/最后一次 #4.txt';
+  window.drawCrashBanner(alert, {limited:true,reportId});
+  assert.equal(byId('crashBanner').hidden,false);
+  assert.equal(byId('crashBanner').dataset.restartLimit,'true');
+  assert.match(byId('crashBannerText').textContent,/10 分钟.*3 次/);
+  assert.equal(byId('crashBannerLink').href,crashHash(reportId));
+  assert.equal(byId('dismissCrash').hidden,true);
+  window.drawCrashBanner(alert, {limited:true});
+  assert.equal(byId('crashBannerLink').hidden,true);
+  window.drawCrashBanner(alert, {});
+  assert.equal(byId('crashBannerLink').href,crashHash(alert.id));
+  assert.equal(byId('crashBannerLink').hidden,false);
+  assert.equal(byId('dismissCrash').hidden,false);
 });

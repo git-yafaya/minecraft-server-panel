@@ -336,6 +336,10 @@ func (p *panel) launchWorld(folder string) error {
 }
 
 func (p *panel) launchWorldAttempt(folder string) (func() error, error) {
+	p.clearCrashRestartWait()
+	if err := p.resetCrashStreak(); err != nil {
+		return nil, err
+	}
 	var stop func() error
 	if g, ok := p.control.(*localGame); ok {
 		id, err := g.launch(p.game)
@@ -404,6 +408,9 @@ func (p *panel) stopLaunchedWorld(id string) error {
 	})
 }
 func (p *panel) power(name, action string) error {
+	return p.performPower(name, action, false)
+}
+func (p *panel) performPower(name, action string, automatic bool) error {
 	if err := p.currentWorld(name); err != nil {
 		return err
 	}
@@ -412,6 +419,7 @@ func (p *panel) power(name, action string) error {
 			return err
 		}
 	}
+	p.clearCrashRestartWait()
 	live, err := p.control.Session()
 	if err != nil {
 		return err
@@ -439,6 +447,11 @@ func (p *panel) power(name, action string) error {
 		if action == "stop-server" {
 			p.setProgress("服务端已停服")
 			return nil
+		}
+	}
+	if !automatic {
+		if err = p.resetCrashStreak(); err != nil {
+			return err
 		}
 	}
 	p.setProgress("正在开服")

@@ -208,6 +208,11 @@ func (p *panel) state(q url.Values) (object, error) {
 	identity := p.displayIdentity(build, serverName, g.Version)
 	state := object{"compatibility": compat, "identity": identity, "world": world, "game": game, "log": logData, "maintenance": p.plan.snapshot()}
 	state["crashAlert"] = p.latestCrashAlert()
+	restart := p.crashRestartStatus(time.Now())
+	state["crashRestart"] = restart
+	if restart["id"] != nil {
+		game["state"] = "restart-pending"
+	}
 	if q.Get("nextSchedule") == "1" {
 		state["nextSchedule"] = p.schedules.nextSummary(time.Now())
 	}
@@ -254,6 +259,14 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 		return http.StatusAccepted, message, p.background(name, fn)
 	}
 	switch action {
+	case "cancel-crash-restart":
+		return 200, "已取消本次自动重启", p.cancelCrashRestart(str(b["id"]))
+	case "set-crash-restart":
+		enabled, ok := b["enabled"].(bool)
+		if !ok {
+			return 0, "", invalid("自动重启开关需要布尔值")
+		}
+		return 200, "已保存自动重启设置", p.setCrashRestart(enabled)
 	case "start-server", "stop-server", "restart-server":
 		return queue("服务端操作已受理", func() error { return p.power(name, action) })
 	case "schedule-empty-restart":

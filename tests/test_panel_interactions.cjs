@@ -20,7 +20,7 @@ function fakeServer() {
     hostMiB:16384, busy:false, rules:{mode:'survival',difficulty:'hard',keepInventory:true}};
   const state = {world, game:{online:true,managed:true,processActive:true,count:0,limit:7,names:[],performance:{}},
     identity:{name:'Test',software:'NeoForge'}, ops:[], ranks:{members:[],profiles:{},catalog:{},ready:false},
-    maintenance:{phase:'idle'}, emptyBackup:{phase:'idle'}, backups:{points:[]}, chunky:{ready:false},
+    crashRestart:{enabled:true}, maintenance:{phase:'idle'}, emptyBackup:{phase:'idle'}, backups:{points:[]}, chunky:{ready:false},
     compatibility:{edition:'java',entry:'run.sh',capabilities:{players:true,worlds:true,startup:true,rules:true,ranks:true,
       chunky:true,profile:true,joinCheck:true,routesProbe:true,restore:true}}};
   const requests = [], errors = [];
@@ -41,6 +41,15 @@ function fakeServer() {
       return Response.json(data);
     }
     if (url === '/api/action' && options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      if (body.action === 'cancel-crash-restart' && body.id === state.crashRestart.id) {
+        delete state.crashRestart.id;
+        return Response.json({message:'已取消本次自动重启'});
+      }
+      if (body.action === 'set-crash-restart') {
+        state.crashRestart.enabled = body.enabled;
+        return Response.json({message:'已保存自动重启设置'});
+      }
       await new Promise(r=>setTimeout(r,70));
       return Response.json({error:'测试失败'},{status:503});
     }
@@ -155,6 +164,17 @@ async function checkInteractions() {
     state.game.online = state.game.processActive = state.game.managed = false; await wait(1550);
     await navigate('overview');
     check(!visible(get('connectionIssue')) && !document.querySelector('[data-power="start-server"]').disabled,'恢复连接后应能启动自定义服务端');
+    state.crashRestart.id = 'fixture-crash';
+    state.crashRestart.remainingMs = 8730;
+    await poll();
+    check(get('status').dataset.state === 'restart-pending' && get('status').textContent.includes('9 秒') && visible(get('cancelCrashRestart')),'等待重启应显示徽标、倒计时和取消按钮');
+    get('cancelCrashRestart').click(); await wait(80);
+    check(!visible(get('cancelCrashRestart')) && !state.crashRestart.id && !get('status').dataset.state,'取消应立即恢复离线状态');
+    await navigate('settings');
+    const restartSwitch = get('autoRestart');
+    check(restartSwitch.checked && !restartSwitch.disabled,'每服默认启用恢复');
+    restartSwitch.click(); await wait(80);
+    check(!state.crashRestart.enabled && !restartSwitch.checked,'资料卡开关应保存到当前服务端');
     delete state.compatibility; await wait(1550);
     check(visible(document.querySelector('.view-nav a[href="#world"]')), '旧版状态应保留原 Java 面板入口');
     await navigate('players?tab=permissions');

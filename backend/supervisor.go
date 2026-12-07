@@ -298,13 +298,24 @@ func supervise(root, configPath, id string) error {
 		return err
 	}
 	defer os.Remove(path)
+	// 新的启动接管此标识后，旧进程的退出回执不能再触发重启。
+	if err = os.Remove(path + ".exit"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	cmd.WaitDelay = 3 * time.Second
 	if err = cmd.Start(); err != nil {
 		return errors.Join(fmt.Errorf("执行启动入口：%w", err), crashes.finish(-1, crashStopIntent{}, err))
 	}
 	startedAt := time.Now().Unix()
-	done := make(chan error, 1)
-	go func() { err := cmd.Wait(); done <- err; l.Close() }()
+	var exitErr error
+	var exitedAt time.Time
+	done := make(chan struct{})
+	go func() {
+		exitErr = cmd.Wait()
+		exitedAt = time.Now()
+		close(done)
+		l.Close()
+	}()
 	var writing sync.Mutex
 	var stopIntent crashStopIntent
 	var handles sync.WaitGroup
@@ -357,8 +368,8 @@ func supervise(root, configPath, id string) error {
 		go handle(conn)
 	}
 	handles.Wait()
-	exitErr := <-done
-	return errors.Join(exitErr, crashes.finish(cmd.ProcessState.ExitCode(), stopIntent, exitErr))
+	<-done
+	return errors.Join(exitErr, recordManagedExit(path, id, exitedAt, crashes, cmd.ProcessState.ExitCode(), stopIntent, exitErr))
 }
 
 // Java 原生日志由游戏轮转。控制台用于原生服务和早期开服诊断，每个实例保留两段。

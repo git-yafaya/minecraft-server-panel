@@ -19,7 +19,10 @@ function instanceChanged() {
   connected = false;
   clearTimeout(pollTimer);
   byId('status').textContent = '服务端已切换';
-  byId('status').classList.remove('up');
+  byId('status').classList.remove('up','busy');
+  delete byId('status').dataset.state;
+  byId('cancelCrashRestart').hidden = true;
+  byId('autoRestart').disabled = true;
   for (const key of ['aria-haspopup','aria-expanded','aria-controls']) switcher.removeAttribute(key);
   switcher.setAttribute('aria-label', '刷新面板');
   switcher.onclick = reloadInstance;
@@ -195,7 +198,7 @@ async function openInstanceMenu(event) {
     target.replaceChildren(...data.recent.map(record => {
       const li = make('li'), use = make('button', undefined, 'ghost');
       const state = record.dir === pageInstance && connected ? panelData?.game.state : data.states?.[record.dir];
-      const stateText = {online:'运行中',starting:'开服中',offline:'已停服',unresponsive:'服务端未响应'}[state] || '状态未知';
+      const stateText = {online:'运行中',starting:'开服中','restart-pending':'即将重启',offline:'已停服',unresponsive:'服务端未响应'}[state] || '状态未知';
       const dot = make('span', undefined, 'dot'); dot.dataset.state = state || ''; dot.title = stateText;
       const label = make('span',undefined,'instance-label');
       label.append(make('strong',record.name || record.dir));

@@ -19,6 +19,8 @@ const crashAlertFile = "crash-alert.id"
 type crashRun struct {
 	root, dir   *os.Root
 	id          string
+	reportID    string
+	intentional bool
 	before      map[string]fileMark
 	previousLog fileMark
 	ready       atomic.Bool
@@ -190,8 +192,20 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 	if r == nil {
 		return nil
 	}
-	if stop.direct {
+	if stop.direct || stop.conditionalExit(code, exitErr, r.output) {
+		r.intentional = true
 		return r.clearAlert()
+	}
+	if !stop.conditionalAt.IsZero() {
+		// 包装脚本可能只把游戏线程的停服回执写入 latest.log。
+		gameLog, err := r.currentLog()
+		if err != nil {
+			log.Printf("读取空服停服回执：%v", err)
+		}
+		if stop.conditionalExit(code, exitErr, gameLog) {
+			r.intentional = true
+			return r.clearAlert()
+		}
 	}
 	files, err := crashFiles(r.root, false)
 	if err != nil {
@@ -218,7 +232,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 				tail = gameLog
 			}
 		}
-		if r.ready.Load() && code == 0 && exitErr == nil || stop.conditionalExit(code, exitErr, tail) {
+		if r.ready.Load() && code == 0 && exitErr == nil {
 			return r.clearAlert()
 		}
 		kind, description := "startup", "启动完成前进程已退出"
@@ -241,6 +255,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 		}
 		id = kind + "/" + name
 	}
+	r.reportID = id
 	old, err := readConfigFile(r.dir, crashAlertFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

@@ -57,7 +57,7 @@ function createConsoleEntry(row, pattern) {
     const hits = [time, severity, message].map(part => highlight(part, pattern));
     if (!hits.includes(true)) { message.textContent = row.text; highlight(message, pattern); }
   }
-  if (row.collection) message.prepend(make('span', '面板查询', 'collection-label'));
+  if (row.panel || row.collection) message.prepend(make('span', row.panel ? '面板' : '面板查询', 'collection-label'));
   el.title = row.text;
   el.append(time, severity, message);
   return el;
