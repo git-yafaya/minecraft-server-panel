@@ -51,16 +51,11 @@ function applyProfile(next) {
 }
 function drawInstanceDetails({identity,world}) {
   setText('serverName', identity.name || 'Minecraft');
-  const software = (identity.software || '').replace(/^Minecraft\s+/, '');
-  const java = software.match(/^Java (\S+) · (\S+)/);
-  const platforms = {vanilla:'Vanilla',paper:'Paper',purpur:'Purpur',spigot:'Spigot',fabric:'Fabric',quilt:'Quilt',forge:'Forge',neoforge:'NeoForge',hybrid:'混合端',bedrock:'Bedrock',custom:'自定义程序',java:'Java'};
-  const platform = platforms[identity.platform];
-  const subtitle = platform ? [platform,identity.minecraftVersion].filter(Boolean).join(' ') : java ? java[2] + ' ' + java[1] : software;
-  setText('version', subtitle || editionNames[profile?.edition] || '—');
-  byId('version').title = software;
+  setPlatformVersion(byId('version'), identity);
+  setPlatformVersion(byId('bindingSoftware'), identity);
   for (const [id,value] of Object.entries({
     bindingName:identity.name, bindingPack:identity.packName, bindingPackVersion:identity.packVersion,
-    bindingSoftware:identity.software, bindingEdition:editionNames[profile?.edition || 'java'],
+    bindingEdition:editionNames[profile?.edition || 'java'],
     bindingEntry:profile?.entry
   })) setText(id, value || '—');
   setPath('bindingDir', world.directory);

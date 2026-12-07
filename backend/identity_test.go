@@ -7,7 +7,42 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestDashboardUsesProcessStartInSampleMilliseconds(t *testing.T) {
+	p, game := testPanel(t)
+	start := time.Now().Add(-2 * time.Minute).Truncate(time.Second)
+	p.observed = observedGame{folder: game.folder, at: time.Now(), active: true, probed: true,
+		status: gameStatus{Online: true, Managed: true, StartedAt: start.Unix()}}
+	state, err := p.state(nil)
+	must(t, err)
+	if got := state["game"].(object)["startedAt"]; got != start.UnixMilli() {
+		t.Fatalf("开服时间戳 %v，期望 %d 毫秒", got, start.UnixMilli())
+	}
+}
+
+func TestDashboardRemembersOnlyConfirmedInactiveProcess(t *testing.T) {
+	p, game := testPanel(t)
+	status, _, err := p.observedStatus(game.folder, false)
+	must(t, err)
+	if status.LastInactiveAtMS != 0 {
+		t.Fatal("单凭游戏未响应不能断定停服")
+	}
+	status, active, err := p.observedStatus(game.folder, true)
+	must(t, err)
+	if active || status.LastInactiveAtMS <= 0 {
+		t.Fatal("没有记录已确认空闲的会话和存档", status.LastInactiveAtMS)
+	}
+	game.online = true
+	p.observed.at = time.Now().Add(-time.Minute)
+	state, err := p.state(nil)
+	must(t, err)
+	reported := state["game"].(object)
+	if reported["startedAt"] != nil || reported["lastInactiveAt"] != status.LastInactiveAtMS {
+		t.Fatal("未提供开服时刻的进程应保留停服边界", reported)
+	}
+}
 
 func TestConfiguredServerIdentity(t *testing.T) {
 	p, _ := testPanel(t)

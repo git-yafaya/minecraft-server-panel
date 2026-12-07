@@ -87,22 +87,33 @@ test('基岩版日志能筛选级别，导出仍保留原始时间和启动前�
   assert.equal(filteredConsoleLines([row], 'WARN', 'pack')[0].raw, raw);
 });
 
-test('概览曲线使用最近十五分钟真实采样，缺失和停采不跨线', () => {
+test('概览四图按本次开服和十五分钟窗口定位，仅超时断线，每个孤点可见', () => {
   const context = {window:{}, document:{querySelectorAll:() => [], addEventListener() {}},
     byId:() => ({}), hasPanelInstance:() => false};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'web', 'dashboard.js'), 'utf8'), context);
-  const end = 1800000, start = end - 900000;
-  const rows = [[start-1,99], [start,0], [start+15000,1], [start+30000,null],
-    [start+45000,2], [end,0], [end+1,99]].map(([at,players]) => ({at,players}));
-  const {line, area} = context.dashboardSparkline(rows,'players',end,15);
-  assert.equal((line.match(/M/g) || []).length,1);
-  assert.equal((line.match(/L/g) || []).length,1);
-  assert.match(area,/32Z$/);
-  assert.equal(context.dashboardSparkline(rows,'rssMiB',end,15).line,'');
-  const points = [0,37500,75001,90001].map(at => ({at:at+start, players:1}));
-  const segments = context.dashboardSparkline(points,'players',end,15).line;
-  assert.equal((segments.match(/M/g) || []).length,2);
-  assert.match(segments,/^M0.00 16.*L240.00 16$/);
+  const end = 1800000, boot = end - 120000;
+  for (const key of ['players','tps','mspt','rssMiB']) {
+    const rows = [[-1,100],[0,10],[15000,null],[30000,20],[67500,20],[105001,10],[120001,100]]
+      .map(([delta,value]) => ({at:boot + delta,[key]:value}));
+    const {line, area, dots} = context.dashboardSparkline(rows,key,end,15,boot);
+    assert.match(line,/^M0\.00 [\d.]+L60\.00 [\d.]+L135\.00 [\d.]+$/);
+    assert.match(area,/L135\.00 32L0\.00 32Z$/);
+    assert.match(dots,/^M210\.00 [\d.]+h0$/); // 37.501 秒单独成点，前一段的 37.5 秒仍连线。
+    if (key !== 'tps') assert.equal(line,'M0.00 27.67L60.00 4.33L135.00 4.33');
+    const old = context.dashboardSparkline([{at:end-900001,[key]:7},{at:end-450000,[key]:0}],key,end,15,boot-1800000);
+    assert.equal(old.line,''); assert.equal(old.area,''); assert.match(old.dots,/^M120\.00 [\d.]+h0$/);
+    const empty = context.dashboardSparkline([{at:boot-1,[key]:0},{at:boot,[key]:null}],key,end,15,boot);
+    assert.deepEqual({...empty},{line:'',area:'',dots:''});
+  }
+  const tpsLine = values => context.dashboardSparkline(values.map((tps,i) => ({at:boot+i*15000,tps})),'tps',end,15,boot).line;
+  assert.equal(tpsLine([20,19.9999,20.0001]),'M0.00 3.33L30.00 3.33L60.00 3.33');
+  assert.match(tpsLine([20,40]),/L30\.00 2\.00$/);
+  assert.equal(context.dashboardSparkline([{at:end,players:0}],'players',end,15,end).dots,'M120 16h0');
+  const history = {now:end,samples:[{at:boot-1,players:3},{at:boot+100,players:null},{at:boot+15000,players:0}]};
+  assert.equal(context.dashboardRunStart({startedAt:boot,lastInactiveAt:boot-20},history),boot);
+  assert.equal(context.dashboardRunStart({lastInactiveAt:boot},history),boot+15000);
+  assert.equal(context.dashboardRunStart({},history),undefined);
+  assert.equal(context.dashboardRunStart({lastInactiveAt:end-900001},history),undefined);
   for (const [key, value, expected] of [['tps',18,''],['tps',15,'warn'],['tps',14.99,'danger'],
     ['mspt',50,''],['mspt',50.01,'danger'],['tps',null,'']]) {
     assert.equal(context.dashboardSeverity(key,value),expected);

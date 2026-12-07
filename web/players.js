@@ -240,7 +240,7 @@ function drawPlayers(game) {
     if (row.cells[3].title !== hint) row.cells[3].title = hint;
     if (!network) continue;
     putMonitorText(row.cells[1], link?.route || '—');
-    const reading = Number.isInteger(link?.ms) ? link.ms + ' ms' : '—';
+    const reading = Number.isInteger(link?.ms) ? metricNumber(link.ms, 0) + ' ms' : '—';
     const history = row.cells[2].firstElementChild;
     if (history.textContent !== reading) {
       history.textContent = reading;

@@ -78,7 +78,7 @@ func (p *panel) joinCheck() ([]byte, string, error) {
 	if name == "" {
 		name = p.control.Status().PublicName
 	}
-	identity := p.displayIdentity(build, name)
+	identity := p.displayIdentity(build, name, "")
 	b, e := json.Marshal(object{"identity": identity, "mods": mods, "exported": time.Now().Format(time.RFC3339), "entryTitle": settings.Title, "entries": publicEntries})
 	if e != nil {
 		return nil, "", e
@@ -91,12 +91,16 @@ func (p *panel) joinCheck() ([]byte, string, error) {
 	if e != nil {
 		return nil, "", e
 	}
+	format, e := web.Assets.ReadFile("format.js")
+	if e != nil {
+		return nil, "", e
+	}
 	theme, e := web.Assets.ReadFile("theme.css")
 	if e != nil {
 		return nil, "", e
 	}
 	page = bytes.Replace(page, []byte("/* JOINCHECK_THEME */"), theme, 1)
-	return bytes.Replace(bytes.Replace(page, []byte("/* JOINCHECK_SCRIPT */"), script, 1), []byte("<!-- SERVER_MODS -->"), b, 1), identity.checkFilename(), nil
+	return bytes.Replace(bytes.Replace(page, []byte("/* JOINCHECK_SCRIPT */"), bytes.Join([][]byte{format, script}, []byte("\n")), 1), []byte("<!-- SERVER_MODS -->"), b, 1), identity.checkFilename(), nil
 }
 func newPanel(game string, db *sql.DB, port int, c gameControl) *panel {
 	return &panel{game: game, db: db, port: port, control: c, gamePort: "25565", backupDir: filepath.Join(filepath.Dir(game), "存档恢复点"), hostMiB: hostMemoryMiB(), operation: make(chan struct{}, 1), routes: map[string]*routeProbe{}}
@@ -135,18 +139,7 @@ func (p *panel) state(q url.Values) (object, error) {
 			serverName = g.PublicName
 		}
 	}
-	var build serverBuild
-	if p.serverEdition() == "java" {
-		build = p.configuredBuild()
-	}
-	if build.minecraft == "" && g.Online {
-		if v := releaseVersion.FindStringSubmatch(g.Version); v != nil {
-			build.minecraft = v[1] + "." + v[2]
-			if v[3] != "" {
-				build.minecraft += "." + v[3]
-			}
-		}
-	}
+	build := p.detectedBuild(g)
 	compat := p.compatibilityFor(config, build)
 	if g.Online || compat.Edition == "bedrock" {
 		compat.Capabilities.Players = g.PlayersKnown
@@ -158,7 +151,10 @@ func (p *panel) state(q url.Values) (object, error) {
 	}
 	game := object{"managed": managed, "online": g.Online, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
 	if g.StartedAt > 0 {
+		game["startedAt"] = g.StartedAt * 1000
 		game["uptimeSeconds"] = max(int64(0), time.Now().Unix()-g.StartedAt)
+	} else if g.Online && g.LastInactiveAtMS > 0 {
+		game["lastInactiveAt"] = g.LastInactiveAtMS
 	}
 	var reading worldReading
 	networkReady := false
@@ -208,21 +204,7 @@ func (p *panel) state(q url.Values) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	identity := p.displayIdentity(build, serverName)
-	if compat.Edition != "java" {
-		if compat.Edition == "bedrock" {
-			identity.Software = "Minecraft Bedrock"
-		} else {
-			identity.Software = "自定义服务端"
-		}
-		if local, ok := p.control.(*localGame); ok && local.software != "" {
-			identity.Software = local.software
-		}
-		if compat.Edition == "bedrock" && g.Version != "" {
-			identity.Software += " · " + g.Version
-			identity.MinecraftVersion = g.Version
-		}
-	}
+	identity := p.displayIdentity(build, serverName, g.Version)
 	state := object{"compatibility": compat, "identity": identity, "world": world, "game": game, "log": logData, "maintenance": p.plan.snapshot()}
 	state["crashAlert"] = p.latestCrashAlert()
 	if q.Get("nextSchedule") == "1" {

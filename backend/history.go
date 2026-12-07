@@ -101,7 +101,9 @@ func (p *panel) observedStatus(folder string, checkProcess bool) (gameStatus, bo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if folder != s.folder || requested.Sub(s.at) >= 5*time.Second {
+		lastInactive := s.status.LastInactiveAtMS
 		s.status = p.control.Status()
+		s.status.LastInactiveAtMS = lastInactive
 		s.folder, s.at = folder, time.Now()
 		s.active = s.status.Online || s.status.Managed
 		s.probed, s.err = s.active, nil
@@ -113,6 +115,10 @@ func (p *panel) observedStatus(folder string, checkProcess bool) (gameStatus, bo
 			var holder string
 			holder, s.err = p.control.Holder(folder)
 			s.active = holder != ""
+		}
+		if !s.active && s.err == nil {
+			// 同时确认会话和存档锁空闲，缺少性能读数本身不能证明停服。
+			s.status.LastInactiveAtMS = time.Now().UnixMilli()
 		}
 	}
 	return s.status, s.active, s.err

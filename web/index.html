@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/dashboard.css">
   <link rel="stylesheet" href="/monitor.css">
   <link rel="stylesheet" href="/world.css">
+  <script defer src="/format.js"></script>
   <script defer src="/console_tools.js"></script>
   <script defer src="/rank_editor.js"></script>
   <script defer src="/players.js"></script>
@@ -117,7 +118,6 @@
       <h2 id="overviewWorld" aria-describedby="overviewKind">—</h2><span id="overviewKind" hidden>当前存档</span>
       <div class="dash-meta">
         <span id="dashboardSoftware" class="dash-software">—</span>
-        <span id="dashboardEdition" hidden></span>
         <span id="dashboardPack" hidden></span>
         <span id="dashboardUptime" title="本次进程运行时长">—</span>
         <span id="dashboardSchedule" hidden><a href="#schedules"></a></span>
@@ -130,22 +130,22 @@
     <div class="card dash-metric" data-metric="players" data-capability="players">
       <h3>在线玩家</h3>
       <div class="metric-value"><strong id="overviewPlayers">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟在线玩家人数"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟在线玩家人数"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
     <div class="card dash-metric" data-metric="tps">
       <h3 title="每秒实际执行的游戏刻数">TPS</h3>
       <div class="metric-value"><strong id="gameTps">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟 TPS"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟 TPS"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
     <div class="card dash-metric" data-metric="mspt">
       <h3>平均 tick 用时</h3>
       <div class="metric-value"><strong id="tickTime">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟平均 tick 用时"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟平均 tick 用时"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
     <div class="card dash-metric" data-metric="rssMiB">
       <h3>内存 <span class="metric-abbr">RSS</span></h3>
       <div class="metric-value"><strong id="gameMemory">—</strong><small></small></div>
-      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟进程常驻内存"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟进程常驻内存"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
   </div>
   <div class="dash-columns">

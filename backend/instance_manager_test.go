@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,37 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestInstanceMenuRequestsSavedPlatformOnDemand(t *testing.T) {
+	store, err := openInstanceStore(t.TempDir(), 8765)
+	must(t, err)
+	defer store.close()
+	dir, err := instanceDirectory(t.TempDir())
+	must(t, err)
+	const entry = "paper-1.21.1-133.jar"
+	put(t, filepath.Join(dir, entry), "")
+	put(t, filepath.Join(dir, "logs", "latest.log"), "[bootstrap] Loading Paper 1.21.1-133-ver/1.21.1@3cb8529 for Minecraft 1.21.1\n")
+	must(t, saveInstanceProfile(instanceProfile{Dir: dir, Entry: entry, Name: "测试服"}))
+	must(t, store.remember(dir, "测试服", filepath.Join(dir, "history.db"), filepath.Join(dir, "backups")))
+	manager := &instanceManager{port: 8765, store: store}
+	for _, query := range []string{"", "?versions=1"} {
+		rec := httptest.NewRecorder()
+		manager.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8765/api/instances"+query, nil))
+		var list struct{ Recent []instanceRecord }
+		must(t, json.Unmarshal(rec.Body.Bytes(), &list))
+		if rec.Code != 200 || len(list.Recent) != 1 || list.Recent[0].Dir != dir {
+			t.Fatalf("实例列表 %d: %+v", rec.Code, list)
+		}
+		got := list.Recent[0].Identity
+		if query == "" {
+			if got != nil {
+				t.Fatal("常规发现请求加载了其它实例版本", got)
+			}
+		} else if got == nil || got.Name != "测试服" || got.Platform != "paper" || got.MinecraftVersion != "1.21.1" || got.Software != "Minecraft Java 1.21.1 · Paper 1.21.1-133-ver/1.21.1@3cb8529" {
+			t.Fatalf("未运行的已保存实例版本：%+v", got)
+		}
+	}
+}
 
 func TestSwitchKeepsPendingWorkAndRejectsPreviousTab(t *testing.T) {
 	home := t.TempDir()

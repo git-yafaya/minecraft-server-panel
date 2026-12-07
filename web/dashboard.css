@@ -27,6 +27,7 @@
 .dash-metric[data-severity=danger] .metric-trend svg { color:var(--danger); }
 .metric-trend path { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
 .metric-trend .trend-area { stroke:none; fill:color-mix(in oklab,var(--accent),var(--surface) 90%); }
+.metric-trend .trend-dots { stroke-width:4; }
 .metric-trend span:not(:empty) { position:absolute; inset-inline-start:16px; color:var(--muted); background:var(--surface); padding-right:4px; font-size:12px; }
 .dash-columns { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:16px; }
 .dash-columns:has(.dash-roster[data-unavailable]) { grid-template-columns:minmax(0,1fr); }

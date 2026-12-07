@@ -246,6 +246,35 @@ func (m *instanceManager) inspectDir(value string) (instanceProfile, error) {
 	return inspectInstance(dir)
 }
 
+// 切换器只读取已确认入口的版本，不打开实例历史库或探测其他游戏进程。
+func (m *instanceManager) menuIdentity(record instanceRecord) *serverIdentity {
+	dir := record.Dir
+	var p *panel
+	var status gameStatus
+	if s := m.sessions[dir]; s != nil {
+		p = s.panel
+		s.observed.mu.Lock()
+		status = s.observed.status
+		s.observed.mu.Unlock()
+	} else {
+		root, err := instanceDirectory(dir)
+		if err != nil || root != dir {
+			return nil
+		}
+		saved, err := savedInstance(dir)
+		if err != nil || saved == nil {
+			return nil
+		}
+		game, err := bindSelected(dir, saved.LaunchConfig, saved.Entry)
+		if err != nil {
+			return nil
+		}
+		p = &panel{game: dir, control: game}
+	}
+	identity := p.displayIdentity(p.detectedBuild(status), record.Name, status.Version)
+	return &identity
+}
+
 func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && r.URL.Path == "/api/instances/icon" {
 		m.mu.RLock()
@@ -271,7 +300,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 	if r.Method == http.MethodGet && r.URL.Path == "/api/instances" {
 		m.mu.RLock()
 		defer m.mu.RUnlock()
-		// 只读本面板已采集的状态，打开切换器无需探测其他目录或进程。
+		// 列表只展示现有采样的运行状态。
 		states := map[string]string{}
 		for dir, session := range m.sessions {
 			o := &session.observed
@@ -288,7 +317,13 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 			}
 			o.mu.Unlock()
 		}
-		data := object{"active": m.active, "initialDir": m.initial, "recent": m.store.recent(), "canBrowse": len(m.picker) > 0, "states": states, "version": panelVersion}
+		recent := m.store.recent()
+		if r.URL.Query().Get("versions") == "1" {
+			for i, record := range recent {
+				recent[i].Identity = m.menuIdentity(record)
+			}
+		}
+		data := object{"active": m.active, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "states": states, "version": panelVersion}
 		if session := m.sessions[m.active]; session != nil {
 			data["database"] = session.database
 		}

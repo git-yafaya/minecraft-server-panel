@@ -15,9 +15,10 @@ import (
 )
 
 type instanceRecord struct {
-	Dir  string `json:"dir"`
-	Name string `json:"name"`
-	Icon bool   `json:"icon,omitempty"`
+	Dir      string          `json:"dir"`
+	Name     string          `json:"name"`
+	Icon     bool            `json:"icon,omitempty"`
+	Identity *serverIdentity `json:"identity,omitempty"`
 }
 
 type instanceStore struct {

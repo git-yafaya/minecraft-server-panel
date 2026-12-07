@@ -61,7 +61,7 @@
       row.reading.dataset.state = data.online ? 'up' : 'down';
       const title = (data.online ? '入口可达' : data.error || '入口未连通') + ' · ' + clock(data.checked);
       row.reading.title = [title, row.reading.dataset.note].filter(Boolean).join(' · ');
-      const reading = data.online ? (Number.isFinite(data.ms) ? '可达 · ' + data.ms + ' ms' : '可达') : '未连通';
+      const reading = data.online ? (Number.isFinite(data.ms) ? '可达 · ' + metricNumber(data.ms, null) + ' ms' : '可达') : '未连通';
       if (row.reading.textContent !== reading) row.reading.textContent = reading;
     } catch (error) {
       if (!signal.aborted) {

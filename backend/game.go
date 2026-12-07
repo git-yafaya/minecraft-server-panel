@@ -28,6 +28,7 @@ import (
 type gameStatus struct {
 	Online, Managed, PlayersKnown bool
 	StartedAt                     int64
+	LastInactiveAtMS              int64
 	Count, Limit                  int
 	Names                         []string
 	Version                       string

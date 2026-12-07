@@ -52,8 +52,87 @@ function page(platform) {
     setupRankEditor() {}, closeInstanceMenu() {}, loadInstances() {}, guardEditor() {}, markMonitorSegment() {}});
   const run = code => vm.runInContext(code,ctx);
   const load = (...names) => names.forEach(name => run(web(name + '.js')));
+  load('format');
   return {byId,make,ctx,run,load,data,caps,gates};
 }
+
+test('运行端短版本保留来源原串，按平台选择游戏构建号或加载器版本', () => {
+  const {ctx,make} = page('paper');
+  const node = make('span');
+  for (const [platform,software,mc,want] of [
+    ['paper','Minecraft Java 1.21.1 · Paper 1.21.1-133-ver/1.21.1@3cb8529','1.21.1','Paper 1.21.1 · #133'],
+    ['purpur','Minecraft Java 1.21.4 · Purpur 1.21.4-2416','1.21.4','Purpur 1.21.4 · #2416'],
+    ['paper','Minecraft Java 1.20.1 · Paper git-Paper-196','1.20.1','Paper 1.20.1 · #196'],
+    ['spigot','Minecraft Java 1.20.1 · Spigot git-Spigot-ce076d7','1.20.1','Spigot 1.20.1'],
+    ['neoforge','Minecraft Java 1.21.1 · NeoForge 21.1.265','1.21.1','NeoForge 21.1.265'],
+    ['fabric','Minecraft Java 1.21.1 · Fabric 0.20.1','1.21.1','Fabric 0.20.1'],
+    ['hybrid','Minecraft Java 1.21.1 · Fabric 0.20.1 · 混合端','1.21.1','Fabric 0.20.1 · 混合端'],
+    ['vanilla','Minecraft Java 1.21.1','1.21.1','Vanilla 1.21.1'],
+    ['bedrock','Minecraft Bedrock · 1.21.30','1.21.30','Bedrock 1.21.30'],
+    ['bedrock','Nukkit · 1.21.30','1.21.30','Nukkit 1.21.30'],
+    ['custom','Velocity','','Velocity'],['java','Minecraft Java','','Java']
+  ]) {
+    ctx.setPlatformVersion(node,{platform,software,minecraftVersion:mc});
+    assert.equal(node.textContent,want); assert.equal(node.title,software);
+  }
+});
+
+test('连续量的低读数、精度边界与未取值有不同显示', () => {
+  const {ctx} = page('paper');
+  for (const [value,digits,want] of [[0,1,'<0.1'],[0.049,1,'<0.1'],[0.05,1,'0.1'],[0.1,1,'0.1'],[0.12,2,'0.12'],
+    [0.051,0,'0.1'],[0.4,0,'0.4'],[20,1,'20.0'],[12,null,'12'],[null,1,'—'],[undefined,1,'—'],[NaN,1,'—']]) {
+    assert.equal(ctx.metricNumber(value,digits),want);
+  }
+});
+
+test('概览、侧栏和设置使用同一短名，重启后图里不残留上一轮的样本', async () => {
+  const {ctx,data,load,run,byId,make} = page('paper');
+  const cards = ['players','tps','mspt','rssMiB'].map(key => {
+    const card = make(key);
+    card.dataset.metric = key;
+    card.querySelector('.trend-line').ownerSVGElement = make('svg');
+    return card;
+  });
+  const queryAll = ctx.document.querySelectorAll;
+  ctx.document.querySelectorAll = selector => selector === '[data-metric]' ? cards : queryAll(selector);
+  const boot = 1200000, now = boot + 60000;
+  ctx.panelRequest = async url => {
+    assert.equal(url,'/api/performance?minutes=15');
+    return {ok:true,json:async () => ({now,interval:15,samples:[
+      {at:boot-1,players:3,tps:8,mspt:90,rssMiB:900},{at:boot+15000,players:0,tps:20,mspt:0,rssMiB:512}
+    ]})};
+  };
+  load('workspace');
+  run("profile = {edition:'java'}");
+  byId('workspace').dataset.view = 'overview';
+  Object.assign(data.identity,{software:'Minecraft Java 1.21.1 · Paper 1.21.1-133-ver/1.21.1@3cb8529',minecraftVersion:'1.21.1'});
+  Object.assign(data.game,{startedAt:boot,uptimeSeconds:60,performance:{tps:20,mspt:0.049,rssMiB:512}});
+  load('dashboard');
+  ctx.drawInstanceDetails(data); ctx.window.drawDashboard(data,[]);
+  await new Promise(setImmediate);
+  for (const id of ['dashboardSoftware','version','bindingSoftware']) {
+    assert.equal(byId(id).textContent,'Paper 1.21.1 · #133'); assert.equal(byId(id).title,data.identity.software);
+  }
+  assert.deepEqual(cards.map(c => c.querySelector('strong').textContent),['0','20.0','<0.1','512']);
+  assert.equal(cards[2].querySelector('small').textContent,'ms');
+  for (const card of cards) {
+    const path = card.querySelector('.trend-line');
+    assert.equal(path.getAttribute('d'),''); assert.match(card.querySelector('.trend-dots').getAttribute('d'),/^M60\.00 /);
+    assert.equal(path.ownerSVGElement.hasAttribute('hidden'),false);
+    assert.equal(card.querySelector('.metric-trend span').textContent,'');
+  }
+  data.game.startedAt = now + 1000;
+  data.game.performance.mspt = null;
+  ctx.window.drawDashboard(data,[]);
+  assert.equal(cards[2].querySelector('strong').textContent,'—');
+  for (const card of cards) {
+    assert.equal(card.querySelector('.trend-dots').getAttribute('d'),'');
+    assert.equal(card.querySelector('.trend-line').ownerSVGElement.hasAttribute('hidden'),true);
+  }
+  data.game.online = false;
+  ctx.window.drawDashboard(data,[]);
+  assert.ok(cards.every(c => c.querySelector('strong').textContent === '—'));
+});
 
 test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的文件目录与空状态', async () => {
   for (const [platform,kind,noun] of [['paper','plugins','插件'],['fabric','mods','模组']]) {

@@ -196,9 +196,13 @@ async function openInstanceMenu(event) {
       const stateText = {online:'运行中',starting:'启动中',offline:'已停服'}[state] || '状态未知';
       const dot = make('span', undefined, 'dot'); dot.dataset.state = state || ''; dot.title = stateText;
       const label = make('span',undefined,'instance-label');
-      label.append(make('strong',record.name || record.dir), make('small',record.dir));
+      label.append(make('strong',record.name || record.dir));
+      const identity = (record.dir === pageInstance && panelData?.identity) || record.identity;
+      const version = make('small');
+      if (identity) { setPlatformVersion(version, identity); label.append(version); }
+      label.append(make('small',record.dir));
       use.type = 'button'; use.setAttribute('role','menuitem'); use.title = stateText + ' · ' + record.dir;
-      use.setAttribute('aria-label',[record.name, stateText, record.dir].join('，'));
+      use.setAttribute('aria-label',[record.name, version.textContent, stateText, record.dir].filter(Boolean).join('，'));
       const mark = byId('switchInstance').querySelector('.server-mark').cloneNode(false);
       const svg = document.querySelector('.symbols #i-server');
       const icon = document.createElementNS(svg.namespaceURI, 'svg');
@@ -231,7 +235,7 @@ async function openInstanceMenu(event) {
   menuAnchor.setAttribute('aria-expanded','true');
   instanceMenu.querySelector('button').focus();
   try {
-    const res = await panelRequest('/api/instances');
+    const res = await panelRequest('/api/instances?versions=1');
     if (!res.ok || !instanceMenu.matches(':popover-open')) return;
     const data = await res.json();
     if (data.active !== pageInstance) { closeInstanceMenu(); instanceChanged(); return; }

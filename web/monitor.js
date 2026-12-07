@@ -73,7 +73,7 @@ function makeNetworkSeries(box, rows, key, data, selectTime) {
     cursor.setAttribute('x1', x(at)); cursor.setAttribute('x2', x(at));
     const row = rows[nearestSample(rows, at)];
     value.textContent = Math.abs(row.at - at) <= data.interval * 500 && Number.isFinite(row[key])
-      ? (latency ? row.ms + ' ms' : row.tps.toFixed(1) + ' TPS') + ' · ' + trendClock.format(row.at)
+      ? (latency ? metricNumber(row.ms, 0) + ' ms' : metricNumber(row.tps) + ' TPS') + ' · ' + trendClock.format(row.at)
       : '附近无读数';
     return label + ' ' + value.textContent;
   };
@@ -114,7 +114,7 @@ function drawNetworkChart(box, data) {
     const warnings = make('div', undefined, 'network-warnings');
     warnings.append(make('strong', '同期全服卡顿 · ' + data.warnings.length + ' 次'));
     for (const event of data.warnings) {
-      const link = make('a', trendClock.format(event.at) + ' · 落后 ' + (event.behindMs / 1000).toFixed(2) + ' 秒 · 查看日志');
+      const link = make('a', trendClock.format(event.at) + ' · 落后 ' + metricNumber(event.behindMs / 1000, 2) + ' 秒 · 查看日志');
       link.href = '#diagnostics?tab=lag&at=' + event.at;
       warnings.append(link);
     }
@@ -268,7 +268,7 @@ function drawTrend() {
   if (trendPlotKey === signature) return;
   trendPlotKey = signature;
   const valid = values.filter(value => value !== null);
-  const display = n => n.toFixed(metric.digits) + ' ' + metric.unit;
+  const display = n => metricNumber(n, metric.digits) + ' ' + metric.unit;
   const guide = key === 'tps' ? '目标 20 · 提醒 18 · 警戒 15 TPS' : key === 'mspt' ? '警戒 50 ms' : '';
   setText('trendGuide', guide);
   let stats = !trendData ? trendError || '正在读取采样…' : valid.length ?
@@ -337,7 +337,7 @@ function drawWarnings(data) {
     link.setAttribute('aria-label', '查看 ' + trendDate.format(event.at) + ' 的卡顿详情');
     link.append(time);
     const cell = make('td'); cell.append(link);
-    row.append(cell, make('td', (event.behindMs / 1000).toFixed(2) + ' 秒'), make('td', String(event.ticks)));
+    row.append(cell, make('td', metricNumber(event.behindMs / 1000, 2) + ' 秒'), make('td', String(event.ticks)));
     return row;
   });
   if (!rows.length) {
@@ -391,16 +391,16 @@ function drawProfiles(reports, focused) {
   const reportKey = JSON.stringify([focused, report]);
   if (drawnProfile === reportKey) return;
   drawnProfile = reportKey;
-  hint.textContent = trendDate.format(report.at) + ' · ' + (report.durationMs / 1000).toFixed(2) + ' 秒 · ' + report.ticks + ' tick';
+  hint.textContent = trendDate.format(report.at) + ' · ' + metricNumber(report.durationMs / 1000, 2) + ' 秒 · ' + report.ticks + ' tick';
   const avg = report.durationMs * report.tickPct / 100 / report.ticks;
-  byId('profileStats').textContent = '平均 ' + avg.toFixed(2) + ' ms/tick' +
-    (report.longestMs == null ? '' : ' · 最长周期 ' + report.longestMs.toFixed(2) + ' ms（含等待）');
-  byId('profileTiming').textContent = '工作 ' + report.tickPct + '%' + (report.idlePct == null ? '' : ' · 等待 ' + report.idlePct + '%');
+  byId('profileStats').textContent = '平均 ' + metricNumber(avg, 2) + ' ms/tick' +
+    (report.longestMs == null ? '' : ' · 最长周期 ' + metricNumber(report.longestMs, 2) + ' ms（含等待）');
+  byId('profileTiming').textContent = '工作 ' + metricNumber(report.tickPct, null) + '%' + (report.idlePct == null ? '' : ' · 等待 ' + metricNumber(report.idlePct, null) + '%');
   const names = {levels:'维度', unspecified:'未细分', entities:'实体', chunkSource:'区块管理', tickingBlockEntities:'方块实体'};
   const rows = report.hot.map(item => {
     const row = make('tr'), path = make('td', item.path.map(part => names[part] || part).join(' › '));
     path.title = item.path.join(' / ');
-    row.append(path, make('td', item.share.toFixed(1) + '%'));
+    row.append(path, make('td', metricNumber(item.share) + '%'));
     return row;
   });
   if (!rows.length) {
@@ -481,7 +481,7 @@ async function updateMonitorView() {
     drawTrend();
     if (focused) {
       const event = data.warning;
-      setText('incidentSummary', trendDate.format(event.at) + ' · 落后 ' + (event.behindMs / 1000).toFixed(3) + ' 秒（' + event.ticks + ' tick）');
+      setText('incidentSummary', trendDate.format(event.at) + ' · 落后 ' + metricNumber(event.behindMs / 1000, 3) + ' 秒（' + event.ticks + ' tick）');
       repeat = data.now < data.end;
       setText('trendStatus', '告警前后各 ' + (data.end - event.at) / 60000 + ' 分钟');
       byId('trendStatus').title = '每 ' + data.interval + ' 秒采样' + (repeat ? '，后续采样自动补入。' : '。');

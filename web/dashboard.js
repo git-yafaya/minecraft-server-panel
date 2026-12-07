@@ -1,16 +1,31 @@
 'use strict';
 
-// 以真实采样时间定位折线，停机和空读数之间留白。
-function dashboardSparkline(samples, key, end, interval) {
-  const start = end - 15 * 60000;
-  const rows = samples.filter(row => row.at >= start && row.at <= end);
-  const values = rows.map(row => row[key]).filter(Number.isFinite);
-  if (values.length < 2) return {line:'', area:''};
-  const min = Math.min(...values), max = Math.max(...values);
-  const first = rows[0].at, span = Math.max(1, rows.at(-1).at - first);
-  let line = '', area = '', points = [], previous;
+const dashboardWindowMS = 15 * 60000;
+
+function dashboardRunStart(game, series) {
+  if (Number.isFinite(game?.startedAt)) return game.startedAt;
+  const stopped = game?.lastInactiveAt;
+  if (!series || !Number.isFinite(stopped) || stopped < series.now - dashboardWindowMS) return;
+  // 外部进程的启动时刻未知，只从已确认停服之后的首个运行样本开始显示。
+  const first = series.samples.find(row => row.at > stopped &&
+    [row.players, row.tps, row.mspt, row.rssMiB].some(Number.isFinite));
+  return first?.at ?? stopped + 1;
+}
+
+// 横轴覆盖本次进程的可见时段，短暂漏采后仍按两个有效样本的时间差连线。
+function dashboardSparkline(samples, key, end, interval, startedAt) {
+  const start = Math.max(end - dashboardWindowMS, startedAt ?? -Infinity);
+  const rows = samples.filter(row => row.at >= start && row.at <= end && Number.isFinite(row[key]));
+  let line = '', area = '', dots = '';
+  if (!rows.length) return {line, area, dots};
+  const values = rows.map(row => row[key]);
+  const min = Math.min(...values), max = Math.max(...values), margin = (max - min) * 0.1;
+  const lower = key === 'tps' ? 0 : min - margin, upper = key === 'tps' ? Math.max(21, Math.ceil(max)) : max + margin;
+  const maxGap = interval * 1000 * 2.5;
+  let points = [], previous;
   function finish() {
-    if (points.length >= 2) {
+    if (points.length === 1) dots += 'M' + points[0].join(' ') + 'h0';
+    else if (points.length > 1) {
       const stroke = 'M' + points.map(p => p.join(' ')).join('L');
       line += stroke;
       area += stroke + 'L' + points.at(-1)[0] + ' 32L' + points[0][0] + ' 32Z';
@@ -19,13 +34,13 @@ function dashboardSparkline(samples, key, end, interval) {
   }
   for (const row of rows) {
     const value = row[key];
-    if (!Number.isFinite(value) || row.at - previous > interval * 2500) finish();
-    if (Number.isFinite(value)) points.push([(240 * (row.at - first) / span).toFixed(2),
-      min === max ? '16' : (29 - 26 * (value - min) / (max - min)).toFixed(2)]);
+    if (row.at - previous > maxGap) finish();
+    points.push([start === end ? '120' : (240 * (row.at - start) / (end - start)).toFixed(2),
+      lower === upper ? '16' : (30 - 28 * (value - lower) / (upper - lower)).toFixed(2)]);
     previous = row.at;
   }
   finish();
-  return {line, area};
+  return {line, area, dots};
 }
 
 function dashboardSeverity(key, value) {
@@ -45,11 +60,12 @@ function dashboardUptime(seconds) {
 (() => {
   const metrics = Array.from(document.querySelectorAll('[data-metric]'), card => ({
     card, key:card.dataset.metric, value:card.querySelector('strong'), unit:card.querySelector('small'),
-    path:card.querySelector('.trend-line'), area:card.querySelector('.trend-area'), note:card.querySelector('.metric-trend span')
+    path:card.querySelector('.trend-line'), area:card.querySelector('.trend-area'), dots:card.querySelector('.trend-dots'),
+    note:card.querySelector('.metric-trend span')
   }));
   const logList = byId('dashboardLogList'), playerList = byId('dashboardPlayerList');
   const logNodes = new Map(), playerNodes = new Map();
-  let current, logs = [], lastLogs, trendError = false, visible = false, request, timer;
+  let current, logs = [], lastLogs, series, drawnSeries, drawnStart, trendError = false, visible = false, request, timer;
 
   function write(node, value) {
     if (node.textContent !== value) node.textContent = value;
@@ -59,12 +75,7 @@ function dashboardUptime(seconds) {
     const java = !profile || profile.edition === 'java';
     setText('overviewKind', java ? '当前存档' : '当前服务端');
     setText('overviewWorld', (java ? world.name : identity.name) || '—');
-    const parts = (identity.software || '').split(/\s*·\s*/).filter(Boolean);
-    const software = parts.length > 1 && java ? parts.pop() : parts.shift();
-    const version = parts.join(' · ').replace(/^Minecraft\s+(?=Java\b)/, '');
-    setText('dashboardSoftware', software || '—');
-    setText('dashboardEdition', version);
-    byId('dashboardEdition').hidden = !version;
+    setPlatformVersion(byId('dashboardSoftware'), identity);
     const pack = [identity.packName, identity.packVersion].filter(Boolean).join(' ');
     setText('dashboardPack', pack);
     byId('dashboardPack').hidden = !pack;
@@ -79,29 +90,40 @@ function dashboardUptime(seconds) {
 
   function drawMetrics() {
     const game = current?.game;
-    for (const {card, key, value, unit, path, note} of metrics) {
+    const start = dashboardRunStart(game, series);
+    const redraw = game?.online && series && (series !== drawnSeries || start !== drawnStart);
+    for (const {card, key, value, unit, path, area, dots, note} of metrics) {
+      if (redraw) {
+        const d = dashboardSparkline(series.samples, key, series.now, series.interval, start);
+        for (const [node, shape] of [[path,d.line],[area,d.area],[dots,d.dots]]) {
+          if (node.getAttribute('d') !== shape) node.setAttribute('d', shape);
+        }
+      }
+      const plotted = path.getAttribute('d') || dots.getAttribute('d');
       const raw = game?.online ? (key === 'players' ? game.count : game.performance?.[key]) : null;
       const valid = Number.isFinite(raw);
       let number = '—', suffix = '';
       if (valid) {
         if (key === 'players') { number = String(raw); suffix = Number.isFinite(game.limit) ? '/ ' + game.limit : ''; }
-        else if (key === 'rssMiB') { number = raw >= 1024 ? (raw / 1024).toFixed(2) : raw.toFixed(0); suffix = raw >= 1024 ? 'GiB' : 'MiB'; }
-        else { number = raw.toFixed(1); suffix = key === 'mspt' ? 'ms' : ''; }
+        else if (key === 'rssMiB') { number = raw >= 1024 ? metricNumber(raw / 1024, 2) : metricNumber(raw, 0); suffix = raw >= 1024 ? 'GiB' : 'MiB'; }
+        else { number = metricNumber(raw); suffix = key === 'mspt' ? 'ms' : ''; }
       }
       write(value, number);
       write(unit, suffix);
       const severity = dashboardSeverity(key, raw);
       if (card.dataset.severity !== severity) card.dataset.severity = severity;
       const noteText = !game ? '未同步' : !game.online ? '' :
-        !valid ? '暂无读数' : path.getAttribute('d') ? '' : trendError ? '趋势未同步' : '等待采样';
+        !valid ? '暂无读数' : plotted ? '' : trendError ? '趋势未同步' : '等待采样';
       write(note, noteText);
-      path.ownerSVGElement.toggleAttribute('hidden', !game?.online || !path.getAttribute('d'));
+      path.ownerSVGElement.toggleAttribute('hidden', !game?.online || !plotted);
       const meaning = severity ? (key === 'tps' ? 'TPS 偏低' : 'tick 用时偏高') : '';
       const source = key === 'players' ? (game?.countSource || '服务端状态协议') :
         game?.performance?.[key === 'rssMiB' ? 'rssSource' : key + 'Source'];
-      const title = [meaning || '最近 15 分钟', valid && source ? '来源：' + source : ''].filter(Boolean).join(' · ');
+      const period = Number.isFinite(game?.uptimeSeconds) && game.uptimeSeconds < 900 ? '本次开服以来' : '最近 15 分钟';
+      const title = [meaning || period, valid && source ? '来源：' + source : ''].filter(Boolean).join(' · ');
       if (card.title !== title) card.title = title;
     }
+    if (redraw) { drawnSeries = series; drawnStart = start; }
   }
 
   function drawLogs() {
@@ -151,7 +173,7 @@ function dashboardUptime(seconds) {
       }
       const latency = game.network?.[name]?.ms;
       row.lastElementChild.hidden = !hasPlayerNetwork();
-      write(row.lastElementChild, Number.isFinite(latency) ? latency + ' ms' : '—');
+      write(row.lastElementChild, Number.isFinite(latency) ? metricNumber(latency, 0) + ' ms' : '—');
       if (playerList.children[i] !== row) playerList.insertBefore(row, playerList.children[i] || null);
     }
   }
@@ -186,11 +208,7 @@ function dashboardUptime(seconds) {
       const data = await response.json();
       if (request !== pending) return;
       trendError = false;
-      for (const {key, path, area} of metrics) {
-        const d = dashboardSparkline(data.samples, key, data.now, data.interval);
-        if (path.getAttribute('d') !== d.line) path.setAttribute('d', d.line);
-        if (area.getAttribute('d') !== d.area) area.setAttribute('d', d.area);
-      }
+      series = data;
     } catch {
       if (pending.signal.aborted || request !== pending) return;
       trendError = true;

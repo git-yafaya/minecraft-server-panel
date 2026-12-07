@@ -175,8 +175,8 @@ function startJoinCheck() {
     el('publicEntries').hidden = false;
   }
   const server = base.mods;
-  el('baselineInfo').textContent = base.identity.software +
-    ' · 清单导出于 ' + new Date(base.exported).toLocaleString('zh-CN');
+  setPlatformVersion(el('baselineSoftware'), base.identity);
+  el('baselineInfo').append(' · 清单导出于 ' + new Date(base.exported).toLocaleString('zh-CN'));
   let generation = 0, report = '';
   function group(label, rows, open) {
     if (!rows.length) return;

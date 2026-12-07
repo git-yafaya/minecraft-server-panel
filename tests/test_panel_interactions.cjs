@@ -192,9 +192,13 @@ function fakeManager() {
     const pin = new Headers(options.headers).get('X-MC-Instance');
     const body = options.body && JSON.parse(options.body);
     events.push({url,pin,body});
-    if (url === '/api/instances') {
+    if (url === '/api/instances' || url === '/api/instances?versions=1') {
       await new Promise(resolve => setTimeout(resolve, 50));
-      return Response.json({active:stored.active,recent:Object.values(stored.profiles).map(({dir,name})=>({dir,name})),initialDir:first,canBrowse:true});
+      const recent = Object.values(stored.profiles).map(({dir,name}) => {
+        const identity = dir === other ? {platform:'paper',minecraftVersion:'1.21.1',software:'Minecraft Java 1.21.1 · Paper 1.21.1-133-ver/1.21.1@3cb8529'} : {software:'NeoForge'};
+        return {dir,name,identity:url.includes('?versions=1') ? identity : undefined};
+      });
+      return Response.json({active:stored.active,recent,initialDir:first,canBrowse:true});
     }
     if (pin !== encodeURIComponent(stored.active)) return Response.json({code:'instance_changed'}, {status:412});
     if (url === '/api/instances/browse') return Response.json({dir:''});
@@ -266,6 +270,9 @@ async function checkInstances() {
       location.hash='console'; await wait(20);
       get('command').value='say 未提交草稿'; get('switchInstance').click();
       check(!get('instanceDraftWarning').hidden,'切换前应提示草稿清空');
+      await wait(90);
+      const version = get('recentInstances').querySelector('small[title]');
+      check(version.textContent==='Paper 1.21.1 · #133' && version.title.endsWith('@3cb8529'),'切换器应显示短版本并保留完整来源');
       sessionStorage.setItem('browserStep','stale');
       get('recentInstances').querySelector('button').click(); return;
     }

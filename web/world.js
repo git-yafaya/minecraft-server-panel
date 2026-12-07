@@ -285,7 +285,7 @@ function drawChunky(state, world, liveHint) {
   let message = liveHint || state?.message || '正在读取 Chunky 状态…';
   if (ready && job) {
     message = (chunkyPhases[job.phase] || '正在读取任务') + ' · 中心 (' + job.x + ', ' + job.z + ') · 半径 ' + job.radius + ' 方块';
-    if (!progress.hidden) message += ' · ' + state.percent.toFixed(1) + '%';
+    if (!progress.hidden) message += ' · ' + metricNumber(state.percent) + '%';
     if (['waiting','paused'].includes(job.phase) && state.remaining > 0) message += ' · ' + state.remaining + ' 秒后开始';
     if (active && state.backup) message += ' · 等待备份完成';
     if (job.detail) message += ' · ' + job.detail;

@@ -1,0 +1,40 @@
+'use strict';
+
+// 面板和离线自检页共用同一份运行端显示规则。
+function platformVersion(identity) {
+  const names = {vanilla:'Vanilla',paper:'Paper',purpur:'Purpur',spigot:'Spigot',fabric:'Fabric',quilt:'Quilt',forge:'Forge',neoforge:'NeoForge',hybrid:'混合端',bedrock:'Bedrock',custom:'自定义程序',java:'Java'};
+  const raw = identity?.software || '', platform = identity?.platform;
+  const [edition, detail] = raw.split(' · ');
+  const java = edition.match(/^(?:Minecraft )?Java(?: (.+))?$/);
+  const mc = identity?.minecraftVersion || java?.[1];
+  if (platform === 'bedrock' || platform === 'custom') {
+    return [edition.replace(/^Minecraft (?=Bedrock$)/, '') || names[platform], mc || detail].filter(Boolean).join(' ');
+  }
+  const engine = (java ? detail : edition) || names[platform] || (java ? 'Java' : '');
+  const bukkit = engine.match(/^(Paper|Purpur|Spigot)(?: (\S+))?$/i);
+  let label = engine;
+  if (bukkit) {
+    const version = bukkit[2] || '';
+    const build = version.match(/^(?:(\d+(?:\.\d+)+)-|git-(?:Paper|Purpur|Spigot)-)?(\d+)(?:$|[-+])/i);
+    const gameVersion = mc || build?.[1] || (/^\d+(?:\.\d+)+$/.test(version) ? version : '');
+    label = [names[bukkit[1].toLowerCase()], gameVersion].filter(Boolean).join(' ');
+    if (build) label += ' · #' + build[2];
+  } else if ((java && !detail || !raw || engine === '混合端') && mc) {
+    label = [engine, mc].filter(Boolean).join(' ');
+  }
+  return platform === 'hybrid' && !label.startsWith('混合端') ? label + ' · 混合端' : label;
+}
+
+function setPlatformVersion(element, identity) {
+  const label = platformVersion(identity) || '—', full = identity?.software || '';
+  if (element.textContent !== label) element.textContent = label;
+  if (element.title !== full) element.title = full;
+}
+
+// 整数计数保留精确的零。连续量的已采样零与 null 分别显示。
+function metricNumber(value, digits = 1) {
+  if (!Number.isFinite(value)) return '—';
+  if (value >= 0 && value < 0.05) return '<0.1';
+  if (digits === null) return String(value);
+  return value.toFixed(digits === 0 && value > 0 && value < 1 ? 1 : digits);
+}

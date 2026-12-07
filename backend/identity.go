@@ -150,15 +150,41 @@ func (b serverBuild) identity(name string) serverIdentity {
 	return serverIdentity{Name: name, Software: software}
 }
 
-func (p *panel) displayIdentity(build serverBuild, name string) serverIdentity {
+func (p *panel) detectedBuild(status gameStatus) serverBuild {
+	build := p.configuredBuild()
+	if build.minecraft == "" && status.Online {
+		if v := releaseVersion.FindStringSubmatch(status.Version); v != nil {
+			build.minecraft = v[1] + "." + v[2]
+			if v[3] != "" {
+				build.minecraft += "." + v[3]
+			}
+		}
+	}
+	return build
+}
+
+func (p *panel) displayIdentity(build serverBuild, name, reportedVersion string) serverIdentity {
 	profile := p.instanceProfile
 	if profile != nil && profile.Name != "" {
 		name = profile.Name
 	}
 	id := build.identity(name)
 	id.Platform, id.MinecraftVersion = p.serverPlatform(build), build.minecraft
-	if id.Platform == "hybrid" {
+	switch id.Platform {
+	case "hybrid":
 		id.Software += " · 混合端"
+	case "bedrock", "custom":
+		id.Software = "自定义服务端"
+		if id.Platform == "bedrock" {
+			id.Software = "Minecraft Bedrock"
+		}
+		if local, ok := p.control.(*localGame); ok && local.software != "" {
+			id.Software = local.software
+		}
+		if id.Platform == "bedrock" && reportedVersion != "" {
+			id.Software += " · " + reportedVersion
+			id.MinecraftVersion = reportedVersion
+		}
 	}
 	if profile != nil {
 		id.PackName, id.PackVersion = profile.PackName, profile.PackVersion
