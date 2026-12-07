@@ -10,29 +10,26 @@ async function configRequest(section, body) {
 }
 
 const javaPropertySpec = new Map([
-  ['motd',['服务器公告','textarea']], ['max-players',['人数上限','number',0,2147483647]],
-  ['difficulty',['难度','choice',{peaceful:'和平',easy:'简单',normal:'普通',hard:'困难'}]],
-  ['gamemode',['默认游戏模式','choice',{survival:'生存',creative:'创造',adventure:'冒险',spectator:'旁观'}]],
-  ['view-distance',['视距（区块）','number',3,32]], ['simulation-distance',['模拟距离（区块）','number',3,32]],
-  ['spawn-protection',['出生点保护半径','number',0,2147483647]], ['server-port',['服务端端口','number',1,65535]],
-  ['level-name',['存档目录','readonly']], ['level-seed',['世界种子','readonly']],
-  ['pvp',['玩家互相伤害','switch']], ['online-mode',['正版验证','switch']],
-  ['white-list',['启用白名单','switch']], ['enforce-whitelist',['强制白名单','switch']],
-  ['enable-command-block',['命令方块','switch']], ['allow-flight',['允许持续悬空','switch']], ['hardcore',['极限模式','switch']]
+  ['motd',['textarea']], ['max-players',['number',0,2147483647]],
+  ['difficulty',['choice',{peaceful:'和平',easy:'简单',normal:'普通',hard:'困难'}]],
+  ['gamemode',['choice',{survival:'生存',creative:'创造',adventure:'冒险',spectator:'旁观'}]],
+  ['view-distance',['number',3,32]], ['simulation-distance',['number',3,32]],
+  ['spawn-protection',['number',0,2147483647]], ['server-port',['number',1,65535]],
+  ['level-name',['readonly']], ['level-seed',['readonly']],
+  ['pvp',['switch']], ['online-mode',['switch']], ['white-list',['switch']], ['enforce-whitelist',['switch']],
+  ['enable-command-block',['switch']], ['allow-flight',['switch']], ['hardcore',['switch']]
 ]);
 const bedrockPropertySpec = new Map([
-  ['server-name',['服务器名称','text']], ['max-players',['人数上限','number',1,2147483647]],
+  ['server-name',['text']], ['max-players',['number',1,2147483647]],
   ['difficulty',javaPropertySpec.get('difficulty')],
-  ['gamemode',['默认游戏模式','choice',{survival:'生存',creative:'创造',adventure:'冒险'}]],
-  ['view-distance',['视距（区块）','number',5,2147483647]], ['tick-distance',['模拟距离（区块）','number',4,12]],
-  ['server-port',['IPv4 端口','number',1,65535]], ['server-portv6',['IPv6 端口','number',1,65535]],
-  ['default-player-permission-level',['默认玩家权限','choice',{visitor:'访客',member:'成员',operator:'操作员'}]],
+  ['gamemode',['choice',{survival:'生存',creative:'创造',adventure:'冒险'}]],
+  ['view-distance',['number',5,2147483647]], ['tick-distance',['number',4,12]],
+  ['server-port',['number',1,65535]], ['server-portv6',['number',1,65535]],
+  ['default-player-permission-level',['choice',{visitor:'访客',member:'成员',operator:'操作员'}]],
   ['level-name',javaPropertySpec.get('level-name')], ['level-seed',javaPropertySpec.get('level-seed')],
-  ['online-mode',['Xbox 身份验证','switch']], ['allow-list',['启用允许名单','switch']], ['allow-cheats',['允许作弊','switch']],
-  ['force-gamemode',['强制默认游戏模式','switch']], ['enable-lan-visibility',['局域网可见','switch']],
-  ['hardcore',['极限模式','switch']]
+  ['online-mode',['switch']], ['allow-list',['switch']], ['allow-cheats',['switch']],
+  ['force-gamemode',['switch']], ['enable-lan-visibility',['switch']], ['hardcore',['switch']]
 ]);
-function propertyFieldsFor(edition) { return edition === 'bedrock' ? bedrockPropertySpec : javaPropertySpec; }
 const commonPropertyKeys = new Set(['motd','server-name','max-players','difficulty','gamemode','online-mode','white-list','allow-list','pvp','server-port']);
 for (const id of ['propertyFrequent','propertyOther']) {
   const group = byId(id), key = 'mc-panel.' + id;
@@ -54,20 +51,22 @@ function propertyChanges() {
     propertyValue(field) !== field.dataset.base).map(([key, field]) => [key,propertyValue(field)]));
 }
 
-function createPropertyField(key, value, secret, spec) {
-  const [caption, type, limits, max] = spec || [key, secret ? 'password' : value.includes('\n') ? 'textarea' : 'text'];
+function createPropertyField(key, value, secret, caption, spec) {
+  const [type, limits, max] = spec || [secret ? 'password' : value.includes('\n') ? 'textarea' : 'text'];
   const label = make('label'), field = make(type === 'choice' ? 'mc-select' : type === 'textarea' ? 'textarea' : 'input');
+  const heading = make('span',caption,'property-caption');
+  heading.append(make('code',key,caption ? 'property-key' : undefined));
+  label.append(heading);
   field.dataset.property = key;
-  field.setAttribute('aria-label', caption);
+  field.setAttribute('aria-label',caption || key);
+  if (caption) field.setAttribute('aria-description',key);
   label.title = key;
   if (type === 'switch') {
     label.className = 'world-switch';
     field.type = 'checkbox';
     field.setAttribute('role','switch');
     field.checked = value.toLowerCase() === 'true';
-    label.append(make('span',caption));
   } else {
-    label.append(document.createTextNode(caption));
     if (type === 'choice') {
       if (!Object.hasOwn(limits,value)) field.append(new Option(value,value));
       for (const [val, name] of Object.entries(limits)) field.append(new Option(name,val));
@@ -81,16 +80,21 @@ function createPropertyField(key, value, secret, spec) {
     } else if (type === 'textarea') field.rows = 2;
     field.value = value;
   }
-  label.append(field);
+  field.dataset.base = propertyValue(field);
+  propertyControls.set(key, field);
   if (secret) {
+    const group = make('div',undefined,'property-secret'), row = make('div',undefined,'property-secret-input');
+    field.id = 'property-secret-' + propertyControls.size;
+    label.htmlFor = field.id;
     const clear = make('button','清空','ghost');
     clear.type = 'button'; clear.setAttribute('aria-label','清空 ' + key);
     clear.onclick = event => { event.preventDefault(); field.value = ''; field.dataset.clear = 'true'; paintPropertyPanel(); };
     field.oninput = () => { delete field.dataset.clear; };
-    label.append(clear);
+    row.append(field,clear);
+    group.append(label,row);
+    return group;
   }
-  field.dataset.base = propertyValue(field);
-  propertyControls.set(key, field);
+  label.append(field);
   return label;
 }
 
@@ -99,15 +103,17 @@ function installPropertyData(data) {
   propertyData = data;
   propertyControls.clear();
   const common = {fields:[], switches:[]}, advanced = {fields:[], switches:[]}, other = [];
-  const propertySpec = propertyFieldsFor(data.edition);
+  const bedrock = data.edition === 'bedrock';
+  const propertySpec = bedrock ? bedrockPropertySpec : javaPropertySpec;
+  const names = bedrock ? bedrockPropertyNames : javaPropertyNames;
   for (const [key, spec] of propertySpec) {
     if (!Object.hasOwn(data.values,key)) continue;
     const group = commonPropertyKeys.has(key) ? common : advanced;
-    const fields = spec[1] === 'switch' ? group.switches : group.fields;
-    fields.push(createPropertyField(key,data.values[key],false,spec));
+    const fields = spec[0] === 'switch' ? group.switches : group.fields;
+    fields.push(createPropertyField(key,data.values[key],false,names.get(key),spec));
   }
   const keys = [...Object.keys(data.values).filter(key => !propertySpec.has(key)), ...data.writeOnly].sort();
-  for (const key of keys) other.push(createPropertyField(key,data.values[key] ?? '',data.writeOnly.includes(key)));
+  for (const key of keys) other.push(createPropertyField(key,data.values[key] ?? '',data.writeOnly.includes(key),names.get(key)));
   byId('propertyCommon').replaceChildren(...common.fields);
   byId('propertySwitches').replaceChildren(...common.switches);
   byId('propertyAdvanced').replaceChildren(...advanced.fields);

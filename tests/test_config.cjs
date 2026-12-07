@@ -7,8 +7,9 @@ const vm = require('node:vm');
 const web = path.join(__dirname,'..','web');
 function editor(edition, saved = new Map()) {
   const nodes = new Map();
-  const make = tag => ({
-    tag, dataset:{}, children:[], value:'', type:'',
+  const make = (tag, text = '', className = '') => ({
+    tag, className, dataset:{}, children:[], value:'', type:tag === 'input' ? 'text' : '',
+    get textContent() { return text + this.children.map(child => child.textContent ?? '').join(''); },
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
     setAttribute(key,value) { this[key] = value; },
@@ -21,7 +22,7 @@ function editor(edition, saved = new Map()) {
   const ctx = vm.createContext({byId, make, profile:{edition,capabilities:{properties:true}},
     localStorage:{getItem:key => saved.get(key) ?? null, setItem:(key,value) => saved.set(key,value)},
     document:{createTextNode:text => text}, Option:function(label,value) { this.label=label; this.value=value; }});
-  for (const script of ['world.js','config.js']) vm.runInContext(fs.readFileSync(path.join(web,script),'utf8'),ctx);
+  for (const script of ['world.js','property_names.js','config.js']) vm.runInContext(fs.readFileSync(path.join(web,script),'utf8'),ctx);
   return {ctx,byId};
 }
 test('基岩世界页只渲染已存在的属性，采用基岩端的模式、距离和端口限制', () => {
@@ -84,6 +85,52 @@ test('Java 属性草稿只提交改动值，开关与显式清空按文件值序
     JSON.stringify(propertyChanges())
   `, ctx);
   assert.deepEqual(JSON.parse(changes), {motd:'新的公告',pvp:'false','rcon.password':''});
+});
+
+test('两版服务端属性完整显示中文和原键，未知键单独显示，口令与清空按钮同行', () => {
+  for (const edition of ['java','bedrock']) {
+    const {ctx,byId} = editor(edition);
+    const names = vm.runInContext(edition === 'java' ? 'javaPropertyNames' : 'bedrockPropertyNames',ctx);
+    const spec = vm.runInContext(edition === 'java' ? 'javaPropertySpec' : 'bedrockPropertySpec',ctx);
+    for (const key of spec.keys()) assert.match(names.get(key),/\p{Script=Han}/u,key);
+    const known = edition === 'java' ? 'entity-broadcast-range-percentage' : 'server-authoritative-block-breaking-pick-range-scalar';
+    const foreign = edition === 'java' ? 'texturepack-required' : 'enable-rcon';
+    const secret = edition === 'java' ? 'rcon.password' : 'script-debugger-passcode';
+    const unknown = 'mod-long-property-with  spaces';
+    assert.ok(names.has(known));
+    const values = Object.fromEntries([...names.keys(),unknown,foreign,'constructor'].map(key => [key,'1']));
+    delete values[secret];
+    ctx.installPropertyData({edition,revision:'labels',values,writeOnly:[secret]});
+    const rows = ['propertyCommon','propertySwitches','propertyAdvanced','propertyAdvancedSwitches','propertyExtras']
+      .flatMap(id => byId(id).children);
+    assert.equal(rows.length,names.size + 3);
+    for (const row of rows) {
+      const isSecret = row.className === 'property-secret';
+      const label = isSecret ? row.children[0] : row;
+      const field = isSecret ? row.children[1].children[0] : row.children.at(-1);
+      const heading = label.children[0], key = field.dataset.property, caption = names.get(key);
+      assert.equal(heading.children[0].tag,'code');
+      assert.equal(heading.children[0].textContent,key);
+      assert.equal(heading.textContent,(caption ?? '') + key);
+      assert.equal(field['aria-label'],caption || key);
+      assert.equal(field['aria-description'],caption ? key : undefined);
+      if (key === known) assert.equal(field.type,'text');
+      if (key === 'server-port') assert.equal(caption,edition === 'java' ? '服务端端口' : 'IPv4 端口');
+      if (key === 'online-mode') assert.equal(caption,edition === 'java' ? '在线验证' : 'Xbox 身份验证');
+      if ([unknown,foreign,'constructor'].includes(key)) assert.equal(caption,undefined);
+      if (key === secret) {
+        assert.equal(isSecret,true);
+        assert.equal(label.htmlFor,field.id);
+        assert.equal(field.type,'password');
+        assert.equal(field.value,'');
+        const clear = row.children[1].children[1];
+        assert.equal(clear.tag,'button');
+        assert.equal(clear.type,'button');
+        assert.equal(clear.textContent,'清空');
+      }
+    }
+    assert.deepEqual(Object.keys(ctx.propertyChanges()),[]);
+  }
 });
 
 test('封禁到期时间保留本地分钟，并拒绝无效日期和时刻', () => {
