@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -267,5 +268,73 @@ func TestLauncherWaitOnlyAtTail(t *testing.T) {
 		if g.waitsForKey() != tc.wait {
 			t.Fatal(tc.script)
 		}
+	}
+}
+
+func TestLauncherWaitThroughDirectoryAliases(t *testing.T) {
+	base, err := instanceDirectory(t.TempDir())
+	must(t, err)
+	real := filepath.Join(base, "volume", "game")
+	name, wait := "run.sh", "read -r key"
+	if runtime.GOOS == "windows" {
+		name, wait = "run.bat", "pause"
+	}
+	const jar = "paper-1.21.1-133.jar"
+	put(t, filepath.Join(real, name), "java -jar "+jar+"\n"+wait+"\n")
+	put(t, filepath.Join(real, jar), "fixture")
+	put(t, filepath.Join(base, "outside", name), wait+"\n")
+	put(t, filepath.Join(base, "outside", jar), "fixture")
+	linkDir := func(dir, link, target string) {
+		t.Helper()
+		err := os.Symlink(target, filepath.Join(dir, link))
+		if err != nil && runtime.GOOS == "windows" {
+			// 普通 Windows 用户也可以用目录联接测试同一目录的两种路径。
+			cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target)
+			cmd.Dir = dir
+			err = cmd.Run()
+		}
+		must(t, err)
+	}
+	linkDir(base, "root-link", filepath.Join("volume", "game"))
+	linkDir(base, "volume-link", "volume")
+	linkDir(real, "outside-link", filepath.Join("..", "..", "outside"))
+	alias := filepath.Join(base, "root-link")
+	viaParent := filepath.Join(base, "volume-link", "game")
+
+	for _, tc := range []struct{ root, argsDir string }{
+		{alias, alias}, {viaParent, viaParent}, {real, alias}, {alias, real}, {alias, viaParent},
+	} {
+		g := &localGame{root: tc.root, edition: "java", args: []string{filepath.Join(tc.argsDir, name)}}
+		if !g.waitsForKey() {
+			t.Fatalf("根目录 %q 未识别 %q 的末尾等待", tc.root, g.args[0])
+		}
+		if known, _, _ := g.javaEntry(); !known {
+			t.Fatal("未识别脚本中的 Java", g.args)
+		}
+		g.args = []string{"java", "-jar", filepath.Join(tc.argsDir, jar)}
+		if b := (&panel{game: tc.root, control: g}).launchBuild(); b.minecraft != "1.21.1" || b.loader != "Paper" {
+			t.Fatal("未识别 JAR", g.args, b)
+		}
+		if scriptJavaSource(tc.root, filepath.Join(tc.argsDir, "jre", "bin", "java")) != "服务端自带" {
+			t.Fatal("Java 来源因目录别名而变化", tc)
+		}
+		g.args = []string{filepath.Join(tc.argsDir, "outside-link", name)}
+		if validInstanceEntry(tc.root, filepath.Join("outside-link", name)) || g.waitsForKey() {
+			t.Fatal("接受了从实例内部指向外部的入口", g.args)
+		}
+		g.args = []string{"java", "-jar", filepath.Join(tc.argsDir, "outside-link", jar)}
+		if b := (&panel{game: tc.root, control: g}).launchBuild(); b.minecraft != "" {
+			t.Fatal("接受了实例外的 JAR", g.args, b)
+		}
+	}
+	put(t, filepath.Join(real, configuredLaunchEntry), encode(t, launchConfig{
+		Edition: "java", Command: []string{filepath.Join(viaParent, name)},
+	}))
+	profile, err := inspectInstance(alias)
+	must(t, err)
+	g, err := prepareInstance(profile)
+	must(t, err)
+	if !g.waitsForKey() {
+		t.Fatal("接入后未识别 launch.json 中使用目录别名的脚本", g.args)
 	}
 }

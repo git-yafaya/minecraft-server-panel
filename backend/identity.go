@@ -230,14 +230,10 @@ func (p *panel) launchScriptName() string {
 	if control, ok := p.control.(*localGame); ok {
 		name = ""
 		for _, arg := range control.args {
-			path := arg
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(control.root, path)
-			}
-			switch strings.ToLower(filepath.Ext(path)) {
+			switch strings.ToLower(filepath.Ext(arg)) {
 			case ".sh", ".command", ".cmd", ".bat":
-				rel, err := filepath.Rel(control.root, path)
-				if err == nil && filepath.IsLocal(rel) && validInstanceEntry(control.root, filepath.ToSlash(rel)) {
+				rel, ok := relativeInstanceArg(control.root, arg)
+				if ok && validInstanceEntry(control.root, filepath.ToSlash(rel)) {
 					name = rel
 				}
 			}

@@ -70,6 +70,33 @@ func relativeEntry(name string) (string, bool) {
 	return name, name != "." && filepath.IsLocal(filepath.FromSlash(name))
 }
 
+// 绝对参数可能经过根目录的另一别名。只匹配根目录本身，保留其下的原始路径交给入口和 os.Root 校验。
+func relativeInstanceArg(root, arg string) (string, bool) {
+	if !filepath.IsAbs(arg) {
+		name, ok := relativeEntry(arg)
+		return filepath.FromSlash(name), ok
+	}
+	if strings.Contains("/"+strings.ReplaceAll(arg, `\`, "/")+"/", "/../") {
+		return "", false
+	}
+	if rel, err := filepath.Rel(root, arg); err == nil && filepath.IsLocal(rel) {
+		return rel, true
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return "", false
+	}
+	for dir := filepath.Dir(arg); ; dir = filepath.Dir(dir) {
+		if st, err := os.Stat(dir); err == nil && os.SameFile(st, info) {
+			rel, err := filepath.Rel(dir, arg)
+			return rel, err == nil && filepath.IsLocal(rel)
+		}
+		if dir == filepath.Dir(dir) {
+			return "", false
+		}
+	}
+}
+
 func validInstanceEntry(root, name string) bool {
 	name, ok := relativeEntry(name)
 	if !ok || strings.HasPrefix(name, ".mc-panel/") {
@@ -79,6 +106,10 @@ func validInstanceEntry(root, name string) bool {
 	ext := strings.ToLower(path.Ext(name))
 	switch strings.ToLower(base) {
 	case "mc-panel", "mc-panel.exe", "启动面板.command", "绑定服务端.command", "退出面板.command", "start-panel.sh", "start-panel.cmd":
+		return false
+	}
+	root, err := instanceDirectory(root)
+	if err != nil {
 		return false
 	}
 	target, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(name)))

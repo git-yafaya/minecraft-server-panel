@@ -102,16 +102,9 @@ func (p *panel) launchBuild() serverBuild {
 	if g, ok := p.control.(*localGame); ok {
 		for i, a := range g.args {
 			if a == "-jar" && i+1 < len(g.args) {
-				name := g.args[i+1]
-				if strings.Contains("/"+strings.ReplaceAll(name, `\`, "/")+"/", "/../") {
+				name, ok := relativeInstanceArg(p.game, g.args[i+1])
+				if !ok {
 					return serverBuild{}
-				}
-				if filepath.IsAbs(name) {
-					var err error
-					name, err = filepath.Rel(p.game, name)
-					if err != nil {
-						return serverBuild{}
-					}
 				}
 				if b := p.entryJarBuild(name); b.loader != "" || b.vanilla {
 					return b

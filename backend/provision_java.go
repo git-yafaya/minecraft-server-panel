@@ -213,7 +213,7 @@ func scriptJava(root, text string) (token, path string) {
 
 // 脚本也可能引用另一个服务端或本机其他目录中的运行环境。
 func scriptJavaSource(game, bin string) string {
-	if rel, err := filepath.Rel(game, bin); err == nil && filepath.IsLocal(rel) {
+	if _, ok := relativeInstanceArg(game, bin); ok {
 		return "服务端自带"
 	}
 	return "本机"
@@ -576,8 +576,8 @@ func (g *localGame) javaServerCommand(selected *javaRuntime) (*exec.Cmd, error) 
 				if ext := filepath.Ext(arg); ext != ".sh" && ext != ".command" {
 					continue
 				}
-				rel, err := filepath.Rel(g.root, arg)
-				if err != nil || !filepath.IsLocal(rel) {
+				rel, ok := relativeInstanceArg(g.root, arg)
+				if !ok {
 					return nil, errors.New("无法选择服务端启动脚本的 Java")
 				}
 				data, err := adapterData(g.root, rel)
