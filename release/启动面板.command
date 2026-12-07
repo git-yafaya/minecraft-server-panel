@@ -39,9 +39,11 @@ if (( $# == 1 )); then
   address="$url/?setup=1&dir=$encoded"
 fi
 if [[ -z $live ]]; then
-  /usr/bin/screen -dmS "mc-panel-$port" "$binary" "${args[@]}"
+  /usr/bin/nohup "$binary" "${args[@]}" </dev/null >/dev/null 2>&1 &
+  child=$!
   for i in {1..40}; do
     if live=$(binding); then break; fi
+    if ! /bin/kill -0 "$child" 2>/dev/null; then break; fi
     sleep 0.2
   done
   [[ -n $live ]] || fail "面板启动失败，请检查端口 $port 和用户配置目录的写入权限。"

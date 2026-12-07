@@ -46,9 +46,9 @@ function fakeServer() {
     }
     if (url.startsWith('/api/performance')) return Response.json({samples:[],warnings:[],warningCount:0,profiles:[],interval:15,now:Date.now()});
     if (url === '/api/probe') return Response.json({address:'mc.example.invalid:25565',online:true,ms:20,checked:Date.now()});
-    const routes = {settings:{revision:1,title:'测试入口',note:'',entries:[{id:'test',name:'测试',address:'mc.example.invalid:25565'}]},
+    const routes = {settings:{revision:1,title:'测试入口',note:'',entries:[{id:'test',name:'测试',address:'mc.example.invalid:25565',relay:'stored-inactive'}]},
       frpSupported:window.testFrpSupported !== false};
-    if (!url.includes('frp=0')) routes.frp = {clients:[],checked:1};
+    if (!url.includes('frp=0')) routes.frp = {clients:window.testFrpSupported === false ? [] : [{id:'frpc',pids:[24],state:'running',externalTCP:0}],checked:1};
     return Response.json(routes);
   };
   window.fixture = {state,requests,errors};
@@ -66,11 +66,12 @@ async function checkInteractions() {
     check(get('workspace').dataset.view === 'overview' && get('overviewWorld').textContent === 'test_world','默认首页应展示已绑定存档');
     check(requests.find(url => url.startsWith('/api/state')).includes('access=0'), '概览不应加载管理员完整目录');
     check(requests.includes('/api/routes?frp=0') && !requests.includes('/api/routes'),'默认收起时不应采集本机 FRP');
-    const relays = get('refreshFrp').closest('details');
-    relays.open = true; await wait(30);
-    check(requests.includes('/api/routes') && get('frpChecked').textContent.includes('本机检测于'),'展开本机 FRP 应立即读取');
-    relays.open = false;
-    get('mainContent').querySelector('a[href="#overview?section=setup"]').click(); await wait(60);
+    const relays = get('tunnelSettings');
+    await navigate('settings');
+    check(requests.includes('/api/routes') && visible(relays) && get('frpChecked').textContent.includes('检测于'),'设置应检测并显示活动隧道');
+    const oldChecks = requests.filter(url => url === '/api/routes').length;
+    get('refreshFrp').click(); await wait(40);
+    check(requests.filter(url => url.startsWith('/api/routes') && !url.includes('frp=0')).length > oldChecks,'手动刷新应立即检测隧道');
     check(visible(get('bindingEntry')) && get('bindingEntry').textContent === 'run.sh','接入信息应显示真实启动入口');
     check(document.activeElement === get('viewTitle'),'切换工作分区应移动键盘焦点');
     await navigate('console');
@@ -78,7 +79,7 @@ async function checkInteractions() {
     const retained = lines.children[300]; await wait(1600);
     check(lines.contains(retained),'追加一条日志不应重建保留的 399 行');
     lines.scrollTop = 80; lines.dispatchEvent(new Event('scroll'));
-    check(get('pauseLog').checked, '阅读历史应暂停滚动');
+    check(!get('follow').checked, '阅读历史应暂停滚动');
     const text = lines.firstElementChild.textContent;
     await wait(1650);
     check(lines.scrollTop === 80 && lines.firstElementChild.textContent === text, '轮询改变了历史日志');
@@ -86,29 +87,40 @@ async function checkInteractions() {
     check(get('follow').checked && lines.scrollTop > 80, '回到底部应跟随最新');
     get('search').value='[x+]'; get('search').dispatchEvent(new Event('input')); await wait(200);
     check(lines.querySelector('mark')?.textContent === '[x+]', '搜索须按字面高亮');
+    get('consoleToolsToggle').click();
+    const preset = get('preset'), trigger = preset.shadowRoot.querySelector('button');
+    const key = value => trigger.dispatchEvent(new KeyboardEvent('keydown',{key:value,bubbles:true,composed:true,cancelable:true}));
+    trigger.focus(); key('ArrowDown'); key('ArrowDown'); key('Enter');
+    check(get('command').value && !preset.shadowRoot.querySelector('[popover]').matches(':popover-open'),'键盘应能选择常用指令');
+    trigger.click(); key('Escape'); check(trigger.getAttribute('aria-expanded') === 'false','Esc 应收起自绘下拉');
+    document.querySelector('[data-theme-choice=dark]').click(); check(document.documentElement.dataset.theme === 'dark','深色主题应立即生效');
+    document.querySelector('[data-theme-choice=system]').click(); check(!document.documentElement.dataset.theme,'系统主题应移除显式覆盖');
     await navigate('world');
     const distance = get('viewDistance');
     distance.value='21'; distance.dispatchEvent(new Event('input',{bubbles:true}));
     state.world.simulation='10'; await wait(1650);
     check(distance.value==='21' && get('simulationDistance').value==='10', '轮询覆写了启动设置草稿');
-    get('discardStartup').click();
-    check(distance.value==='16' && get('saveDistances').disabled, '放弃修改应恢复最新设置');
-    await navigate('world?section=backups'); await wait(1550);
-    check(visible(get('backupWorld')) && !visible(get('ruleForm')), '备份与维护应只显示对应的控件');
+    get('discardWorld').click();
+    check(distance.value==='16' && get('saveWorld').disabled, '放弃修改应恢复最新设置');
+    await navigate('backups'); await wait(1550);
+    check(visible(get('backupWorld')) && !visible(get('worldForm')), '备份与维护应只显示对应的控件');
     get('backupWorld').click();
+    check(get('confirmDialog').open, '备份前应说明在线保存影响'); get('confirmAccept').click(); await wait(10);
     check(get('backupWorld').getAttribute('aria-busy')==='true','提交期间应显示进行中');
     await wait(120);
     check(!get('backupWorld').disabled && get('notice').getAttribute('role')==='alert','失败后应立即能重试');
-    get('newWorld').closest('details').open = true; get('newWorld').click();
+    await navigate('world'); get('newWorld').click();
     check(get('confirmDialog').open && get('confirmAccept').disabled,'新档须输入当前存档名');
     get('confirmCancel').click();
-    await navigate('console');
-    get('editEntries').click(); get('editEntryTitle').value='新标题';
+    await navigate('settings');
+    get('editEntries').click();
+    check(get('entryDrafts').querySelector('[name=relay]').value === 'stored-inactive','应保留原先关联的离线隧道');
+    get('editEntryTitle').value='新标题';
     get('closeEntries').click(); get('confirmCancel').click(); await Promise.resolve();
     check(get('entryDialog').open && get('editEntryTitle').value==='新标题','取消放弃时应保留输入');
     get('closeEntries').click(); get('confirmAccept').click(); await wait(50);
     check(!get('entryDialog').open,'连续确认应只关闭本次编辑');
-    state.game.managed = false; await wait(1550);
+    await navigate('console'); state.game.managed = false; await wait(1550);
     check(get('sendCommand').disabled && get('commandHint').textContent.includes('原控制台'),'外部运行的游戏服应解释怎样接管');
     await navigate('overview');
     check(document.querySelector('[data-power="stop-server"]').disabled,'外部进程不能从面板停服');
@@ -121,17 +133,18 @@ async function checkInteractions() {
     check(!visible(document.querySelector('.probe')) && !visible(get('exportJoinCheck')), '基岩版不应显示 Java 入口测速和模组自检');
     check(!visible(relays), '不提供本机 FRP 检测的平台不应展示其入口');
     await navigate('world?section=backups');
-    check(get('workspace').dataset.view === 'setup' && get('bindingEdition').textContent === '基岩版','不支持的旧深链应说明本服能力');
+    check(get('workspace').dataset.view === 'settings' && get('bindingEdition').textContent === '基岩版','不支持的旧深链应说明本服能力');
     await navigate('console');
     check(!visible(get('preset')) && !get('sendCommand').disabled,'基岩服仍可手动发送命令');
     check(requests.filter(url => url === '/api/probe').length === probes,'基岩版不应发送 Java 探测');
     state.compatibility = {edition:'custom',entry:'velocity.jar',capabilities:{players:true,routesProbe:true}};
     state.game.names=['Alex']; state.game.count=1; await wait(1550);
-    await navigate('access');
+    await navigate('players');
     check(get('playersNav').textContent==='玩家' && visible(get('playerCount')) && !visible(get('adminCard')),'代理可显示名单但不能展示 Java OP');
-    get('players').querySelector('.player-link').click();
-    check(visible(get('playerLogs')) && !visible(get('playerCommand')), '代理玩家操作只展示适用项');
-    get('playerClose').click(); await navigate('console');
+    get('players').querySelector('.player-more').click();
+    check(visible(get('playerMenuLogs')) && !visible(get('playerMenuCommands')), '代理玩家操作只展示适用项');
+    get('playerMenuLogs').click(); await wait(60);
+    check(get('workspace').dataset.view === 'console' && get('search').value === 'Alex','玩家菜单应可打开相关日志');
     window.testDisconnected = true; await wait(1550);
     check(visible(get('connectionIssue')) && get('connectionIssue').textContent.includes('模拟状态读取失败') && get('sendCommand').disabled,'读取失败应显示原因并锁定命令');
     window.testDisconnected = false; state.compatibility.edition = 'custom';
@@ -140,8 +153,19 @@ async function checkInteractions() {
     check(!visible(get('connectionIssue')) && !document.querySelector('[data-power="start-server"]').disabled,'恢复连接后应能启动自定义服务端');
     delete state.compatibility; await wait(1550);
     check(visible(document.querySelector('.view-nav a[href="#world"]')), '旧版状态应保留原 Java 面板入口');
-    await navigate('access');
-    check(requests.at(-1).includes('access=1') && get('adminCard').getAttribute('aria-busy') === 'false', '进入 Java 权限页应立即读取管理员数据');
+    await navigate('players?tab=permissions');
+    check(requests.filter(url=>url.startsWith('/api/state')).at(-1).includes('access=1') && get('adminCard').getAttribute('aria-busy') === 'false', '进入 Java 权限页应立即读取管理员数据');
+    const picker=get('opOnlinePlayer'), name=get('opName');
+    check(!visible(picker), '没有在线玩家时应隐藏昵称选择器');
+    name.value='手填昵称';
+    state.game.online=state.game.managed=true; await poll();
+    check(visible(picker) && name.value==='手填昵称', '在线名单变化要保留手填昵称');
+    const playerTrigger=picker.shadowRoot.querySelector('button');
+    playerTrigger.click();
+    for (const key of ['ArrowDown','Enter']) playerTrigger.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+    check(name.value==='Alex' && document.activeElement===name && picker.value==='', '选择在线玩家后应填入可编辑昵称');
+    state.game.online=state.game.managed=false; await poll();
+    check(!visible(picker) && name.value==='Alex', '玩家离线时应保留已经填入的昵称');
     Object.defineProperty(document,'hidden',{configurable:true,value:true});
     document.dispatchEvent(new Event('visibilitychange'));
     const hiddenCount = requests.length; await wait(1800);
@@ -150,7 +174,7 @@ async function checkInteractions() {
     check(requests.length > hiddenCount,'回到面板应立即重新同步');
     check(!errors.length, '浏览器错误 ' + errors.join(' / '));
     document.body.dataset.testResult = 'passed';
-  } catch (error) { document.body.dataset.testResult = error.message; }
+  } catch (error) { document.body.dataset.testResult = [...window.fixture.errors,error.message].join(' / '); }
 }
 
 function fakeManager() {
@@ -199,11 +223,12 @@ async function checkInstances() {
   const {first,other,stored,events} = window.managerFixture;
   try {
     await wait(100);
+    check(!window.fixture.errors.length,'初始化错误 ' + window.fixture.errors.join(' / '));
     const phase = sessionStorage.getItem('browserStep');
     if (!phase) {
       check(events.length===1 && events[0].url==='/api/instances','首次确认前应只发服务端列表请求');
-      check(get('instanceDialog').open && get('instanceDir').value==='/test/启动器建议','启动器目录应进入待确认表单');
-      get('closeInstance').click(); check(!get('instanceDialog').open && get('mainContent').hidden,'取消接入不能管理未确认目录');
+      check(!get('chooseInstance').hidden && get('instanceDir').value==='/test/启动器建议','启动器目录应进入待确认表单');
+      get('closeInstance').click(); check(get('chooseInstance').hidden && get('mainContent').hidden,'取消接入不能管理未确认目录');
       get('openSetup').click(); get('browseInstance').click(); await wait(20);
       check(get('instanceDir').value===first && !events.some(e=>e.url.endsWith('/inspect')),'取消原生选目录应保留原输入');
       get('instanceDir').value='/test/不存在'; get('inspectInstance').click(); await wait(20);
@@ -218,7 +243,7 @@ async function checkInstances() {
     }
     const last = JSON.parse(sessionStorage.getItem('lastSelection'));
     if (phase === 'edit') {
-      check(last.pin==='' && last.body.entry==='start.sh' && !get('instanceDialog').open,'首次确认应使用空实例头并完整重载');
+      check(last.pin==='' && last.body.entry==='start.sh' && get('instanceLanding').hidden,'首次确认应使用空实例头并完整重载');
       location.hash='overview?section=setup'; await wait(40);
       check(get('bindingName').textContent==='云杉服' && get('bindingPack').textContent==='稻谷' && get('bindingPackVersion').textContent==='2.0' && get('bindingSoftware').textContent==='NeoForge','服名、整合包、版本和运行端应分别显示');
       get('editInstance').click(); await wait(20);
@@ -243,7 +268,7 @@ async function checkInstances() {
     await panelRequest('/api/action',{method:'POST',body:'{}'}).then(()=>{throw Error('旧页不应发送操作');},()=>{});
     check(events.length===count && !window.fixture.errors.length,'旧页须在发出请求前阻止写入');
     document.body.dataset.testResult = 'passed';
-  } catch(error) { document.body.dataset.testResult = error.message; }
+  } catch(error) { document.body.dataset.testResult = [...window.fixture.errors,error.message].join(' / '); }
 }
 
 async function runBrowserTest(t, manager = false) {

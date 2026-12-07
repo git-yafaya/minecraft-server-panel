@@ -38,12 +38,14 @@ func relayProcesses(output, home string) map[string]string {
 			found[pid] = "tencent"
 		case strings.HasSuffix(clientPath, "/SakuraLauncher.app/Contents/MacOS/natfrp-service.app/Contents/MacOS/frpc"):
 			found[pid] = "sakura"
+		case path.Base(clientPath) == "frpc":
+			found[pid] = "frpc"
 		}
 	}
 	return found
 }
 func classifyRelays(processes map[string]string, sockets string, processOK, socketsOK bool, gamePort string) relaySnapshot {
-	snap := relaySnapshot{Checked: time.Now().UnixMilli(), Clients: []frpClient{{ID: "tencent", PIDs: []int{}}, {ID: "sakura", PIDs: []int{}}}, ports: map[int]string{}}
+	snap := relaySnapshot{Checked: time.Now().UnixMilli(), Clients: []frpClient{{ID: "tencent", PIDs: []int{}}, {ID: "sakura", PIDs: []int{}}, {ID: "frpc", PIDs: []int{}}}, ports: map[int]string{}}
 	clients := map[string]*frpClient{}
 	for i := range snap.Clients {
 		c := &snap.Clients[i]

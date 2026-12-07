@@ -12,7 +12,7 @@ const delay = require('node:timers/promises').setTimeout;
 
 const platform = {darwin:'macOS', linux:'Linux', win32:'Windows'}[process.platform];
 const arch = process.arch === 'x64' ? 'amd64' : process.arch;
-const archive = path.join(__dirname, '..', 'dist', 'MC-Server-Panel-' + platform + '-' + arch + '.zip');
+const archive = process.env.MC_PANEL_TEST_ARCHIVE || path.join(__dirname, '..', 'dist', 'MC-Server-Panel-' + platform + '-' + arch + '.zip');
 
 async function freePort() {
   const server = net.createServer();

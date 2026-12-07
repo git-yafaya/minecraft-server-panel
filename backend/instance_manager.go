@@ -236,7 +236,28 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 	if r.Method == http.MethodGet && r.URL.Path == "/api/instances" {
 		m.mu.RLock()
 		defer m.mu.RUnlock()
-		panelJSON(w, 200, object{"active": m.active, "initialDir": m.initial, "recent": m.store.recent(), "canBrowse": len(m.picker) > 0})
+		// 只读本面板已采集的状态，打开切换器无需探测其他目录或进程。
+		states := map[string]string{}
+		for dir, session := range m.sessions {
+			o := &session.observed
+			o.mu.Lock()
+			if !o.at.IsZero() {
+				switch {
+				case o.status.Online:
+					states[dir] = "online"
+				case o.active:
+					states[dir] = "starting"
+				case o.probed && o.err == nil:
+					states[dir] = "offline"
+				}
+			}
+			o.mu.Unlock()
+		}
+		data := object{"active": m.active, "initialDir": m.initial, "recent": m.store.recent(), "canBrowse": len(m.picker) > 0, "states": states, "version": "R1"}
+		if session := m.sessions[m.active]; session != nil {
+			data["database"] = session.database
+		}
+		panelJSON(w, 200, data)
 		return
 	}
 	if r.Method != http.MethodPost || r.URL.RawQuery != "" {
@@ -262,7 +283,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 		if edited {
 			for _, k := range []string{"entry", "name", "packName", "packVersion"} {
 				if _, ok := b[k].(string); !ok {
-					panelError(w, 400, "请确认启动文件、服名和整合包资料")
+					panelError(w, 400, "请确认实例的启动文件和显示资料")
 					return
 				}
 			}

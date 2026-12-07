@@ -10,6 +10,13 @@ const trendDate = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digi
 const chart = byId('trendChart'), point = byId('trendPoint');
 let trendData, trendUrl, trendRequest, trendTimer, trendError = '', selectedAt = null;
 
+function monitorSvg(tag, attributes = {}, text) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
 function nearestSample(rows, at) {
   return rows.reduce((best, row, i) => Math.abs(row.at - at) < Math.abs(rows[best].at - at) ? i : best, 0);
 }
@@ -31,12 +38,7 @@ function makeNetworkSeries(box, rows, key, data, selectTime) {
   const limit = latency ? Math.max(25, Math.ceil(peak / 25) * 25) : Math.max(20, Math.ceil(peak));
   const graph = make('div', undefined, 'drop-graph'), axis = make('div', undefined, 'drop-y');
   axis.append(make('span', limit), make('span', '0'));
-  const svg = (tag, attrs) => {
-    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for (const [attr, val] of Object.entries(attrs)) el.setAttribute(attr, val);
-    return el;
-  };
-  const plot = svg('svg', {viewBox:'0 0 300 42', preserveAspectRatio:'none', role:'img',
+  const plot = monitorSvg('svg', {viewBox:'0 0 300 42', preserveAspectRatio:'none', role:'img',
     'aria-label':label + '曲线，范围 0 至 ' + limit + (latency ? ' 毫秒' : ' TPS')});
   const x = at => 300 * (at - data.start) / (data.end - data.start);
   const y = reading => 40 - 38 * reading / limit;
@@ -50,15 +52,15 @@ function makeNetworkSeries(box, rows, key, data, selectTime) {
     }
     previous = row;
   }
-  const cursor = svg('line', {y1:0, y2:42, class:'drop-cursor'});
-  plot.append(svg('path', {d:path, class:'drop-line'}), cursor);
+  const cursor = monitorSvg('line', {y1:0, y2:42, class:'drop-cursor'});
+  plot.append(monitorSvg('path', {d:path, class:'drop-line'}), cursor);
   for (const warning of data.warnings || []) {
     const stamp = x(warning.at);
-    const marker = svg('a', {href:'#performance?at=' + warning.at, tabindex:'-1', 'aria-hidden':'true'});
-    const title = svg('title', {});
+    const marker = monitorSvg('a', {href:'#performance?at=' + warning.at, tabindex:'-1', 'aria-hidden':'true'});
+    const title = monitorSvg('title', {});
     title.textContent = trendClock.format(warning.at) + ' · 查看卡顿日志';
-    marker.append(title, svg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-mark'}),
-      svg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-hit'}));
+    marker.append(title, monitorSvg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-mark'}),
+      monitorSvg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-hit'}));
     plot.append(marker);
   }
   plot.onclick = event => {
@@ -103,7 +105,7 @@ function drawNetworkChart(box, data) {
     const ends = make('div', undefined, 'drop-times');
     ends.append(make('span', trendClock.format(data.start)), make('span', trendClock.format(data.end) + (closed ? ' 掉线' : '')));
     label.append(time, range);
-    box.append(ends, label, make('p', '每 ' + data.interval + ' 秒记录已有读数，缺测处留白。', 'drop-note'));
+    box.append(ends, label, make('p', '每 ' + data.interval + ' 秒采样', 'drop-note'));
     range.oninput = () => selectTime(data.start + Number(range.value));
     const last = data.player.findLast(row => Number.isFinite(row.ms)) || data.server.findLast(row => Number.isFinite(row.tps));
     selectTime(last.at);
@@ -136,33 +138,35 @@ async function loadDisconnectChart(box, at, name) {
     box.dataset.state = 'ready';
   } catch {
     delete box.dataset.state;
-    box.textContent = '暂时无法读取采样，收起后再点开可重试。';
+    box.textContent = '读取失败，收起后可重试。';
   }
 }
 
 const networkChart = byId('networkChart'), networkStatus = byId('networkStatus'), networkRefresh = byId('networkRefresh');
-let networkUrl = '', networkTimer, networkRequest, networkPaused = false;
+let networkUrl = '', networkChartKey, networkTimer, networkRequest, networkPaused = false;
 
 async function updatePlayerHistory() {
   clearTimeout(networkTimer);
   networkRequest?.abort();
   networkRequest = null;
-  if (byId('networkHistory').hidden || !hasCapability('players')) { networkUrl = ''; return; }
+  if (byId('networkHistory').hidden || !hasPlayerNetwork() || !hasCapability('players')) { networkUrl = ''; return; }
   if (document.hidden || !hasPanelInstance()) return;
   const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
-  const minutes = document.querySelector('[name=networkWindow]:checked').value;
+  const minutes = monitorSegmentValue('networkWindows');
   const url = '/api/player-history?' + new URLSearchParams({name, minutes});
   if (url !== networkUrl) {
     const title = byId('networkTitle');
     if (networkUrl === '' || title.dataset.player !== name) title.focus({preventScroll:true});
     title.dataset.player = name;
     networkUrl = url;
+    networkChartKey = null;
     networkPaused = false;
     networkChart.hidden = true;
     networkStatus.textContent = '正在读取玩家采样…';
+    networkStatus.title = '';
   }
   if (networkPaused) return;
-  networkRefresh.textContent = '刷新';
+  putMonitorText(networkRefresh, '刷新');
   const request = new AbortController();
   networkRequest = request;
   try {
@@ -170,18 +174,25 @@ async function updatePlayerHistory() {
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (request.signal.aborted) return;
-    drawNetworkChart(networkChart, data);
+    const key = JSON.stringify(data);
+    if (key !== networkChartKey) {
+      drawNetworkChart(networkChart, data);
+      networkChartKey = key;
+    }
     networkChart.hidden = false;
     const last = data.player.at(-1);
     if (data.closedAt !== null) {
-      networkStatus.textContent = trendDate.format(data.closedAt) + ' 已断开，重连后自动切换。';
+      putMonitorText(networkStatus, '已断开，重连后更新');
+      networkStatus.title = '断开于 ' + trendDate.format(data.closedAt);
     } else if (!last || data.end - last.at > data.interval * 2000) {
-      networkStatus.textContent = (last ? '末次玩家采样于 ' + trendClock.format(last.at) + '。' : '') + '等待新的玩家采样…';
+      putMonitorText(networkStatus, '等待新的玩家采样…');
+      networkStatus.title = last ? '末次采样于 ' + trendDate.format(last.at) : '';
     } else {
-      networkStatus.textContent = '每 ' + data.interval + ' 秒自动更新。';
+      putMonitorText(networkStatus, '每 ' + data.interval + ' 秒更新');
+      networkStatus.title = '';
     }
   } catch {
-    if (!request.signal.aborted) networkStatus.textContent = '暂时无法读取玩家记录，15 秒后重试。';
+    if (!request.signal.aborted) putMonitorText(networkStatus, '读取失败，15 秒后重试。');
   } finally {
     if (!request.signal.aborted) networkTimer = setTimeout(updatePlayerHistory, 15000);
   }
@@ -193,7 +204,7 @@ function pauseNetworkChart() {
   clearTimeout(networkTimer);
   networkRequest?.abort();
   networkRefresh.textContent = '跟随最新';
-  networkStatus.textContent = '曲线已暂停在当前窗口，后台继续采样。';
+  networkStatus.textContent = '已暂停跟随，后台继续采样。';
 }
 networkChart.addEventListener('pointerdown', event => {
   if (!event.target.closest('a') && event.target.closest('svg,input[type=range]')) pauseNetworkChart();
@@ -202,135 +213,130 @@ networkChart.addEventListener('input', event => {
   if (event.target.matches('input[type=range]')) pauseNetworkChart();
 });
 networkRefresh.onclick = () => { networkPaused = false; updatePlayerHistory(); };
-for (const radio of document.querySelectorAll('[name=networkWindow]')) radio.onchange = () => {
+networkChart.addEventListener('focusin', pauseNetworkChart);
+byId('networkWindows').onclick = event => {
+  const button = event.target.closest('button[value]');
+  if (!button || button.getAttribute('aria-pressed') === 'true') return;
   const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
-  location.hash = playerHistoryHash(name, radio.value);
+  location.hash = playerHistoryHash(name, button.value);
 };
 
 function trendBand(key, value) {
   if (!Number.isFinite(value)) return '';
-  if ((key === 'tps' && value < 18) || (key === 'mspt' && value > 50)) return 'danger';
-  return key === 'tps' && value < 20 ? 'caution' : '';
+  if ((key === 'tps' && value < 15) || (key === 'mspt' && value > 50)) return 'danger';
+  return key === 'tps' && value < 18 ? 'caution' : '';
 }
-function drawTrend() {
-  const {width, height} = chart.getBoundingClientRect();
-  if (!width || !height) return;
-  const ratio = window.devicePixelRatio || 1;
-  const ctx = chart.getContext('2d');
-  if (chart.width !== Math.round(width * ratio) || chart.height !== Math.round(height * ratio)) {
-    chart.width = Math.round(width * ratio); chart.height = Math.round(height * ratio);
-  }
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  ctx.setLineDash([]);
+const trendAxes = monitorSvg('g', {class:'trend-axes'});
+const trendTrace = monitorSvg('path', {class:'trend-trace'});
+const trendCaution = monitorSvg('path', {class:'trend-points caution'});
+const trendDanger = monitorSvg('path', {class:'trend-points danger'});
+const trendCursor = monitorSvg('line', {class:'trend-cursor'});
+const trendDot = monitorSvg('circle', {class:'trend-dot', r:4});
+chart.append(trendAxes, trendTrace, trendCaution, trendDanger, trendCursor, trendDot);
+let trendPlotKey, trendScale;
 
-  const key = document.querySelector('[name=trendMetric]:checked').value;
-  const metric = trendMetrics[key];
-  const display = n => n.toFixed(metric.digits) + ' ' + metric.unit;
-  const rows = trendData?.samples || [];
-  const values = rows.map(r => Number.isFinite(r[key]) ? r[key] / metric.divisor : null);
-  const valid = values.filter(v => v !== null);
-  const event = trendData?.warning;
-  const target = selectedAt ?? event?.at;
+function updateTrendSelection() {
+  if (!trendScale) return;
+  const {rows, values, x, y, top, bottom, key, display} = trendScale;
+  const target = selectedAt ?? trendData?.warning?.at;
   const index = target == null || !rows.length ? rows.length - 1 : nearestSample(rows, target);
   point.max = Math.max(0, rows.length - 1);
   point.value = Math.max(0, index);
   point.disabled = rows.length < 2;
-  point.hidden = byId('sampleRow').hidden = !byId('incidentBack').hidden && !rows.length;
-  const reading = rows[index] ? trendDate.format(rows[index].at) + ' · ' +
-    (values[index] === null ? '无读数' : display(values[index])) : '—';
-  point.setAttribute('aria-valuetext', reading);
-  const band = trendBand(key,values[index]);
+  byId('sampleRow').hidden = !rows.length;
+  const row = rows[index], value = values[index], band = trendBand(key, value);
+  const reading = row ? trendDate.format(row.at) + ' · ' + (value === null ? '无读数' : display(value)) : '—';
+  if (point.getAttribute('aria-valuetext') !== reading) point.setAttribute('aria-valuetext', reading);
   byId('trendReading').dataset.band = band;
-  byId('trendReading').textContent = reading + (band === 'danger' ? ' · 超出警戒范围' : band ? ' · 低于目标' : '');
-  const guide = key === 'tps' ? '参考虚线 20 TPS（目标） · 18 TPS（警戒）' : key === 'mspt' ? '参考虚线 50 ms（警戒）' : '';
-  byId('trendGuide').textContent = guide;
-  let stats = !trendData ? trendError || '正在读取采样…' : valid.length ?
-    '最低 ' + display(Math.min(...valid)) + ' · 最高 ' + display(Math.max(...valid)) + ' · ' + valid.length + ' 个有效样本' :
-    '所选时段暂无' + metric.label + '读数';
-  if (event && !rows.length && trendData.firstSampleAt > trendData.end) {
-    stats = '当时还没有性能采样。最早保留的读数在 ' + trendDate.format(trendData.firstSampleAt) + '。';
+  setText('trendReading', reading + (band === 'danger' ? ' · 超出警戒范围' : band ? ' · 低于目标' : ''));
+  trendCursor.style.display = row ? '' : 'none';
+  trendDot.style.display = row && value !== null ? '' : 'none';
+  if (!row) return;
+  const px = x(row.at);
+  trendCursor.setAttribute('x1', px); trendCursor.setAttribute('x2', px);
+  trendCursor.setAttribute('y1', top); trendCursor.setAttribute('y2', bottom);
+  if (value !== null) {
+    trendDot.dataset.band = band;
+    trendDot.setAttribute('cx', px); trendDot.setAttribute('cy', y(value));
   }
-  byId('trendStats').textContent = stats;
-  chart.setAttribute('aria-label', metric.label + '趋势，' + stats);
+}
 
-  const style = getComputedStyle(chart);
-  const color = name => style.getPropertyValue(name).trim();
-  const left = 37, right = width - 12, top = 15, bottom = height - 26;
-  const roundedPeak = Number(Math.max(metric.baseline, ...valid).toFixed(metric.digits));
-  const ceiling = Math.ceil(roundedPeak / metric.step) * metric.step;
-  const y = value => bottom - (bottom - top) * value / ceiling;
-  ctx.font = '11px system-ui, sans-serif';
-  ctx.lineWidth = 1;
-  ctx.textAlign = 'right';
-  const references = key === 'tps' ? [[20,'--good'],[18,'--danger']] : key === 'mspt' ? [[50,'--danger']] : [];
-  for (const tick of [0, ceiling / 2, ceiling]) {
-    if (!references.some(([value]) => value === tick)) {
-      ctx.strokeStyle = color('--border');
-      ctx.beginPath(); ctx.moveTo(left, y(tick)); ctx.lineTo(right, y(tick)); ctx.stroke();
-    }
-    ctx.fillStyle = color('--muted'); ctx.fillText(String(tick), left - 6, y(tick) + 4);
-  }
-  ctx.save();
-  ctx.setLineDash([4,4]);
-  for (const [value,ink] of references) {
-    ctx.strokeStyle = color(ink);
-    ctx.beginPath(); ctx.moveTo(left,y(value)); ctx.lineTo(right,y(value)); ctx.stroke();
-  }
-  ctx.restore();
+function drawTrend() {
+  const bounds = chart.getBoundingClientRect();
+  const width = Math.round(bounds.width), height = Math.round(bounds.height);
+  if (!width || !height) return;
+  const key = monitorSegmentValue('trendMetrics');
+  const metric = trendMetrics[key], rows = trendData?.samples || [], event = trendData?.warning;
+  const values = rows.map(row => Number.isFinite(row[key]) ? row[key] / metric.divisor : null);
   const first = trendData?.start ?? rows[0]?.at, last = trendData?.end ?? rows.at(-1)?.at;
-  if (first == null) return;
+  const signature = JSON.stringify([width, height, key, rows.map(row => row.at), values, first, last,
+    event?.at, trendData?.firstSampleAt, trendData?.interval, Boolean(trendData), trendError]);
+  if (trendPlotKey === signature) return;
+  trendPlotKey = signature;
+  const valid = values.filter(value => value !== null);
+  const display = n => n.toFixed(metric.digits) + ' ' + metric.unit;
+  const guide = key === 'tps' ? '目标 20 · 提醒 18 · 警戒 15 TPS' : key === 'mspt' ? '警戒 50 ms' : '';
+  setText('trendGuide', guide);
+  let stats = !trendData ? trendError || '正在读取采样…' : valid.length ?
+    '最低 ' + display(Math.min(...valid)) + ' · 最高 ' + display(Math.max(...valid)) + ' · ' + valid.length + ' 个样本' :
+    '所选时段暂无' + metric.label + '读数';
+  const beforeSampling = event && !rows.length && trendData.firstSampleAt > trendData.end;
+  if (beforeSampling) stats = '告警时尚无采样';
+  byId('trendStats').title = beforeSampling ? '最早的采样在 ' + trendDate.format(trendData.firstSampleAt) : '';
+  setText('trendStats', stats);
+  chart.setAttribute('aria-label', metric.label + '趋势，' + stats);
+  chart.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+  const left = 36, right = width - 12, top = 16, bottom = height - 28;
+  const ceiling = Math.ceil(Math.max(metric.baseline, ...valid) / metric.step) * metric.step;
+  const y = n => bottom - (bottom - top) * n / ceiling;
   const x = at => first === last ? (left + right) / 2 : left + (right - left) * (at - first) / (last - first);
-  ctx.textAlign = first === last ? 'center' : 'left';
-  ctx.fillText(trendClock.format(first), x(first), height - 7);
-  if (first !== last) {
-    ctx.textAlign = 'right'; ctx.fillText(trendClock.format(last), right, height - 7);
+  trendScale = {rows, values, x, y, left, right, top, bottom, key, display, first, last};
+  const axis = [];
+  const references = key === 'tps' ? [15, 18, 20] : key === 'mspt' ? [50] : [];
+  for (const tick of [0, ceiling / 2, ceiling]) {
+    axis.push(monitorSvg('text', {x:left - 8, y:y(tick) + 3, 'text-anchor':'end'}, tick));
+    if (!references.includes(tick)) axis.push(monitorSvg('line', {x1:left, x2:right, y1:y(tick), y2:y(tick), class:'chart-grid'}));
+  }
+  for (const value of references) axis.push(monitorSvg('line', {x1:left, x2:right, y1:y(value), y2:y(value), class:'chart-reference'}));
+  if (first != null) {
+    axis.push(monitorSvg('text', {x:x(first), y:height - 6, 'text-anchor':first === last ? 'middle' : 'start'}, trendClock.format(first)));
+    if (last !== first) axis.push(monitorSvg('text', {x:right, y:height - 6, 'text-anchor':'end'}, trendClock.format(last)));
   }
   if (event) {
-    ctx.save();
-    ctx.fillStyle = ctx.strokeStyle = color('--danger'); ctx.setLineDash([5, 3]);
-    const mark = x(event.at);
-    ctx.beginPath(); ctx.moveTo(mark, top); ctx.lineTo(mark, bottom); ctx.stroke();
-    const onRight = mark > right - 40;
-    ctx.textAlign = onRight ? 'right' : 'left';
-    ctx.fillText('卡顿', mark + (onRight ? -5 : 5), top + 11);
-    ctx.restore();
+    const at = x(event.at), onRight = at > right - 40;
+    axis.push(monitorSvg('line', {x1:at, x2:at, y1:top, y2:bottom, class:'chart-incident'}));
+    axis.push(monitorSvg('text', {x:at + (onRight ? -6 : 6), y:top + 13, 'text-anchor':onRight ? 'end' : 'start', class:'chart-incident-label'}, '卡顿'));
   }
-  if (!rows.length) return;
-  // 缺失读数或面板停机期间留白，单独一个采样也显示为点。
-  const baseColor = color('--accent'), bands = {danger:color('--danger'), caution:color('--caution')};
-  ctx.strokeStyle = ctx.fillStyle = baseColor;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  const maxGapMs = trendData.interval * 1000 * 1.5;
+  trendAxes.replaceChildren(...axis);
+  const paths = [], dots = {danger:[], caution:[]};
+  const maxGap = (trendData?.interval || 15) * 1500;
   for (let i = 0; i < rows.length; i++) {
     if (values[i] === null) continue;
-    const px = x(rows[i].at), py = y(values[i]);
-    if (i > 0 && values[i - 1] !== null && rows[i].at - rows[i - 1].at <= maxGapMs) ctx.lineTo(px, py);
-    else ctx.moveTo(px, py);
-    const severity = trendBand(key,values[i]);
-    ctx.fillStyle = bands[severity] || baseColor;
-    const size = severity ? 4 : 2;
-    ctx.fillRect(px - size/2, py - size/2, size, size);
+    const pos = x(rows[i].at).toFixed(2) + ' ' + y(values[i]).toFixed(2);
+    const contiguous = i > 0 && values[i - 1] !== null && rows[i].at - rows[i - 1].at <= maxGap;
+    // 断采时只画已知端点，独立的单个读数也要可见。
+    paths.push(contiguous ? 'L' + pos : 'M' + pos + 'h.01');
+    const band = trendBand(key, values[i]);
+    if (band) dots[band].push('M' + pos + 'h.01');
   }
-  ctx.stroke();
-  const px = x(rows[index].at);
-  ctx.strokeStyle = color('--muted'); ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
-  ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, bottom); ctx.stroke();
-  if (values[index] !== null) {
-    ctx.fillStyle = bands[band] || baseColor;
-    ctx.beginPath(); ctx.arc(px, y(values[index]), 4, 0, 2 * Math.PI); ctx.fill();
-  }
+  trendTrace.setAttribute('d', paths.join(''));
+  trendCaution.setAttribute('d', dots.caution.join(''));
+  trendDanger.setAttribute('d', dots.danger.join(''));
+  updateTrendSelection();
 }
 
 function drawWarnings(data) {
   const body = byId('lagRows');
-  const keys = data.warnings.map(event => event.at).join(',');
-  byId('lagCount').textContent = data.warningCount + ' 条';
+  const keys = JSON.stringify(data.warnings);
+  setText('lagCount', data.warningCount > data.warnings.length ? '最近 ' + data.warnings.length + ' / 共 ' + data.warningCount + ' 条' : data.warningCount + ' 条');
   if (body.dataset.events === keys) return;
   body.dataset.events = keys;
+  const existing = new Map(Array.from(body.children, row => [row.dataset.reading,row]));
   const rows = data.warnings.map(event => {
+    const reading = [event.at,event.behindMs,event.ticks].join('/');
+    if (existing.has(reading)) return existing.get(reading);
     const row = make('tr'), time = make('time', trendDate.format(event.at));
+    row.dataset.reading = reading;
     time.dateTime = new Date(event.at).toISOString();
     const link = make('a', undefined, 'incident-link');
     link.href = '#performance?at=' + event.at;
@@ -341,10 +347,10 @@ function drawWarnings(data) {
     return row;
   });
   if (!rows.length) {
-    const row = make('tr'), cell = make('td', '这段时间没有记录到卡顿警告', 'empty');
+    const row = make('tr'), cell = make('td', '此时段无卡顿记录', 'empty');
     cell.colSpan = 3; row.append(cell); rows.push(row);
   }
-  body.replaceChildren(...rows);
+  syncMonitorRows(body, rows);
 }
 
 function drawIncidentLog(center = false) {
@@ -352,14 +358,17 @@ function drawIncidentLog(center = false) {
   list.hidden = !log;
   toggle.hidden = !log || (log.index <= 5 && log.lines.length - log.index <= 6);
   if (!log) {
-    byId('incidentLogSource').textContent = '未在当前或归档日志中找到这条告警。';
+    setText('incidentLogSource', '没有找到对应的原始日志。');
     return;
   }
   const expanded = toggle.getAttribute('aria-expanded') === 'true';
   const from = expanded ? 0 : Math.max(0, log.index - 5);
   const end = expanded ? log.lines.length : Math.min(log.lines.length, log.index + 6);
-  toggle.textContent = expanded ? '收起日志' : '展开更多行';
-  byId('incidentLogSource').textContent = log.source + ' · 告警前 ' + (log.index - from) + ' 行 / 后 ' + (end - log.index - 1) + ' 行';
+  putMonitorText(toggle, expanded ? '收起日志' : '展开更多行');
+  setText('incidentLogSource', log.source + ' · 前 ' + (log.index - from) + ' 行 / 后 ' + (end - log.index - 1) + ' 行');
+  const logKey = JSON.stringify([log.source, log.index, from, end, log.lines.slice(from, end)]);
+  if (list.dataset.log === logKey) return;
+  list.dataset.log = logKey;
   const rows = log.lines.slice(from, end).map((raw, i) => make('div', consoleText(raw), from + i === log.index ? 'incident-line marked' : 'incident-line'));
   const scroll = list.scrollTop;
   list.replaceChildren(...rows);
@@ -367,30 +376,32 @@ function drawIncidentLog(center = false) {
   list.scrollTop = center ? mark.offsetTop + (mark.offsetHeight - list.clientHeight) / 2 : scroll;
 }
 
-let selectedProfile = '';
+let selectedProfile = '', drawnProfile;
 function drawProfiles(reports, focused) {
   const select = byId('profileSelect'), hint = byId('profileHint');
   byId('profileServer').hidden = focused;
   byId('profileChoice').hidden = reports.length < 2;
   byId('profileReport').hidden = !reports.length;
   if (!reports.length) {
-    hint.textContent = focused ? '这条告警发生时没有对应的线程采样。' : '所选时段还没有诊断记录。出现卡顿时可采集接下来的 10 秒。';
+    drawnProfile = null;
+    putMonitorText(hint, focused ? '告警时没有线程采样' : '此时段没有线程采样');
     return;
   }
-  const choices = reports.map(item => String(item.at)).join(',');
+  const choices = JSON.stringify(reports.map(item => [item.at, item.world]));
   if (select.dataset.choices !== choices) {
     select.replaceChildren(...reports.map(item => new Option(trendDate.format(item.at) + ' · ' + item.world, String(item.at))));
     select.dataset.choices = choices;
   }
   const report = reports.find(item => String(item.at) === selectedProfile) || reports[0];
-  select.value = String(report.at);
-  hint.textContent = (focused ? '与这条告警的落后时段重合。' : '') + '采样于 ' + trendDate.format(report.at) +
-    '，持续 ' + (report.durationMs / 1000).toFixed(2) + ' 秒，共 ' + report.ticks + ' tick。';
+  if (select.value !== String(report.at)) select.value = String(report.at);
+  const reportKey = JSON.stringify([focused, report]);
+  if (drawnProfile === reportKey) return;
+  drawnProfile = reportKey;
+  hint.textContent = trendDate.format(report.at) + ' · ' + (report.durationMs / 1000).toFixed(2) + ' 秒 · ' + report.ticks + ' tick';
   const avg = report.durationMs * report.tickPct / 100 / report.ticks;
-  byId('profileStats').textContent = '平均每 tick 工作约 ' + avg.toFixed(2) + ' ms' +
-    (report.longestMs == null ? '' : ' · 最长 tick 周期 ' + report.longestMs.toFixed(2) + ' ms（含等待）');
-  byId('profileTiming').textContent = 'tick 工作占整段时间 ' + report.tickPct + '%' +
-    (report.idlePct == null ? '。' : '，等待下一 tick 占 ' + report.idlePct + '%。') + '下表按 tick 内的工作耗时排序。';
+  byId('profileStats').textContent = '平均 ' + avg.toFixed(2) + ' ms/tick' +
+    (report.longestMs == null ? '' : ' · 最长周期 ' + report.longestMs.toFixed(2) + ' ms（含等待）');
+  byId('profileTiming').textContent = '工作 ' + report.tickPct + '%' + (report.idlePct == null ? '' : ' · 等待 ' + report.idlePct + '%');
   const names = {levels:'维度', unspecified:'未细分', entities:'实体', chunkSource:'区块管理', tickingBlockEntities:'方块实体'};
   const rows = report.hot.map(item => {
     const row = make('tr'), path = make('td', item.path.map(part => names[part] || part).join(' › '));
@@ -414,9 +425,13 @@ async function updateMonitorView() {
   trendRequest?.abort();
   trendRequest = null;
   if (document.hidden || !hasPanelInstance() || profile === undefined || byId('workspace').dataset.view !== 'performance') return;
-  const at = new URLSearchParams(location.hash.split('?')[1]).get('at');
+  const params = new URLSearchParams(location.hash.split('?')[1]);
+  const at = params.get('at');
   const focused = at !== null;
-  const minutes = document.querySelector('[name=trendWindow]:checked').value;
+  const minutes = ['15', '1440'].includes(params.get('minutes')) ? params.get('minutes') : '60';
+  const metric = hasCapability('rules') ? (Object.hasOwn(trendMetrics, params.get('metric')) ? params.get('metric') : 'tps') : 'rssMiB';
+  markMonitorSegment('trendWindows', minutes);
+  markMonitorSegment('trendMetrics', metric);
   const url = focused ? '/api/performance/warning?at=' + encodeURIComponent(at) : '/api/performance?minutes=' + minutes;
   const changed = url !== trendUrl;
   const returnAt = changed && !focused ? trendData?.warning?.at : null;
@@ -434,10 +449,15 @@ async function updateMonitorView() {
     byId('incidentLogSource').textContent = '正在定位原始日志…';
     byId('incidentLines').hidden = byId('expandLog').hidden = true;
     byId('expandLog').setAttribute('aria-expanded', 'false');
-    if (focused && Date.now() - Number(at) > minutes * 60000) document.querySelector('[name=trendWindow][value="1440"]').checked = true;
+    const back = new URLSearchParams(params);
+    back.delete('at');
+    if (focused && Date.now() - Number(at) > Number(minutes) * 60000) back.set('minutes', '1440');
+    byId('incidentBack').href = '#performance' + (back.size ? '?' + back : '');
+    delete byId('incidentLines').dataset.log;
     delete byId('lagRows').dataset.events;
     byId('lagRows').replaceChildren(); byId('lagCount').textContent = '—';
     byId('trendStatus').textContent = '';
+    byId('trendStatus').title = '';
     drawTrend();
   }
   const request = new AbortController();
@@ -459,23 +479,23 @@ async function updateMonitorView() {
     drawTrend();
     if (focused) {
       const event = data.warning;
-      byId('incidentSummary').textContent = trendDate.format(event.at) + ' · 落后 ' + (event.behindMs / 1000).toFixed(3) + ' 秒（' + event.ticks + ' tick）';
+      setText('incidentSummary', trendDate.format(event.at) + ' · 落后 ' + (event.behindMs / 1000).toFixed(3) + ' 秒（' + event.ticks + ' tick）');
       repeat = data.now < data.end;
-      byId('trendStatus').textContent = '告警前后各 ' + (data.end - event.at) / 60000 + ' 分钟，每 ' + data.interval + ' 秒采样。' +
-        (repeat ? '后续采样会自动补入。' : '');
+      setText('trendStatus', '告警前后各 ' + (data.end - event.at) / 60000 + ' 分钟');
+      byId('trendStatus').title = '每 ' + data.interval + ' 秒采样' + (repeat ? '，后续采样自动补入。' : '。');
       drawIncidentLog(firstLog);
     } else {
       drawWarnings(data);
       if (returnAt) byId('lagRows').querySelector('a[href="#performance?at=' + returnAt + '"]')?.focus({preventScroll:true});
       const latest = data.samples.at(-1);
-      byId('trendStatus').textContent = latest && data.now - latest.at > data.interval * 3000 ?
-        '采样暂时中断，末次记录于 ' + trendDate.format(latest.at) :
-        '每 ' + data.interval + ' 秒采样 · 关闭网页后面板后台继续记录';
+      const stale = latest && data.now - latest.at > data.interval * 3000;
+      setText('trendStatus', stale ? '采样暂时中断' : '每 ' + data.interval + ' 秒采样');
+      byId('trendStatus').title = stale ? '末次记录于 ' + trendDate.format(latest.at) : '';
     }
   } catch (error) {
     if (trendRequest !== request) return;
     trendError = repeat ? '暂时无法读取性能记录，稍后自动重试' : error.message;
-    byId('trendStatus').textContent = trendError;
+    setText('trendStatus', trendError);
     if (!trendData) {
       drawTrend();
       if (focused) byId('incidentLogSource').textContent = '暂无现场日志';
@@ -485,13 +505,24 @@ async function updateMonitorView() {
   }
 }
 
-for (const radio of document.querySelectorAll('[name=trendWindow]')) radio.onchange = updateMonitorView;
-for (const radio of document.querySelectorAll('[name=trendMetric]')) radio.onchange = drawTrend;
+for (const [group, key, initial] of [['trendWindows', 'minutes', '60'], ['trendMetrics', 'metric', 'tps']]) {
+  byId(group).onclick = event => {
+    const button = event.target.closest('button[value]');
+    if (!button || button.getAttribute('aria-pressed') === 'true') return;
+    const params = new URLSearchParams(location.hash.split('?')[1]);
+    if (button.value === initial) params.delete(key);
+    else params.set(key, button.value);
+    markMonitorSegment(group, button.value);
+    window.history.replaceState(null, '', '#performance' + (params.size ? '?' + params : ''));
+    if (key === 'minutes') updateMonitorView();
+    else drawTrend();
+  };
+}
 function selectSample(index) {
   const at = !trendData.warning && index === trendData.samples.length - 1 ? null : trendData.samples[index].at;
   if (selectedAt === at) return;
   selectedAt = at;
-  drawTrend();
+  updateTrendSelection();
 }
 point.oninput = () => selectSample(Number(point.value));
 byId('expandLog').onclick = event => {
@@ -503,9 +534,10 @@ function trackSample(clientX) {
   const rows = trendData?.samples;
   if (!rows?.length) return;
   const bounds = chart.getBoundingClientRect();
-  const fraction = Math.max(0, Math.min(1, (clientX - bounds.left - 37) / (bounds.width - 49)));
-  const start = trendData.start ?? rows[0].at, end = trendData.end ?? rows.at(-1).at;
-  selectSample(nearestSample(rows, start + fraction * (end - start)));
+  if (!trendScale) return;
+  const {left, right, first, last} = trendScale;
+  const fraction = Math.max(0, Math.min(1, (clientX - bounds.left - left) / (right - left)));
+  selectSample(nearestSample(rows, first + fraction * (last - first)));
 }
 let pointerFrame = 0, pointerX;
 chart.onpointermove = event => {
@@ -522,7 +554,6 @@ chart.onpointerup = chart.onpointercancel = event => {
   if (chart.hasPointerCapture(event.pointerId)) chart.releasePointerCapture(event.pointerId);
 };
 new ResizeObserver(drawTrend).observe(chart);
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTrend);
 document.addEventListener('visibilitychange', () => { updateMonitorView(); updatePlayerHistory(); });
 updateMonitorView();
 updatePlayerHistory();

@@ -1,19 +1,10 @@
 'use strict';
 
-// 服务器能力决定哪些操作可见，URL 保留当前工作分区。
+const root = document.documentElement;
 const viewLinks = [...document.querySelectorAll('.view-nav a')];
-const worldLinks = [...document.querySelectorAll('.world-nav a')];
-const viewNames = {overview:'服务器概览', setup:'接入信息', console:'控制台', access:'玩家与权限', world:'世界设置', performance:'性能记录'};
-const editionNames = {java:'Java 版', bedrock:'基岩版', custom:'自定义服务端'};
-const featureRows = [
-  ['players','玩家列表'], ['worlds','存档备份与新档'], ['restore','恢复所选存档'],
-  ['startup','启动设置'], ['rules','游戏规则与运行指标'], ['ranks','按指令授权'],
-  ['chunky','区块预生成'], ['profile','游戏线程采样'], ['routesProbe','联机入口测速'], ['joinCheck','朋友进服自检页']
-];
+const editionNames = {java:'Java 版', bedrock:'基岩版', custom:'自定义程序'};
 let profile, profileKey;
-
 function hasCapability(key) {
-  // 旧版状态接口没有能力清单，保留原有 Java 面板的功能入口。
   if (key === 'operators') return profile === null || profile?.edition === 'java';
   return profile === null || profile?.capabilities?.[key] === true;
 }
@@ -23,120 +14,144 @@ function available(element) {
     (!capability || capability.split(' ').some(hasCapability));
 }
 function setText(id, value) {
-  const element = byId(id);
-  if (element.textContent !== value) element.textContent = value;
+  const el = byId(id);
+  if (el.textContent !== value) el.textContent = value;
 }
 function applyProfile(next) {
   const key = JSON.stringify(next ?? null);
   if (key === profileKey) return;
   profileKey = key;
   profile = next ?? null;
-  document.documentElement.dataset.binding = 'ready';
-  setText('playersNav', hasCapability('operators') ? '玩家与权限' : '玩家');
-  for (const el of document.querySelectorAll('[data-capability], [data-edition]')) {
-    el.toggleAttribute('data-unavailable', !available(el));
-  }
-  if (!hasCapability('rules')) document.querySelector('[name=trendMetric][value=rssMiB]').checked = true;
-  setText('bindingWorldReason', profile?.worldReason || '');
+  root.dataset.binding = 'ready';
+  for (const el of document.querySelectorAll('[data-capability],[data-edition]')) el.toggleAttribute('data-unavailable', !available(el));
+  setText('bindingWorldReason',profile?.worldReason || '');
   byId('bindingWorldReason').hidden = !profile?.worldReason;
   const support = byId('featureSupport');
-  if (!profile) support.replaceChildren(make('li', '此版面板未报告逐项能力，可在各功能中查看实际状态。', 'hint'));
-  else support.replaceChildren(...featureRows.map(([key, label]) => {
-    const row = make('li'), enabled = hasCapability(key);
-    row.append(make('span', label), make('small', enabled ? '可用' : '当前未提供', enabled ? 'supported' : ''));
-    return row;
+  const features = [['players','在线名单'],['worlds','存档备份与新档'],['restore','恢复存档'],['startup','启动设置'],['rules','在线规则'],['ranks','指令权限'],['chunky','区块预生成'],['profile','卡顿诊断'],['routesProbe','入口测速'],['joinCheck','进服自检页']];
+  byId('capabilityGuide').hidden = !profile;
+  if (profile) support.replaceChildren(...features.map(([key,label]) => {
+    const row = make('div'); row.append(make('dt',label),make('dd',hasCapability(key) ? '可用' : '不适用')); return row;
   }));
   showView();
 }
+function drawInstanceDetails({identity,world}) {
+  setText('serverName', identity.name || 'Minecraft');
+  const software = (identity.software || '').replace(/^Minecraft\s+/, '');
+  const subtitle = software.replace(/( · [^ ·]+) [0-9][\w.+-]*$/, '$1');
+  setText('version', subtitle || editionNames[profile?.edition] || '—');
+  byId('version').title = software;
+  for (const [id,value] of Object.entries({
+    bindingName:identity.name, bindingPack:identity.packName, bindingPackVersion:identity.packVersion,
+    bindingSoftware:identity.software, bindingEdition:editionNames[profile?.edition || 'java'],
+    bindingEntry:profile?.entry, bindingDir:world.directory
+  })) setText(id, value || '—');
+  document.title = (identity.name || 'Minecraft') + ' · ' + byId('viewTitle').textContent;
+}
 
-function drawOverview({game, world, identity}) {
-  const external = game.processActive && game.managed === false;
-  const java = !profile || profile.edition === 'java';
-  setText('overviewKind', java ? '当前存档' : '当前服务端');
-  setText('overviewWorld', java ? world.name : identity.name);
-  setText('overviewPlayers', game.online && Number.isFinite(game.count) ? String(game.count) + (game.limit ? ' / ' + game.limit : '') : '—');
-  const hint = external ? '服务端由其他控制台运行。请在原控制台正常停服，再从这里开服以接管。' :
-    !game.processActive ? '已停服。点「开服」启动当前服务端。' :
-    !game.online ? '已检测到游戏进程，正在等待服务端响应。' : '';
-  setText('controlHint', hint);
-  byId('controlHint').hidden = !hint;
-  setText('overviewPack', identity.packName || '未设置');
-  setText('overviewPackVersion', identity.packVersion || '未设置');
-  setText('bindingName', identity.name || '未填写');
-  setText('bindingPack', identity.packName || '未设置');
-  setText('bindingPackVersion', identity.packVersion || '未设置');
-  setText('bindingSoftware', identity.software || '未识别');
-  setText('bindingEdition', profile ? editionNames[profile.edition] || profile.edition : 'Java 版（旧版接口）');
-  setText('bindingEntry', profile?.entry || '面板未报告启动入口');
-  setText('bindingDir', world.directory || '面板未报告目录');
-  setText('bindingGuide', external ? hint : '');
+const compact = matchMedia('(max-width:899.98px)');
+function setDrawer(open, focus = false) {
+  root.toggleAttribute('data-drawer',open);
+  byId('menuButton').setAttribute('aria-expanded',String(open));
+  byId('mainContent').inert = open;
+  byId('sidebar').inert = compact.matches && !open;
+  if (open) byId('switchInstance').disabled ? viewLinks[0].focus() : byId('switchInstance').focus();
+  else { closeInstanceMenu(); if (focus) byId('menuButton').focus(); }
+}
+byId('menuButton').onclick = () => setDrawer(true);
+byId('drawerShade').onclick = () => setDrawer(false,true);
+compact.addEventListener('change',() => setDrawer(false));
+document.addEventListener('keydown', event => {
+  if (!root.hasAttribute('data-drawer') || document.querySelector('dialog[open]') || byId('instancePop').matches(':popover-open')) return;
+  if (event.key === 'Escape') setDrawer(false,true);
+  if (event.key !== 'Tab') return;
+  const items = [...byId('sidebar').querySelectorAll('a,button:not(:disabled)')].filter(el => el.getClientRects().length);
+  if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items.at(-1).focus(); }
+  else if (!event.shiftKey && document.activeElement === items.at(-1)) { event.preventDefault(); items[0].focus(); }
+});
+document.querySelector('.view-nav').addEventListener('click', event => {
+  if (event.target.closest('a') && root.hasAttribute('data-drawer')) setDrawer(false,true);
+});
+let motionTimer;
+for (const event of ['pointerdown','keydown']) document.addEventListener(event, () => {
+  root.dataset.motion = '';
+  clearTimeout(motionTimer);
+  motionTimer = setTimeout(() => delete root.dataset.motion, 240);
+}, {capture:true});
+const themeButtons = [...document.querySelectorAll('[data-theme-choice]')];
+function paintTheme() {
+  for (const b of themeButtons) b.setAttribute('aria-pressed', String(b.dataset.themeChoice === (root.dataset.theme || 'system')));
+}
+for (const b of themeButtons) b.onclick = () => {
+  applyTheme(b.dataset.themeChoice); paintTheme();
+  try { localStorage.setItem(themeKey,b.dataset.themeChoice); } catch { /* 当前窗口仍保留选择。 */ }
+};
+window.addEventListener('storage', event => {
+  if (event.key === themeKey || event.key === null) { applyTheme(event.newValue); paintTheme(); }
+});
+paintTheme();
+
+const groups = [...document.querySelectorAll('.segments,.view-nav')];
+function slide(group) {
+  const selected = group.querySelector('[aria-current=page],[aria-pressed=true],label:has(:checked)');
+  if (!selected || !selected.getClientRects().length) { group.removeAttribute('data-slide'); return; }
+  const {offsetLeft:x,offsetTop:y,offsetWidth:w,offsetHeight:h} = selected;
+  for (const [name,value] of Object.entries({x,y,w,h})) group.style.setProperty('--slider-'+name,value+'px');
+  group.dataset.slide = '';
+}
+const sizes = new ResizeObserver(entries => entries.forEach(({target}) => slide(target)));
+for (const g of groups) {
+  sizes.observe(g);
+  new MutationObserver(() => slide(g)).observe(g,{subtree:true,attributes:true,attributeFilter:['aria-current','aria-pressed','hidden','data-unavailable']});
+  g.addEventListener('change', () => slide(g));
 }
 
 function showView(focus = false) {
-  const [hash, query] = location.hash.split('?');
+  const [hash,query] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(query);
-  let current = viewLinks.find(link => link.hash === hash) || viewLinks[0];
-  let view = current.hash.slice(1);
-  if (profile !== undefined && (!available(current) || (view === 'performance' && params.has('at') && profile && profile.edition !== 'java'))) {
-    notice('当前服务端未提供此功能，可在接入信息中查看支持项。');
-    window.history.replaceState(null, '', '#overview?section=setup');
-    current = viewLinks[0];
-    view = 'setup';
-  } else if (view === 'overview' && params.get('section') === 'setup') view = 'setup';
-  const workspace = byId('workspace');
-  if (workspace.dataset.view === 'world' && view !== 'world' && !byId('worldDraftBadge').hidden) {
-    notice('世界设置有未保存的更改，返回后可继续编辑。');
+  let view = hash || 'overview';
+  if (view === 'overview' && params.get('section') === 'setup' || view === 'setup') view = 'settings';
+  if (view === 'access') view = 'players';
+  if (view === 'world' && params.get('section') === 'backups') view = 'backups';
+  let link = viewLinks.find(item => item.hash === '#' + view) || viewLinks[0];
+  if (profile !== undefined && (!available(link) || view === 'performance' && params.has('at') && profile && profile.edition !== 'java')) {
+    link = viewLinks.at(-1); window.history.replaceState(null,'','#settings');
+    notice('当前实例未提供此功能');
   }
+  view = link.hash.slice(1);
+  const workspace = byId('workspace'), before = workspace.dataset.view;
   workspace.dataset.view = view;
-  for (const link of viewLinks) {
-    if (link === current) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
+  if (before === 'world' && view !== before && hasWorldDraft()) notice('世界设置的修改已保留');
+  for (const item of viewLinks) {
+    if (link === item) item.setAttribute('aria-current','page');
+    else item.removeAttribute('aria-current');
   }
   for (const section of document.querySelectorAll('[data-views]')) section.hidden = !section.dataset.views.split(' ').includes(view);
-  const groups = worldLinks.filter(link => profile === undefined || available(link));
-  const group = groups.find(link => link.dataset.section === (params.get('section') || 'settings')) || groups[0];
-  workspace.dataset.section = group?.dataset.section || '';
-  for (const link of worldLinks) {
-    if (link === group) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
-  for (const section of document.querySelectorAll('[data-world-section]')) {
-    section.hidden = section.dataset.worldSection !== group?.dataset.section;
-  }
-  const title = view === 'access' ? byId('playersNav').textContent : viewNames[view];
+  const title = link.querySelector('span').textContent;
   setText('viewTitle', title);
   document.title = (panelData?.identity?.name || 'Minecraft') + ' · ' + title;
-  const player = view === 'access' && hasCapability('players') && hasCapability('rules') && params.get('player');
-  workspace.classList.toggle('network-view', Boolean(player));
-  byId('networkHistory').hidden = !player;
-  if (player) {
-    byId('activityCard').hidden = byId('adminCard').hidden = true;
-    setText('networkTitle', player + ' 的网络记录');
-    document.querySelector('[name=networkWindow][value="' + (params.get('minutes') === '60' ? '60' : '15') + '"]').checked = true;
-  }
-  syncPlayerHistoryLinks();
+  const player = showPlayersView(view, params, focus);
   if (view === 'console') drawLog();
-  if (view === 'access' && !player) {
-    byId(params.get('activity') === 'disconnects' ? 'activityDisconnects' : 'activitySessions').checked = true;
-    drawActivity();
-    if (hasCapability('operators')) { setAccessPending(true); refreshState(); }
-  }
-  if (focus && !player && !(view === 'performance' && params.has('at'))) byId('viewTitle').focus({preventScroll:true});
-  if (view === 'world') {
+  if (focus && !player && !(view === 'performance' && params.has('at')) && before !== view) byId('viewTitle').focus({preventScroll:true});
+  if (hasPanelInstance()) {
     paintWorldControls();
-    if (focus && ['backups','chunks'].includes(workspace.dataset.section)) refreshState();
+    if (focus && ['world','backups','settings'].includes(view)) refreshState();
+    window.updateDashboardView?.();
+    window.updateMonitorView?.();
+    window.updatePlayerHistory?.();
+    window.updateRoutesView?.();
   }
-  window.updateMonitorView?.();
-  window.updatePlayerHistory?.();
-  window.updateRoutesView?.();
+  groups.forEach(slide);
+  if (focus && view === 'settings' && params.get('section') === 'routes') byId('routeSettings').scrollIntoView({block:'start'});
+  if (focus && view === 'settings' && params.get('section') === 'extensions') byId('extensionsSection').scrollIntoView({block:'start'});
+  if (focus && view === 'world' && ['chunks','rules'].includes(params.get('section'))) byId(params.get('section') === 'chunks' ? 'worldChunky' : 'worldRules').scrollIntoView({block:'start'});
 }
-document.querySelector('.skip-link').onclick = event => {
-  event.preventDefault();
-  byId(hasPanelInstance() ? 'mainContent' : 'instanceLanding').focus();
-};
+document.querySelector('.skip-link').onclick = e => { e.preventDefault(); byId(picking || !hasPanelInstance() ? 'instanceLanding' : 'mainContent').focus(); };
 window.addEventListener('hashchange', () => {
+  if (!hasPanelInstance()) return;
   if (playerDialog.open) playerDialog.close();
+  window.scrollTo(0,0);
   showView(true);
-  window.scrollTo(0, 0);
 });
-void loadInstances();
+window.addEventListener('scroll', () => document.querySelector('.page-head').classList.toggle('scrolled',window.scrollY > 0), {passive:true});
+setDrawer(false);
+window.addEventListener('DOMContentLoaded',loadInstances,{once:true});

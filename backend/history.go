@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,7 +36,7 @@ func openHistory(path string) (*sql.DB, error) {
 	if e != nil {
 		return nil, e
 	}
-	_, e = db.Exec(`CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY,tps REAL,mspt REAL,rssMiB REAL,tpsAt INTEGER);
+	_, e = db.Exec(`CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY,tps REAL,mspt REAL,rssMiB REAL,tpsAt INTEGER, players INTEGER);
  CREATE TABLE IF NOT EXISTS warnings(at INTEGER PRIMARY KEY,behindMs INTEGER,ticks INTEGER);
  CREATE TABLE IF NOT EXISTS disconnects(at INTEGER,name TEXT,reason TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS player_joins(at INTEGER,name TEXT,PRIMARY KEY(at,name));
@@ -43,11 +44,14 @@ func openHistory(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS entry_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, settings TEXT);
  INSERT OR IGNORE INTO entry_settings(id,revision) VALUES(1,0);`)
-	if e == nil {
+	for _, column := range []string{"tpsAt", "players"} {
+		if e != nil {
+			break
+		}
 		var count int
-		e = db.QueryRow("SELECT count(*) FROM pragma_table_info('samples') WHERE name='tpsAt'").Scan(&count)
+		e = db.QueryRow("SELECT count(*) FROM pragma_table_info('samples') WHERE name=?", column).Scan(&count)
 		if e == nil && count == 0 {
-			_, e = db.Exec("ALTER TABLE samples ADD COLUMN tpsAt INTEGER")
+			_, e = db.Exec("ALTER TABLE samples ADD COLUMN " + column + " INTEGER")
 		}
 	}
 	if e != nil {
@@ -59,6 +63,7 @@ func openHistory(path string) (*sql.DB, error) {
 
 type measurement struct {
 	tps, mspt, rss *float64
+	players        *int
 	tpsAt          *int64
 	linksAt        int64
 	links          map[string]linkSample
@@ -109,11 +114,14 @@ func (p *panel) measure() measurement {
 	if config, e := p.settings(); e == nil {
 		name := config["name"]
 		folder := p.monitorFolder(name)
+		status, _, _ := p.observedStatus(folder, false)
+		if status.Online && status.PlayersKnown {
+			m.players = &status.Count
+		}
 		if p.serverEdition() != "java" {
 			m.rss = p.resident(folder)
 			return m
 		}
-		status, _, _ := p.observedStatus(folder, false)
 		if status.Online {
 			s := p.readWorld(name, 0)
 			m.tps, m.mspt = s.TPS, s.MSPT
@@ -127,6 +135,10 @@ func (p *panel) measure() measurement {
 		}
 	}
 	m.linksAt, m.links, _ = p.freshNetwork()
+	if m.players != nil && m.linksAt != 0 {
+		n := len(m.links)
+		m.players = &n
+	}
 	return m
 }
 func (p *panel) record(at int64, m measurement, events []logEvent) error {
@@ -136,10 +148,10 @@ func (p *panel) record(at int64, m measurement, events []logEvent) error {
 	}
 	defer tx.Rollback()
 	cut := at - dayMS
-	empty := m.tps == nil && m.mspt == nil && m.rss == nil
+	empty := m.tps == nil && m.mspt == nil && m.rss == nil && m.players == nil
 	// 连续缺测只落盘起点与事件，末次采样仍供网页判断记录器是否正常。
 	if !empty || p.idleSampleAt.Load() == 0 || len(events) > 0 {
-		_, e = tx.Exec("INSERT OR REPLACE INTO samples(at,tps,mspt,rssMiB,tpsAt) VALUES(?,?,?,?,?)", at, m.tps, m.mspt, m.rss, m.tpsAt)
+		_, e = tx.Exec("INSERT OR REPLACE INTO samples(at,tps,mspt,rssMiB,tpsAt,players) VALUES(?,?,?,?,?,?)", at, m.tps, m.mspt, m.rss, m.tpsAt, m.players)
 		if e != nil {
 			return e
 		}
@@ -278,7 +290,7 @@ func (v *historyView) profiles(start, end int64) []object {
 	return res
 }
 func (v *historyView) samples(start, end int64) []object {
-	return v.rows("SELECT at,tps,mspt,rssMiB FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
+	return v.rows("SELECT at,tps,mspt,rssMiB,players FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
 }
 func (p *panel) snapshot(read func(*historyView) object) (object, error) {
 	tx, e := p.db.Begin()
@@ -306,6 +318,24 @@ func (p *panel) performance(minutes int, now int64) (object, error) {
 func (p *panel) recentDisconnects(now int64) (object, error) {
 	return p.snapshot(func(v *historyView) object {
 		return object{"total": v.number("SELECT count(*) FROM disconnects WHERE at BETWEEN ? AND ?", now-dayMS, now), "events": v.rows("SELECT at,name,reason FROM disconnects WHERE at BETWEEN ? AND ? ORDER BY at DESC,name LIMIT 30", now-dayMS, now)}
+	})
+}
+func (p *panel) onlineJoins(names []string, startedAt, now int64) (object, error) {
+	if startedAt == 0 || len(names) == 0 {
+		return object{}, nil
+	}
+	return p.snapshot(func(v *historyView) object {
+		joined := object{}
+		// 只认本次游戏进程内的登录，离开后缺少重连记录时保留未知。
+		for _, row := range v.rows(`SELECT name, max(joined) AS at FROM (
+ SELECT name, at AS joined, 0 AS leftAt FROM player_joins WHERE at BETWEEN ?1 AND ?2
+ UNION ALL SELECT name, 0, at FROM disconnects WHERE at BETWEEN ?1 AND ?2
+) GROUP BY name HAVING max(joined) > max(leftAt)`, max(startedAt*1000, now-dayMS), now) {
+			if name := str(row["name"]); slices.Contains(names, name) {
+				joined[name] = row["at"]
+			}
+		}
+		return joined
 	})
 }
 func (v *historyView) connection(name string, end, duration, now int64, closed bool) object {

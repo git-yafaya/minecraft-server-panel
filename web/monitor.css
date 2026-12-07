@@ -1,0 +1,116 @@
+/* 玩家和性能页的表格、曲线及其本地控件。 */
+.players-tabs,.trend-metrics,#trendWindows { justify-self:start; }
+.players-view .card-head,.monitor-view .card-head { flex-wrap:wrap; }
+.players-view .stack>.card-head,.monitor-view .stack>.card-head { margin:0; }
+.monitor-count { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.monitor-table { font-variant-numeric:tabular-nums; }
+.monitor-table :is(th,td):first-child { padding-inline-start:0; }
+.monitor-table :is(th,td):last-child { padding-inline-end:0; }
+.monitor-table .numeric,.lag-card td:not(:first-child):not([colspan]),.profile-card td:nth-child(2) { text-align:end; }
+.monitor-table th[scope=row],.monitor-table td { overflow-wrap:anywhere; }
+.monitor-table td.empty,.player-events .empty,#ops .empty { padding-block:20px; text-align:start; }
+.player-table tbody th { font-weight:500; }
+.player-table td:not(:last-child) { color:var(--muted); }
+.player-table :is(th,td):last-child:not([colspan]) { width:36px; text-align:end; }
+.player-more { width:32px; min-height:32px; padding:0; }
+.player-duration,.latency { white-space:nowrap; }
+.latency-link,.incident-link { display:inline-flex; align-items:center; min-height:26px; text-underline-offset:3px; }
+.latency-link { font-family:var(--mono); font-size:12px; text-decoration:underline dotted; }
+.player-row-menu { position:fixed; inset:auto; margin:0; padding:4px; min-width:144px; max-width:calc(100vw - 16px); border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--ink); }
+.player-row-menu:popover-open { display:grid; gap:2px; }
+.player-row-menu button { justify-content:start; border:0; border-radius:6px; padding-inline:8px; width:100%; background:transparent; }
+.player-row-menu button:focus-visible { outline-offset:-2px; }
+
+.player-events { margin-top:8px; }
+.player-events>li+li,#ops .item+.item { border-top:1px solid var(--line); }
+#playerActivity>li:not(.empty),#disconnectList summary { display:grid; grid-template-columns:minmax(112px,.75fr) minmax(0,1fr) minmax(80px,.6fr); gap:12px; align-items:center; min-height:44px; }
+#playerActivity time,#disconnectList time { color:var(--muted); font-variant-numeric:tabular-nums; }
+.player-events strong,.player-events .player-link { color:var(--ink); overflow-wrap:anywhere; }
+.player-events .player-link { justify-self:start; padding-inline:0; text-align:start; }
+.player-events li>span,#disconnectList summary>span { color:var(--muted); text-align:end; }
+#disconnectList summary { position:relative; padding-inline-end:20px; }
+#disconnectList summary::after { content:""; position:absolute; right:4px; width:6px; height:6px; border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint); transform:rotate(45deg); }
+#disconnectList details[open]>summary::after { transform:rotate(225deg); }
+#disconnectList summary::-webkit-details-marker { display:none; }
+.disconnect-raw { margin:4px 0 8px; color:var(--muted); overflow-wrap:anywhere; font:12px/1.6 var(--mono); }
+.network-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.drop-comparison { display:grid; gap:12px; min-width:0; }
+#disconnectList .drop-comparison { margin-block:12px 16px; }
+.drop-chart-head,.drop-series-head,.drop-times,.sample-row,.trend-plot figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px; }
+.drop-chart-head,.drop-series-head { font-size:13px; }
+.drop-route,.drop-times,.drop-series-head span,.drop-scrubber,.drop-note,.drop-missing { color:var(--muted); font-size:12px; }
+.drop-graph { display:grid; grid-template-columns:32px minmax(0,1fr); gap:8px; margin-top:6px; }
+.drop-y { display:flex; flex-direction:column; justify-content:space-between; align-items:flex-end; color:var(--muted); font:11px var(--mono); }
+.drop-graph svg { display:block; width:100%; height:64px; border-block:1px solid var(--line); cursor:crosshair; touch-action:pan-y; }
+#networkChart .drop-graph svg { height:clamp(76px,12vh,120px); }
+.drop-line { stroke:var(--accent); fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+.drop-cursor { stroke:var(--muted); stroke-dasharray:3 4; vector-effect:non-scaling-stroke; }
+.network-mark { stroke:var(--warn); stroke-width:1.5; stroke-dasharray:4 3; vector-effect:non-scaling-stroke; }
+.network-hit { stroke:transparent; stroke-width:12; vector-effect:non-scaling-stroke; pointer-events:stroke; cursor:pointer; }
+.drop-times { margin-inline-start:40px; }
+.drop-scrubber { display:grid; gap:4px; }
+.drop-scrubber input,#trendPoint { width:100%; margin:0; }
+.network-warnings { display:grid; justify-items:start; gap:4px; max-height:12rem; overflow:auto; border-top:1px solid var(--line); padding-top:8px; color:var(--muted); font-size:12px; }
+
+#ops .item,.rank-player,.rank-choice,.rank-actions { display:flex; align-items:center; gap:8px; }
+#ops .item { padding:8px 0; }
+.rank-player { margin-inline-end:auto; flex-wrap:wrap; min-width:0; overflow-wrap:anywhere; }
+.rank-player small,.rank-choice small,#rankCount { color:var(--muted); font-size:12px; }
+.rank-actions { flex-wrap:wrap; }
+.rank-actions input { flex:1 1 12rem; }
+.rank-hint { flex-wrap:wrap; font-size:13px; }
+#opForm,#rankForm { gap:8px; }
+#opForm label,#rankForm label[for] { font-weight:500; }
+#rankForm { display:grid; }
+#rankChoices { max-height:min(36vh,19rem); overflow:auto; padding-block:4px; border-block:1px solid var(--line); }
+.rank-choice { padding:4px; cursor:pointer; }
+.rank-choice small { display:block; }
+.rank-choice input { margin:0; }
+
+.trend-plot { margin:0; min-width:0; }
+#trendChart { display:block; width:100%; height:clamp(172px,26vh,268px); cursor:crosshair; touch-action:pan-y; overflow:visible; }
+.trend-axes text { fill:var(--muted); font:11px var(--mono); }
+.chart-grid { stroke:var(--line); opacity:.42; }
+.chart-reference { stroke:var(--line); stroke-dasharray:4 4; }
+.chart-incident { stroke:var(--danger); stroke-dasharray:4 3; }
+.trend-axes .chart-incident-label { fill:var(--danger); }
+.trend-trace,.trend-points { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+.trend-trace { stroke:var(--accent); stroke-width:2; }
+.trend-points { stroke-width:4; }
+.trend-points.caution { stroke:var(--warn); }
+.trend-points.danger { stroke:var(--danger); }
+.trend-cursor { stroke:var(--muted); stroke-dasharray:2 4; }
+.trend-dot { stroke:var(--surface); stroke-width:1.5; fill:var(--accent); }
+.trend-dot[data-band=caution] { fill:var(--warn); }
+.trend-dot[data-band=danger] { fill:var(--danger); }
+.trend-plot figcaption,.sample-row { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.trend-plot figcaption { padding-top:8px; }
+.sample-controls { display:grid; gap:4px; }
+#trendReading[data-band=danger] { color:var(--danger); }
+#trendReading[data-band=caution] { color:var(--ink); }
+#trendPoint { cursor:pointer; }
+.lag-card tbody tr:has(.incident-link) { position:relative; }
+.incident-link::after { content:""; position:absolute; inset:0; }
+#incidentLines { position:relative; overflow:auto; max-height:min(48vh,30rem); padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); font:12px/1.6 var(--mono); }
+.incident-line { padding:4px 8px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.incident-line.marked { border-inline-start:2px solid var(--warn); padding-inline-start:6px; background:color-mix(in oklab,var(--warn) 10%,var(--surface)); }
+.profile-choice { flex-wrap:wrap; }
+.profile-card caption { text-align:start; font-weight:500; margin-bottom:4px; }
+.profile-card td:nth-child(2) { white-space:nowrap; }
+@media (hover:hover) {
+  .latency-link:hover { text-decoration-style:solid; }
+  .rank-choice:hover,.player-row-menu button:hover { background:var(--surface-2); }
+}
+@media (max-width:560px) {
+  .monitor-table th,.monitor-table td { padding-inline:4px; }
+  .monitor-table { font-size:13px; }
+  .player-table .player-duration { white-space:normal; }
+  .player-table td.empty { padding-inline:0; }
+  #playerActivity>li:not(.empty),#disconnectList summary { grid-template-columns:minmax(56px,.9fr) minmax(0,1fr) minmax(64px,.7fr); gap:6px; }
+  .profile-choice mc-select { max-width:100%; }
+  .drop-chart-head,.drop-series-head { gap:4px 8px; }
+}
+@media (pointer:coarse) {
+  .players-view button,.monitor-view button,.latency-link,.incident-link,.player-events .player-link { min-height:44px; }
+  .player-more { min-width:44px; }
+}

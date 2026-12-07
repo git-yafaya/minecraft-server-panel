@@ -101,6 +101,17 @@ func TestLegacySQLitePlayerReconnectAndRetention(t *testing.T) {
 		tpsAt := now - 1
 		must(t, p.record(now+2000, measurement{linksAt: now, links: map[string]linkSample{"小王": {&ms, &route}}, tps: &tps, tpsAt: &tpsAt}, events))
 	}
+	var oldCount *int
+	must(t, db.QueryRow("SELECT players FROM samples WHERE at=?", at-45000).Scan(&oldCount))
+	if oldCount != nil {
+		t.Fatal("旧采样不能推断在线人数")
+	}
+	zero := 0
+	must(t, p.record(at-30000, measurement{players: &zero}, nil))
+	must(t, db.QueryRow("SELECT players FROM samples WHERE at=?", at-30000).Scan(&oldCount))
+	if oldCount == nil || *oldCount != 0 {
+		t.Fatal("在线空服应实测为零")
+	}
 	record(-20000)
 	record(15000, logEvent{at: at - 15000, name: "小王", reason: "previous"}, logEvent{at: at, name: "小王"}, logEvent{at: at + 7000, behind: 2000, ticks: 40})
 	drop := at + 50000
@@ -133,6 +144,30 @@ func TestLegacySQLitePlayerReconnectAndRetention(t *testing.T) {
 		t.Fatal(expired)
 	}
 }
+
+func TestOnlineSessionStarts(t *testing.T) {
+	p, _ := testPanel(t)
+	started := time.Now().Unix() - 120
+	base := started * 1000
+	names := []string{"重连", "已掉线", "前次进程", "无记录", "同刻"}
+	must(t, p.record(base+60000, measurement{}, []logEvent{
+		{at: base - 20, name: "前次进程"}, {at: base + 1, name: "重连"},
+		{at: base + 2, name: "重连", reason: "Timed out"}, {at: base + 3, name: "重连"},
+		{at: base + 4, name: "已掉线"}, {at: base + 5, name: "已掉线", reason: "Disconnected"},
+		{at: base + 6, name: "名单之外"}, {at: base + 7, name: "同刻"}, {at: base + 7, name: "同刻", reason: "Disconnected"},
+	}))
+	joins, e := p.onlineJoins(names, started, base+60000)
+	must(t, e)
+	if len(joins) != 1 || joins["重连"] != base+3 {
+		t.Fatalf("返回了错误的本次在线起点：%v", joins)
+	}
+	joins, e = p.onlineJoins(names, 0, base+60000)
+	must(t, e)
+	if len(joins) != 0 {
+		t.Fatalf("无法核对进程起点时返回了时长：%v", joins)
+	}
+}
+
 func zipFixture(t *testing.T, path, comment string, files map[string]string) {
 	t.Helper()
 	must(t, os.MkdirAll(filepath.Dir(path), 0700))

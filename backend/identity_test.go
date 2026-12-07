@@ -84,3 +84,11 @@ func TestPublicNameAndExportedIdentity(t *testing.T) {
 		t.Fatal(baseline.Identity)
 	}
 }
+
+func TestPaperBootstrapIdentity(t *testing.T) {
+	p, _ := testPanel(t)
+	put(t, p.logPath(), "[12:00:00 INFO]: [bootstrap] Loading Paper 1.21.1-125 (release) for Minecraft 1.21.1\n")
+	if got := p.configuredBuild().identity("").Software; got != "Minecraft Java 1.21.1 · Paper 1.21.1-125" {
+		t.Fatal(got)
+	}
+}

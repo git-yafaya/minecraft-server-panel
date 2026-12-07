@@ -1,120 +1,203 @@
 <!doctype html>
 <html lang="zh-CN" data-binding="pending" data-session="loading">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Minecraft 服务器面板</title>
-  <link rel="icon" type="image/png" href="/favicon.png">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Minecraft 服务端面板</title><link rel="icon" href="/favicon.png">
+  <script src="/controls.js"></script>
+  <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/monitor.css">
+  <link rel="stylesheet" href="/world.css">
   <script defer src="/console_tools.js"></script>
   <script defer src="/rank_editor.js"></script>
+  <script defer src="/players.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/instances.js"></script>
+  <script defer src="/world.js"></script>
   <script defer src="/workspace.js"></script>
+  <script defer src="/dashboard.js"></script>
   <script defer src="/routes.js"></script>
   <script defer src="/monitor.js"></script>
 </head>
 <body>
+<svg class="symbols" aria-hidden="true"><defs>
+  <symbol id="i-server" viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8z M3 8l9 5 9-5 M12 13v8"/></symbol>
+  <symbol id="i-overview" viewBox="0 0 24 24"><path d="M3 3h7v8H3z M14 3h7v5h-7z M3 15h7v6H3z M14 12h7v9h-7z"/></symbol>
+  <symbol id="i-console" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 9l3 3-3 3 M12 15h4"/></symbol>
+  <symbol id="i-players" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 5a4 4 0 0 1 0 7 M20 21v-2a4 4 0 0 0-3-3.9"/></symbol>
+  <symbol id="i-world" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15"/></symbol>
+  <symbol id="i-backups" viewBox="0 0 24 24"><path d="M3 4h18v5H3z M5 9v11h14V9 M10 13h4"/></symbol>
+  <symbol id="i-performance" viewBox="0 0 24 24"><path d="M3 4v16h18 M6 15l4-5 4 3 6-8"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M3 6h5m4 0h9 M3 12h11m4 0h3 M3 18h3m4 0h11 M8 3v6 M16 9v6 M8 15v6"/></symbol>
+  <symbol id="i-chevrons" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4 m-8 6 4 4 4-4"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18 M3 12h18 M3 18h18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14 M5 12h14"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v2m0 16v2 M2 12h2m16 0h2 M5 5l1.5 1.5m11 11L19 19 M19 5l-1.5 1.5m-11 11L5 19"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12z"/></symbol>
+  <symbol id="i-system" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v3 M8 20h8"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol>
+</defs></svg>
 <a class="skip-link" href="#mainContent">跳到主要内容</a>
-<header class="site-head">
-  <div class="bar">
-    <div class="identity"><span class="mark" aria-hidden="true"><i></i></span><div>
-        <h1 id="serverName">Minecraft 服务器</h1>
-        <p id="version">服务器管理面板</p>
-      </div></div>
-    <nav class="view-nav" aria-label="面板分区">
-      <a href="#overview" aria-current="page">概览</a><a href="#console">控制台</a><a href="#access" id="playersNav" data-capability="players operators">玩家与权限</a><a href="#world" data-capability="worlds startup rules chunky">世界设置<span id="worldDraftBadge" hidden> · 未保存</span></a><a href="#performance">性能记录</a>
-    </nav>
-    <div class="header-actions"><div class="connection"><span id="status" class="status" role="status">正在连接</span><small id="sync">等待同步</small></div>
-      <button id="switchInstance" type="button" aria-haspopup="dialog" hidden>切换服务端</button></div>
-  </div>
-</header>
+<aside class="sidebar" id="sidebar" aria-label="实例导航" hidden>
+  <button id="switchInstance" class="instance-switch" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="instancePop">
+    <span class="server-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-server"></use></svg></span>
+    <span class="instance-label"><strong id="serverName">Minecraft</strong><small id="version">—</small></span><svg class="ui-icon" aria-hidden="true"><use href="#i-chevrons"></use></svg>
+  </button>
+  <nav class="view-nav" aria-label="页面">
+    <a href="#overview"><svg class="ui-icon" aria-hidden="true"><use href="#i-overview"></use></svg><span>概览</span></a>
+    <a href="#console"><svg class="ui-icon" aria-hidden="true"><use href="#i-console"></use></svg><span>控制台</span></a>
+    <a href="#players" data-capability="players operators" id="playersNav"><svg class="ui-icon" aria-hidden="true"><use href="#i-players"></use></svg><span>玩家</span></a>
+    <a href="#world" data-capability="worlds startup rules chunky"><svg class="ui-icon" aria-hidden="true"><use href="#i-world"></use></svg><span>世界</span></a>
+    <a href="#backups" data-capability="worlds"><svg class="ui-icon" aria-hidden="true"><use href="#i-backups"></use></svg><span>备份</span></a>
+    <a href="#performance"><svg class="ui-icon" aria-hidden="true"><use href="#i-performance"></use></svg><span>性能</span></a>
+    <a href="#settings"><svg class="ui-icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>设置</span></a>
+  </nav>
+  <div class="sidebar-foot"><div class="segments theme-switch" role="group" aria-label="主题"><button type="button" data-theme-choice="light" aria-label="浅色" title="浅色" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-sun"></use></svg>浅色</button><button type="button" data-theme-choice="dark" aria-label="深色" title="深色" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-moon"></use></svg>深色</button><button type="button" data-theme-choice="system" aria-label="跟随系统" title="跟随系统" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-system"></use></svg>系统</button></div><small>MC Panel · <span class="panel-version">—</span></small></div>
+</aside>
+<button class="drawer-shade" id="drawerShade" type="button" aria-label="关闭导航" tabindex="-1"></button>
+<div class="instance-pop" id="instancePop" popover="manual" role="menu" aria-label="选择实例">
+  <ul id="recentInstances" role="none"></ul>
+  <button class="ghost" id="addInstance" role="menuitem" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg>接入新服务端</button>
+  <p id="instanceDraftWarning" class="hint" hidden>切换将清空未保存的输入</p>
+  <p id="switchFeedback" class="field-error" role="status"></p>
+</div>
 <main id="instanceLanding" tabindex="-1">
-  <section class="card instance-welcome"><h2 id="landingTitle">正在读取服务端</h2>
-    <p id="landingText" class="hint" role="status">正在读取本机保存的接入资料…</p>
-    <button id="openSetup" type="button" class="btn-primary" hidden>选择服务端</button>
+  <section id="instanceDialog" class="setup-card" aria-labelledby="instanceTitle">
+    <button id="closeInstance" class="ghost" type="button" hidden>取消</button>
+    <div class="server-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-server"></use></svg></div><h1 id="instanceTitle">接入服务端</h1>
+    <div id="chooseInstance" hidden><form id="instancePathForm">
+      <label for="instanceDir">服务端目录</label>
+      <div class="instance-path"><input id="instanceDir" type="text" required autocomplete="off" spellcheck="false" placeholder="输入完整路径"><button id="browseInstance" type="button" hidden>选择文件夹</button></div>
+      <button id="inspectInstance" type="submit" class="primary">继续</button>
+    </form></div>
+    <form id="instanceProfile" hidden>
+      <div class="chosen-dir"><span id="inspectedDir"></span><button id="chooseAgain" class="ghost" type="button">重选目录</button></div>
+      <div class="instance-fields">
+        <label>启动入口<mc-select id="instanceEntry" required aria-label="启动入口"></mc-select></label>
+        <label id="manualEntryLabel" hidden>启动文件或脚本<input id="manualEntry" autocomplete="off" spellcheck="false"></label>
+        <label>服名<input id="instanceName" required autocomplete="off"></label>
+        <div class="instance-pack"><label>整合包名称<input id="instancePack" placeholder="可选" autocomplete="off"></label><label>整合包版本<input id="instancePackVersion" placeholder="可选" autocomplete="off"></label></div>
+      </div>
+      <button id="selectInstance" type="submit" class="primary">确认接入</button>
+    </form>
+    <button id="openSetup" type="button" class="primary" hidden>接入服务端</button>
+    <button id="savedSetup" class="ghost" type="button" aria-haspopup="menu" aria-controls="instancePop" hidden>已保存实例</button>
     <button id="retryInstances" type="button" hidden>重新读取</button>
+    <p id="instanceFeedback" class="hint" role="status"></p>
   </section>
 </main>
 <main id="mainContent" tabindex="-1" hidden>
-  <div class="workspace-heading"><h2 id="viewTitle" tabindex="-1">服务器概览</h2>
-    <a class="text-link" href="#overview?section=setup" data-views="overview">接入信息 <span aria-hidden="true">↗</span></a>
-    <a class="text-link" href="#overview" data-views="setup" hidden>返回概览</a>
-  </div>
-  <p id="connectionIssue" class="connection-issue" role="status" hidden></p>
-  <section class="overview card" data-views="overview" aria-label="服务器运行概况">
-    <div class="overview-summary"><div class="summary-name"><p class="hint" id="overviewKind">当前存档</p><h3 id="overviewWorld">正在读取…</h3>
-      <dl class="overview-pack"><div><dt>整合包</dt><dd id="overviewPack">—</dd></div><div><dt>包版本</dt><dd id="overviewPackVersion">—</dd></div></dl>
-    </div>
+  <header class="page-head"><div class="head-inner">
+    <div class="head-title"><button id="menuButton" class="ghost" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-menu"></use></svg></button><h1 id="viewTitle" tabindex="-1">概览</h1></div>
+    <div class="global-controls"><span id="status" class="status" role="status">连接中</span>
       <div id="powerActions" role="group" aria-label="服务器控制">
-        <button type="button" data-power="start-server" class="btn-primary" disabled>开服</button>
-        <button type="button" data-power="restart-server" disabled>重启</button>
-        <button type="button" data-power="stop-server" disabled>停服</button>
+        <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" hidden>停服</button>
       </div>
     </div>
-    <p id="controlHint" class="hint">正在检查服务端状态…</p>
-    <dl class="metrics">
-      <div data-capability="players"><dt>在线玩家</dt><dd id="overviewPlayers">—</dd></div>
-      <div data-capability="rules"><dt title="每秒实际执行的游戏刻数">实际 TPS</dt><dd id="gameTps">—</dd></div>
-      <div data-capability="rules"><dt>平均每 tick 用时</dt><dd id="tickTime">—</dd></div>
-      <div><dt>进程常驻内存</dt><dd id="gameMemory">—</dd></div>
-    </dl>
-  </section>
-  <p id="worldProgress" class="hint" role="status"></p>
-
+  </div></header>
   <div id="workspace" data-view="overview">
-    <section class="card daily" data-views="overview" aria-labelledby="dailyTitle">
-      <h3 id="dailyTitle">常用操作</h3>
-      <div class="daily-links">
-        <a href="#console"><strong>打开控制台</strong><small>查看实时日志，发送命令</small></a>
-        <a href="#world?section=backups" data-capability="worlds"><strong>备份与维护</strong><small>创建恢复点，安排空服重启</small></a>
-        <a href="#performance"><strong>查看性能记录</strong><small>查看资源用量和历史趋势</small></a>
+    <p id="connectionIssue" class="connection-issue" role="status" hidden></p>
+    <p id="worldProgress" role="status"></p>
+<section class="dashboard stack" data-views="overview" aria-label="服务器概览">
+  <div class="card dash-status">
+    <div class="dash-world-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 0 8 9 5 9-5V8M12 13v8"/></svg>
+    </div>
+    <div class="dash-identity">
+      <h2 id="overviewWorld" aria-describedby="overviewKind">—</h2><span id="overviewKind" hidden>当前存档</span>
+      <div class="dash-meta">
+        <span id="dashboardSoftware" class="dash-software">—</span>
+        <span id="dashboardEdition" hidden></span>
+        <span id="dashboardPack" hidden></span>
+        <span id="dashboardUptime" title="本次进程运行时长">—</span>
       </div>
+      <p id="controlHint" class="hint" hidden></p>
+    </div>
+  </div>
+  <div class="dash-metrics">
+    <div class="card dash-metric" data-metric="players" data-capability="players">
+      <h3>在线玩家</h3>
+      <div class="metric-value"><strong id="overviewPlayers">—</strong><small></small></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟在线玩家人数"><path/></svg><span></span></div>
+    </div>
+    <div class="card dash-metric" data-metric="tps" data-capability="rules">
+      <h3 title="每秒实际执行的游戏刻数">TPS</h3>
+      <div class="metric-value"><strong id="gameTps">—</strong><small></small></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟 TPS"><path/></svg><span></span></div>
+    </div>
+    <div class="card dash-metric" data-metric="mspt" data-capability="rules">
+      <h3>平均 tick 用时</h3>
+      <div class="metric-value"><strong id="tickTime">—</strong><small></small></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟平均 tick 用时"><path/></svg><span></span></div>
+    </div>
+    <div class="card dash-metric" data-metric="rssMiB">
+      <h3>内存 <span class="metric-abbr">RSS</span></h3>
+      <div class="metric-value"><strong id="gameMemory">—</strong><small></small></div>
+      <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟进程常驻内存"><path/></svg><span></span></div>
+    </div>
+  </div>
+  <div class="dash-columns">
+    <section class="card dash-logs" aria-labelledby="dashboardLogTitle">
+      <div class="card-head"><h3 id="dashboardLogTitle">最近日志</h3>
+        <a class="ghost dash-more" href="#console">打开控制台 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
+      <div id="dashboardLogList" class="dash-log-list"><p class="dash-empty">正在读取日志…</p></div>
     </section>
-    <section class="setup-view" data-views="setup" aria-label="接入信息" hidden>
-      <div class="card binding-card"><div class="cardhead"><h3>当前绑定</h3>
-          <button id="editInstance" type="button" aria-haspopup="dialog" hidden>编辑接入资料</button></div>
-        <dl class="binding-data"><div><dt>服务器名称</dt><dd id="bindingName">正在读取…</dd></div>
-          <div><dt>整合包名称</dt><dd id="bindingPack">正在读取…</dd></div>
-          <div><dt>整合包版本</dt><dd id="bindingPackVersion">正在读取…</dd></div>
-          <div><dt>运行端</dt><dd id="bindingSoftware">正在读取…</dd></div>
-          <div><dt>服务端类型</dt><dd id="bindingEdition">正在识别…</dd></div>
-          <div><dt>启动入口</dt><dd id="bindingEntry">正在读取…</dd></div>
-          <div><dt>服务端目录</dt><dd id="bindingDir">正在读取…</dd></div></dl>
-        <p class="hint" id="bindingGuide"></p>
-      </div>
-      <div class="card support-card"><h3>功能支持</h3><p class="hint" id="bindingWorldReason" hidden></p>
-        <ul id="featureSupport"><li class="hint">正在读取服务端能力…</li></ul>
-        <details class="setup-help" data-edition="java"><summary>怎样启用模组功能？</summary>
-          <p class="hint">有 KubeJS 的服务端可将分发包「可选桥接」中对应的脚本放入 <code>kubejs/server_scripts/</code>，下次正常开服时加载。按指令授权还需要 FTB Ranks，区块预生成还需要 Chunky。</p>
-        </details>
-      </div>
+    <section class="card dash-roster" data-capability="players" aria-labelledby="dashboardPlayerTitle">
+      <div class="card-head"><h3 id="dashboardPlayerTitle">在线玩家</h3>
+        <a class="ghost dash-more" href="#players" aria-label="查看玩家列表">查看全部 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
+      <ul id="dashboardPlayerList"><li class="dash-empty">正在读取名单…</li></ul>
     </section>
-    <section class="console" data-views="console" aria-labelledby="logtitle" hidden>
-      <div class="console-head"><div class="log-heading"><h2 id="logtitle">实时日志</h2><small id="logCount" title="当前显示行数">—</small></div><div class="segments" role="radiogroup" aria-label="日志滚动">
-          <label><input type="radio" name="scrollMode" id="follow" checked><span>跟随最新</span></label>
-          <label><input type="radio" name="scrollMode" id="pauseLog"><span>暂停滚动</span></label></div></div>
-      <div class="tools">
-        <label class="find"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志"></label>
-        <select id="level" aria-label="日志级别">
-          <button type="button"><selectedcontent></selectedcontent></button>
-          <option value="">全部级别</option>
-          <option value="INFO"><span class="level-code">INFO</span></option>
-          <option value="WARN"><span class="level-code warn">WARN</span></option>
-          <option value="ERROR"><span class="level-code error">ERROR</span></option>
-          <option value="DEBUG"><span class="level-code debug">DEBUG</span></option>
-        </select>
-        <button type="button" id="resetLog" hidden>重置筛选</button>
-        <button type="button" id="exportLog" title="下载当前筛选结果的原始日志" disabled>导出日志</button>
-      </div>
-      <div class="log-viewport"><div id="lines" class="lines" tabindex="0" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
-        <button type="button" id="logBottom" hidden>↓ 回到底部</button></div>
-      <form id="commandForm" class="command">
-        <label class="command-line"><span aria-hidden="true">›</span><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令…" aria-label="服务器命令" required></label>
-        <select id="preset" data-edition="java" aria-label="选择要填入输入框的指令">
+  </div>
+  <section class="card dash-routes" aria-labelledby="routes-title">
+    <div class="card-head"><h3 id="routes-title">联机地址</h3>
+      <a class="ghost dash-more" href="#settings?section=routes">管理 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
+    <div id="routeOverviewBody"><div id="routeListings">
+      <div id="entryList"><p class="hint">正在读取联机入口…</p></div>
+      <p id="entryNotice" class="hint" hidden></p>
+    </div></div>
+  </section>
+</section>
+
+<section class="console-workspace" data-views="console" aria-label="实时控制台" hidden>
+  <div class="console-toolbar">
+    <label class="console-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="search" type="search" placeholder="搜索日志…" aria-label="搜索日志">
+    </label>
+    <input id="level" type="hidden" value="">
+    <div id="levelButtons" class="segments log-levels" role="group" aria-label="日志级别">
+      <button type="button" value="" aria-pressed="true">全部</button>
+      <button type="button" value="INFO" aria-pressed="false">Info</button>
+      <button type="button" value="WARN" aria-pressed="false">Warn</button>
+      <button type="button" value="ERROR" aria-pressed="false">Error</button>
+      <button type="button" value="DEBUG" aria-pressed="false">Debug</button>
+    </div>
+    <button type="button" id="resetLog" class="ghost" hidden>清除筛选</button>
+    <div class="console-actions">
+      <label class="follow-field" title="自动滚动到最新日志"><input type="checkbox" id="follow" name="scrollMode" role="switch" checked>跟随</label>
+      <button type="button" id="exportLog" class="secondary" title="导出当前筛选的原始日志" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出</button>
+      <button type="button" id="consoleToolsToggle" class="secondary" aria-controls="consoleTools" aria-expanded="false" title="常用指令与收藏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>指令栏</button>
+    </div>
+  </div>
+  <div class="console-layout">
+    <section class="terminal" aria-labelledby="logtitle">
+      <div class="terminal-head"><h3 id="logtitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>实时日志</h3><small id="logCount">—</small></div>
+      <div class="log-viewport"><div id="lines" tabindex="0" role="region" aria-label="服务器日志"><div class="logempty">正在读取日志…</div></div>
+        <button type="button" id="logBottom" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m-6-6 6 6 6-6"/></svg>回到底部</button></div>
+      <form id="commandForm" class="command-form">
+        <label class="command-line"><span aria-hidden="true">&gt;</span><input id="command" autocomplete="off" spellcheck="false" placeholder="输入服务器命令…" aria-label="服务器命令" title="回车发送，上下键选择历史命令" required></label>
+        <mc-select id="targetPlayer" aria-label="指令目标玩家" hidden><option value="">目标玩家…</option></mc-select>
+        <button type="submit" id="sendCommand" class="secondary" disabled>发送</button>
+      </form>
+      <p id="commandHint" role="status" hidden></p>
+    </section>
+    <aside id="consoleTools" class="card console-side" aria-label="指令工具" hidden>
+      <section class="console-presets" data-edition="java">
+        <h3>常用指令</h3>
+        <mc-select id="preset" aria-label="选择指令模板">
           <option value="" selected hidden>填入指令</option>
           <optgroup label="玩家查询">
-            <legend>玩家查询</legend>
             <option value="data get entity &lt;玩家&gt; Pos">查询玩家坐标</option>
             <option value="data get entity &lt;玩家&gt; Dimension">查询所在维度</option>
             <option value="data get entity &lt;玩家&gt; Health">查询生命值</option>
@@ -122,7 +205,6 @@
             <option value="experience query &lt;玩家&gt; levels">查询玩家等级</option>
           </optgroup>
           <optgroup label="时间与天气">
-            <legend>时间与天气</legend>
             <option value="time set day">切换白天</option>
             <option value="time set night">切换夜晚</option>
             <option value="weather clear">切换晴天</option>
@@ -131,13 +213,11 @@
             <option value="gamerule doDaylightCycle true">恢复昼夜交替</option>
           </optgroup>
           <optgroup label="存档与规则">
-            <legend>存档与规则</legend>
             <option value="save-all flush">立即保存世界</option>
             <option value="gamerule keepInventory true">开启死亡不掉落</option>
             <option value="gamerule keepInventory false">关闭死亡不掉落</option>
           </optgroup>
           <optgroup label="玩家管理">
-            <legend>玩家管理</legend>
             <option value="say " data-hint="请输入公告内容">全服公告</option>
             <option value="gamemode survival &lt;玩家&gt;">将玩家切换为生存</option>
             <option value="gamemode spectator &lt;玩家&gt;">将玩家切换为旁观</option>
@@ -145,252 +225,286 @@
             <option value="whitelist add &lt;玩家&gt;">加入白名单</option>
             <option value="whitelist remove &lt;玩家&gt;">移出白名单</option>
           </optgroup>
-        </select>
-        <select hidden id="targetPlayer" aria-label="指令目标玩家"><option value="">目标玩家…</option></select>
-        <button type="submit" id="sendCommand" disabled>发送</button>
-      </form>
-      <p id="commandHint" class="command-hint" role="status" hidden></p>
-      <div class="shortcuts" id="shortcuts" data-edition="java" role="group" aria-label="常用查询">
-        <span>常用查询</span>
-        <button type="button" data-query="list" title="/list">在线名单</button>
+        </mc-select>
+        <div id="shortcuts" role="group" aria-label="直接发送查询指令"><button type="button" data-query="list" title="/list">在线名单</button>
         <button type="button" data-query="tick query" title="/tick query">运行性能</button>
         <button type="button" data-query="difficulty" title="/difficulty">难度</button>
         <button type="button" data-query="gamerule keepInventory" title="/gamerule keepInventory">死亡不掉落</button>
         <button type="button" data-query="time query daytime" title="/time query daytime">游戏时间</button>
         <button type="button" data-query="whitelist list" title="/whitelist list">白名单</button>
-        <button type="button" data-query="time query day" title="/time query day">世界天数</button>
-      </div>
-      <details class="favorites"><summary>指令收藏 <span id="favoriteCount">0</span></summary>
-        <div class="favorite-tools"><button type="button" id="saveFavorite">收藏当前输入</button><small>保存在此浏览器，点指令填入控制台。</small></div>
+        <button type="button" data-query="time query day" title="/time query day">世界天数</button></div>
+      </section>
+      <section class="console-favorites">
+        <div class="card-head"><h3>指令收藏</h3><span id="favoriteCount" aria-label="收藏数量">0</span></div>
+        <button type="button" id="saveFavorite" class="secondary" title="收藏当前输入的指令">收藏当前输入</button>
         <ul id="favoriteList"></ul>
-      </details>
-    </section>
-
-    <section class="monitor-view" data-views="performance" aria-labelledby="trendTitle" hidden>
-      <div class="card trend-card">
-        <div class="cardhead"><h2 id="trendTitle" tabindex="-1">性能趋势</h2>
-          <a id="incidentBack" href="#performance" hidden>返回卡顿记录</a>
-          <div class="segments" id="trendWindows" role="radiogroup" aria-label="历史时段">
-            <label><input type="radio" name="trendWindow" value="15"><span>15 分钟</span></label>
-            <label><input type="radio" name="trendWindow" value="60" checked><span>1 小时</span></label>
-            <label><input type="radio" name="trendWindow" value="1440"><span>24 小时</span></label>
-          </div>
-        </div>
-        <p id="incidentSummary" class="hint" hidden></p>
-        <div class="segments trend-metrics" role="radiogroup" aria-label="趋势指标">
-          <label data-capability="rules"><input type="radio" name="trendMetric" value="tps" checked><span>TPS</span></label>
-          <label data-capability="rules"><input type="radio" name="trendMetric" value="mspt"><span>每 tick 用时</span></label>
-          <label><input type="radio" name="trendMetric" value="rssMiB"><span>常驻内存</span></label>
-        </div>
-        <figure class="trend-plot">
-          <canvas id="trendChart" role="img" aria-label="服务器性能趋势" aria-describedby="trendStats trendGuide"></canvas>
-          <figcaption><span id="trendStats">正在读取采样…</span><span id="trendGuide"></span></figcaption>
-        </figure>
-        <div class="sample-row" id="sampleRow"><label for="trendPoint">查看采样</label><output id="trendReading" for="trendPoint">—</output></div>
-        <input type="range" id="trendPoint" min="0" max="0" value="0" step="1" disabled aria-label="查看采样时间">
-        <p class="hint" id="trendStatus" role="status"></p>
-      </div>
-      <div class="card lag-card" id="lagListCard" data-edition="java">
-        <div class="cardhead"><h2 id="lagTitle">卡顿记录</h2><span class="count" id="lagCount">—</span></div>
-        <p class="hint">最近 20 条游戏服告警。点记录查看当时的性能和日志。</p>
-        <table class="roster" aria-labelledby="lagTitle"><thead><tr><th scope="col">时间</th><th scope="col">落后时长</th><th scope="col">落后 tick</th></tr></thead>
-          <tbody id="lagRows"></tbody></table>
-      </div>
-      <div class="card incident-logs" id="incidentLogs" hidden>
-        <div class="cardhead"><h2 id="incidentLogTitle">现场日志</h2>
-          <button type="button" id="expandLog" aria-controls="incidentLines" aria-expanded="false" hidden>展开更多行</button></div>
-        <p id="incidentLogSource" class="hint"></p>
-        <div id="incidentLines" role="region" tabindex="0" aria-labelledby="incidentLogTitle"></div>
-      </div>
-      <section class="card profile-card" data-capability="profile" aria-labelledby="profileTitle">
-        <div class="cardhead"><h2 id="profileTitle">卡顿诊断</h2><button type="button" id="profileServer" disabled>采样 10 秒</button></div>
-        <p class="hint" id="profileHint" role="status">正在读取采样记录…</p>
-        <div class="profile-choice" id="profileChoice" hidden><label for="profileSelect">查看采样</label><select id="profileSelect"></select></div>
-        <div id="profileReport" hidden>
-          <p id="profileStats"></p><p class="hint" id="profileTiming"></p>
-          <table class="roster"><caption>游戏线程耗时环节</caption><thead><tr><th scope="col">计时路径</th><th scope="col">占 tick 工作时间</th></tr></thead><tbody id="profileRows"></tbody></table>
-        </div>
       </section>
-    </section>
-
-    <section class="card routes" data-views="overview console" aria-labelledby="routes-title">
-      <div class="cardhead"><h2 id="routes-title">联机入口</h2>
-        <button type="button" id="editEntries" aria-haspopup="dialog" disabled>编辑入口</button></div>
-      <div id="entryList"><p class="hint">正在读取联机入口…</p></div>
-      <p class="hint probe-note" id="entryNotice" hidden></p>
-      <details class="local-frp"><summary>本机 frp 状态</summary>
-        <button id="refreshFrp" type="button">刷新状态</button>
-        <ul id="frpClients"></ul><p class="hint" id="frpChecked">正在读取客户端状态…</p>
-      </details>
-      <div class="join-export" data-capability="joinCheck"><button type="button" id="exportJoinCheck">导出朋友进服自检页</button><small class="hint">把 HTML 文件发给朋友，双击即可离线检查。</small></div>
-    </section>
-    <section class="card people" data-views="overview console access" data-capability="players" aria-labelledby="players-title">
-      <div class="cardhead"><h2 id="players-title">在线玩家</h2><span class="count" id="playerCount">—</span></div>
-      <table class="roster" aria-labelledby="players-title">
-        <thead><tr><th scope="col">玩家</th><th scope="col" data-capability="rules">入口</th><th scope="col" data-capability="rules">延迟</th></tr></thead>
-        <tbody id="players"></tbody>
-      </table>
-    </section>
-    <section class="card" id="networkHistory" aria-labelledby="networkTitle" hidden>
-      <div class="cardhead"><h2 id="networkTitle" tabindex="-1">玩家网络记录</h2><a href="#access">返回玩家列表</a></div>
-      <div class="network-controls">
-        <div class="segments" role="radiogroup" aria-label="玩家网络记录时段">
-          <label><input type="radio" name="networkWindow" value="15" checked><span>15 分钟</span></label>
-          <label><input type="radio" name="networkWindow" value="60"><span>1 小时</span></label>
-        </div>
-        <button type="button" id="networkRefresh">刷新</button>
-      </div>
-      <p class="hint" id="networkStatus" role="status"></p>
-      <div id="networkChart" class="drop-comparison" hidden></div>
-    </section>
-    <section class="card activity" id="activityCard" data-views="access" data-edition="java" aria-labelledby="activity-title" hidden>
-      <div class="cardhead"><h2 id="activity-title">玩家记录</h2>
-        <div class="segments" role="radiogroup" aria-label="玩家记录类型">
-          <label><input type="radio" name="activityView" value="sessions" id="activitySessions" checked><span>进出服</span></label>
-          <label><input type="radio" name="activityView" value="disconnects" id="activityDisconnects"><span>掉线原因</span></label>
-        </div></div>
-      <p class="hint" id="activityHint">取最近 400 行日志中的最新 10 条记录</p>
-      <ul id="playerActivity"><li class="empty">等待读取日志…</li></ul>
-      <ul id="disconnectList" aria-label="最近 24 小时掉线记录" hidden></ul>
-    </section>
-    <section class="card admins" id="adminCard" data-views="access" data-capability="operators" aria-labelledby="ops-title" hidden>
-      <div class="cardhead"><h2 id="ops-title">管理员</h2><span class="count" id="opCount">—</span></div>
-      <p class="hint" id="rankStatus" data-capability="ranks" role="status">正在连接 FTB Ranks…</p>
-      <div id="ops" class="items"></div>
-      <form id="opForm">
-        <label for="opName">添加管理员</label>
-        <div class="inputrow">
-          <input id="opName" list="names" autocomplete="off" placeholder="玩家昵称" maxlength="16" required>
-          <datalist id="names"></datalist>
-          <button type="submit" id="newRank" class="btn-primary" data-capability="ranks">按指令授权</button>
-          <button type="button" id="grantOp">授予 OP</button>
-        </div>
-      </form>
-      <p id="offlineLoginHint" class="hint" hidden>本服使用离线登录，同名登录者可获得该昵称的权限。</p>
-    </section>
-    <section class="world-view" data-views="world" aria-labelledby="world-title" hidden>
-      <nav class="world-nav" aria-label="世界设置分区">
-        <a href="#world" data-section="settings" data-capability="rules startup">规则与启动</a>
-        <a href="#world?section=backups" data-section="backups" data-capability="worlds">备份与维护</a>
-        <a href="#world?section=chunks" data-section="chunks" data-capability="chunky">区块预生成</a>
-      </nav>
-      <div class="card world-summary"><div><h2 id="world-title">当前存档</h2><p id="worldInfo" class="hint">读取存档设置中…</p><p id="boundGameDir" class="hint"></p></div></div>
-      <section class="card maintenance-card" data-world-section="backups" data-capability="players" aria-labelledby="maintenanceTitle">
-        <div class="cardhead"><h2 id="maintenanceTitle">空服维护</h2>
-          <button type="button" id="planMaintenance" disabled>安排空服重启</button>
-          <button type="button" id="cancelMaintenance" disabled hidden>取消本次维护</button></div>
-        <p class="hint" id="maintenanceStatus" role="status">正在读取维护状态…</p>
-        <p class="hint">连续空服 60 秒后保存并重启当前存档。有人加入会重新计时，关闭网页后计划继续。</p>
-      </section>
-      <section class="card recovery" data-world-section="backups" aria-labelledby="recoveryTitle">
-        <div class="cardhead"><h2 id="recoveryTitle">存档恢复点</h2><div class="world-actions">
-          <button type="button" id="backupWorld" disabled>立即备份</button>
-          <button type="button" id="scheduleBackup" data-capability="players" disabled>等空服再备份</button>
-          <button type="button" id="cancelBackup" data-capability="players" disabled hidden>取消空服备份</button></div></div>
-        <p class="hint" id="backupPlanStatus" data-capability="players" role="status">正在读取空服备份计划…</p>
-        <p class="hint" id="recoveryStatus" role="status">正在读取恢复点…</p>
-        <div class="recovery-controls" data-capability="restore"><label for="recoveryPoint">选择恢复点</label>
-          <select id="recoveryPoint" disabled><option value="">暂无恢复点</option></select>
-          <button type="button" id="restoreWorld" disabled>恢复所选存档…</button>
-        </div><p class="hint">在线备份会保存玩家和区块，可能短暂卡顿。</p>
-      </section>
-      <details class="card replace-world" data-world-section="backups" data-capability="worlds">
-        <summary>替换当前存档</summary><p class="hint">开启新档会断开玩家连接。确认前可以先为当前进度创建恢复点。</p>
-        <button type="button" id="newWorld" class="btn-danger-outline" disabled>开启新档…</button>
-      </details>
-      <section class="card chunky-card" data-world-section="chunks" aria-labelledby="chunkyTitle">
-        <div class="cardhead"><h2 id="chunkyTitle">Chunky 区块预生成</h2><span class="hint">主世界 · 圆形</span></div>
-        <p class="hint" id="chunkyStatus" role="status">正在检测 Chunky…</p>
-        <form id="chunkyForm"><fieldset id="chunkyFields" disabled>
-          <div class="distance-fields chunky-fields">
-            <label for="chunkyX">中心 X<input id="chunkyX" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
-            <label for="chunkyZ">中心 Z<input id="chunkyZ" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
-            <label for="chunkyRadius">半径（方块）<input id="chunkyRadius" type="number" step="1" min="1" max="29999984" value="1000" required></label>
-          </div>
-          <button type="submit" id="startChunky">安排预生成</button>
-        </fieldset></form>
-        <div class="world-actions"><progress id="chunkyProgress" aria-label="预生成进度" max="100" hidden></progress>
-          <button type="button" id="cancelChunky" hidden disabled>取消预生成</button></div>
-        <p class="hint">连续空服 60 秒后开始或续跑。玩家加入时暂停，已经生成的区块会保留。</p>
-      </section>
-      <div class="settings-grid" data-world-section="settings">
-        <form id="ruleForm" data-capability="rules" class="card settings-form"><fieldset id="rules" disabled><legend>游戏规则</legend>
-            <p class="hint" id="ruleStatus">等待读取当前规则…</p>
-            <div class="distance-fields">
-              <label for="ruleMode">默认游戏模式<select id="ruleMode"><option value="survival">生存</option><option value="creative">创造</option><option value="adventure">冒险</option><option value="spectator">旁观</option></select></label>
-              <label for="ruleDifficulty">难度<select id="ruleDifficulty"><option value="peaceful">和平</option><option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option></select></label>
-            </div>
-            <div class="keep-rule"><strong id="keepLabel">死亡不掉落</strong><div class="segments" role="radiogroup" aria-labelledby="keepLabel">
-                <label><input type="radio" id="ruleKeep" name="keepInventory" value="true"><span>开启</span></label>
-                <label><input type="radio" id="ruleDrop" name="keepInventory" value="false"><span>关闭</span></label></div></div>
-            <div class="keep-rule flight-rule"><strong id="flightLabel">模组飞行兼容</strong><div class="segments" role="radiogroup" aria-labelledby="flightLabel">
-                <label><input type="radio" name="allowFlight" value="true"><span>开启</span></label>
-                <label><input type="radio" name="allowFlight" value="false"><span>关闭</span></label></div></div>
-            <p class="hint">开启后允许持续悬空。生存玩家的飞行能力仍由装备或技能提供。</p>
-            <details class="protections" open><summary>保护与环境</summary>
-              <div class="keep-rule"><strong id="protectExplosionBlocksLabel">爆炸方块保护</strong>
-                <div class="segments" role="radiogroup" aria-labelledby="protectExplosionBlocksLabel">
-                  <label><input type="radio" name="protectExplosionBlocks" value="true"><span>开启</span></label>
-                  <label><input type="radio" name="protectExplosionBlocks" value="false"><span>关闭</span></label></div></div>
-              <p class="hint">保留爆炸范围内的方块，实体照常受到爆炸伤害。</p>
-              <div class="keep-rule"><strong id="doFireTickLabel">火焰自然蔓延</strong>
-                <div class="segments" role="radiogroup" aria-labelledby="doFireTickLabel">
-                  <label><input type="radio" name="doFireTick" value="true"><span>开启</span></label>
-                  <label><input type="radio" name="doFireTick" value="false"><span>关闭</span></label></div></div>
-              <p class="hint">关闭后，普通火焰的自然蔓延和熄灭会暂停。</p>
-              <div class="keep-rule"><strong id="mobGriefingLabel">生物改动地形</strong>
-                <div class="segments" role="radiogroup" aria-labelledby="mobGriefingLabel">
-                  <label><input type="radio" name="mobGriefing" value="true"><span>开启</span></label>
-                  <label><input type="radio" name="mobGriefing" value="false"><span>关闭</span></label></div></div>
-              <p class="hint">也会影响末影人搬运方块、村民收割等行为。</p>
-            </details>
-            </fieldset><p id="ruleDraftStatus" class="draft-status" role="status" hidden></p>
-            <div class="world-actions"><button type="submit" id="saveRules" class="btn-primary" disabled>保存规则</button>
-              <button type="button" id="discardRules" hidden>放弃修改</button></div></form>
-        <form id="distanceForm" data-capability="startup" class="card settings-form"><fieldset id="distances" disabled><legend>启动设置</legend>
-            <div class="distance-fields">
-              <label for="viewDistance">视距（区块）<input type="number" id="viewDistance" min="3" max="32" step="1" required></label>
-              <label for="simulationDistance">模拟距离（区块）<input type="number" id="simulationDistance" min="3" max="32" step="1" required></label>
-              <label for="heapInitial">初始堆内存<input type="number" id="heapInitial" step="any" aria-describedby="heapUnitLabel heapHint heapError" required></label>
-              <label for="heapMax">最大堆内存<input type="number" id="heapMax" step="any" aria-describedby="heapUnitLabel heapHint heapError" required></label>
-            </div><div class="world-actions heap-unit"><label for="heapUnit" id="heapUnitLabel">内存单位</label>
-              <select id="heapUnit"><option value="GiB">GiB</option><option value="MiB">MiB</option></select><span id="heapHint" class="hint"></span></div>
-            <p id="heapError" class="field-error" role="status" hidden></p>
-            </fieldset><p id="startupDraftStatus" class="draft-status" role="status" hidden></p>
-            <div class="world-actions"><button type="submit" id="saveDistances" class="btn-primary" disabled>保存并重启</button>
-              <button type="button" id="discardStartup" hidden>放弃修改</button></div></form>
-      </div>
-    </section>
+    </aside>
   </div>
-  <footer>Minecraft 服务器面板 · 仅本机访问</footer>
-</main>
-<dialog id="instanceDialog" class="instance-dialog" closedby="any" aria-labelledby="instanceTitle">
-  <div class="cardhead"><h2 id="instanceTitle">选择服务端</h2><button id="closeInstance" type="button">取消</button></div>
-  <p id="instanceDraftWarning" class="draft-status" hidden>切换服务端将清空本页尚未保存的输入。</p>
-  <div id="chooseInstance">
-    <section id="recentGroup" hidden><h3>最近使用</h3><ul id="recentInstances"></ul></section>
-    <form id="instancePathForm">
-      <label for="instanceDir">服务端根目录</label>
-      <div class="instance-path"><input id="instanceDir" type="text" required autocomplete="off" spellcheck="false" placeholder="输入服务端所在的完整路径">
-        <button id="browseInstance" type="button" hidden>选择文件夹…</button></div>
-      <p class="hint">选择能直接看到开服脚本或程序的那一层目录。</p>
-      <button id="inspectInstance" type="submit" class="btn-primary">识别目录</button>
-    </form>
+</section>
+
+<section class="players-view stack" data-views="players" aria-label="玩家" hidden>
+  <div class="segments players-tabs" id="playerTabs" role="group" aria-label="玩家分区">
+    <button type="button" value="online" aria-pressed="true" data-capability="players">在线</button>
+    <button type="button" value="activity" aria-pressed="false" data-edition="java">记录</button>
+    <button type="button" value="disconnects" aria-pressed="false" data-edition="java">掉线原因</button>
+    <button type="button" value="permissions" aria-pressed="false" data-capability="operators">权限</button>
   </div>
-  <form id="instanceProfile" hidden>
-    <div class="chosen-dir"><div><span>服务端目录</span><p id="inspectedDir"></p></div><button id="chooseAgain" type="button">重选目录</button></div>
-    <div class="instance-fields">
-      <label>启动入口<select id="instanceEntry" required></select></label>
-      <label id="manualEntryLabel" hidden>启动文件或脚本<input id="manualEntry" autocomplete="off" spellcheck="false"></label>
-      <label>服务器名称<input id="instanceName" required autocomplete="off"></label>
-      <div class="instance-pack"><label>整合包名称（可选）<input id="instancePack" autocomplete="off"></label>
-        <label>整合包版本（可选）<input id="instancePackVersion" autocomplete="off"></label></div>
+  <section class="card people" id="onlineCard" aria-labelledby="players-title">
+    <div class="card-head"><h2 id="players-title">在线玩家</h2><span class="monitor-count" id="playerCount">—</span></div>
+    <table class="monitor-table player-table" aria-labelledby="players-title">
+      <thead><tr><th scope="col">名字</th><th scope="col" data-network-column>入口</th><th scope="col" class="numeric" data-network-column>延迟</th><th scope="col" class="numeric">在线时长</th><th scope="col" aria-label="玩家操作"></th></tr></thead>
+      <tbody id="players"><tr><td colspan="5" class="empty">正在读取在线名单…</td></tr></tbody>
+    </table>
+  </section>
+  <div id="playerRowMenu" class="player-row-menu" role="menu" aria-label="玩家操作" popover="auto">
+    <button id="playerMenuLogs" role="menuitem" type="button">查看相关日志</button>
+    <button id="playerMenuCommands" role="menuitem" type="button" data-edition="java" aria-haspopup="dialog">查询与指令…</button>
+  </div>
+  <section class="card stack" id="networkHistory" aria-labelledby="networkTitle" hidden>
+    <div class="card-head"><h2 id="networkTitle" tabindex="-1">玩家网络记录</h2><a class="ghost" href="#players">返回在线名单</a></div>
+    <div class="network-controls">
+      <div class="segments" id="networkWindows" role="group" aria-label="网络记录时段">
+        <button type="button" value="15" aria-pressed="true">15 分钟</button>
+        <button type="button" value="60" aria-pressed="false">1 小时</button>
+      </div>
+      <button type="button" class="secondary" id="networkRefresh">刷新</button>
     </div>
-    <p class="hint">请核对启动入口和服名。纯净服可以将整合包两项留空。</p>
-    <button id="selectInstance" type="submit" class="btn-primary">确认并接入</button>
+    <p class="hint" id="networkStatus" role="status"></p>
+    <div id="networkChart" class="drop-comparison" hidden></div>
+  </section>
+  <section class="card" id="activityCard" aria-labelledby="activity-title" hidden>
+    <div class="card-head"><h2 id="activity-title">进出服记录</h2></div>
+    <p class="hint" id="activityHint">近 400 行中的 10 条记录</p>
+    <ul class="player-events" id="playerActivity"><li class="empty">等待读取日志…</li></ul>
+    <ul class="player-events" id="disconnectList" aria-label="近 24 小时掉线记录" hidden></ul>
+  </section>
+  <section class="card stack" id="adminCard" aria-labelledby="ops-title" hidden>
+    <div class="card-head"><h2 id="ops-title">管理员权限</h2><span class="monitor-count" id="opCount">—</span></div>
+    <div id="ops"></div>
+    <form id="opForm" class="stack">
+      <label for="opName">玩家昵称</label>
+      <div class="row rank-actions">
+        <input id="opName" autocomplete="off" spellcheck="false" maxlength="16" required>
+        <mc-select id="opOnlinePlayer" aria-label="选择在线玩家" hidden><option value="">选择在线玩家</option></mc-select>
+        <button type="submit" id="newRank" class="secondary" data-capability="ranks">按指令授权</button>
+        <button type="button" class="secondary" id="grantOp">授予 OP</button>
+      </div>
+    </form>
+    <div class="row rank-hint"><p class="hint" id="rankStatus" role="status">正在同步权限…</p>
+      <a class="ghost" id="rankExtensionLink" href="#settings?section=extensions" hidden>查看扩展</a></div>
+    <p id="offlineLoginHint" class="hint" hidden>离线登录允许同名玩家使用授权。</p>
+  </section>
+</section>
+
+<section class="stack world-view" data-views="world" aria-label="世界设置" hidden>
+  <div class="world-context">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>
+    <div><span class="world-caption">当前存档</span><strong id="worldInfo">读取中…</strong></div>
+    <span id="boundGameDir" class="world-path"></span>
+  </div>
+  <form id="worldForm" class="stack">
+    <section id="worldRules" class="card world-group" data-capability="rules" aria-labelledby="worldRulesTitle">
+      <div class="card-head"><h2 id="worldRulesTitle">游戏规则</h2><small class="world-caption">在线生效</small></div>
+      <p id="ruleStatus" class="world-note" role="status">正在读取游戏规则…</p>
+      <fieldset id="rules" class="world-fields" aria-labelledby="worldRulesTitle" hidden disabled>
+        <div class="world-pair">
+          <label for="ruleMode">默认游戏模式<mc-select id="ruleMode" name="ruleMode"><option value="survival">生存</option><option value="creative">创造</option><option value="adventure">冒险</option><option value="spectator">旁观</option></mc-select></label>
+          <label for="ruleDifficulty">难度<mc-select id="ruleDifficulty" name="ruleDifficulty"><option value="peaceful">和平</option><option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option></mc-select></label>
+        </div>
+        <div class="world-switches">
+          <label class="world-switch" data-world-rule="keepInventory" title="死亡后保留物品和经验。"><span>死亡不掉落</span><input type="checkbox" role="switch" id="ruleKeep" name="keepInventory"></label>
+          <label class="world-switch" data-world-rule="allowFlight" title="允许持续悬空。生存飞行能力由装备或技能提供。"><span>允许持续悬空</span><input type="checkbox" role="switch" name="allowFlight"></label>
+          <label class="world-switch" data-world-rule="protectExplosionBlocks" title="保护爆炸范围内的方块，实体仍会受伤。"><span>爆炸方块保护</span><input type="checkbox" role="switch" name="protectExplosionBlocks"></label>
+          <label class="world-switch" data-world-rule="doFireTick" title="允许普通火焰自然蔓延和熄灭。"><span>火焰自然蔓延</span><input type="checkbox" role="switch" name="doFireTick"></label>
+          <label class="world-switch" data-world-rule="mobGriefing" title="包括末影人搬运方块、村民收割等行为。"><span>生物改动地形</span><input type="checkbox" role="switch" name="mobGriefing"></label>
+        </div>
+      </fieldset>
+    </section>
+    <section class="card world-group" data-capability="startup" aria-labelledby="worldHeapTitle">
+      <div class="card-head"><h2 id="worldHeapTitle">启动内存</h2><small id="heapHint" class="world-caption"></small></div>
+      <p id="heapStatus" class="world-note" role="status">正在读取 JVM 设置…</p>
+      <fieldset id="heapFields" class="world-fields" aria-labelledby="worldHeapTitle" hidden disabled>
+        <div class="world-pair world-memory">
+          <label for="heapInitial">初始堆内存<input id="heapInitial" name="heapInitial" type="number" step="any" min="0" aria-describedby="heapError" required></label>
+          <label for="heapMax">最大堆内存<input id="heapMax" name="heapMax" type="number" step="any" min="0" aria-describedby="heapError" required></label>
+          <label for="heapUnit">单位<mc-select id="heapUnit"><option value="GiB">GiB</option><option value="MiB">MiB</option></mc-select></label>
+        </div>
+        <p id="heapError" class="world-error" role="status" hidden></p>
+      </fieldset>
+    </section>
+    <section class="card world-group" data-capability="startup" aria-labelledby="worldDistancesTitle">
+      <div class="card-head"><h2 id="worldDistancesTitle">区块距离</h2><small class="world-caption">3–32 区块</small></div>
+      <p id="distanceStatus" class="world-note" role="status">正在读取区块设置…</p>
+      <fieldset id="distances" class="world-fields" aria-labelledby="worldDistancesTitle" hidden disabled>
+        <div class="world-pair">
+          <label for="viewDistance">视距<input type="number" id="viewDistance" name="viewDistance" min="3" max="32" step="1" required></label>
+          <label for="simulationDistance">模拟距离<input type="number" id="simulationDistance" name="simulationDistance" min="3" max="32" step="1" required></label>
+        </div>
+      </fieldset>
+    </section>
   </form>
-  <p id="instanceFeedback" class="hint" role="status" aria-live="polite"></p>
+  <section id="worldChunky" class="card world-group" data-capability="chunky" aria-labelledby="chunkyTitle">
+    <div class="card-head"><h2 id="chunkyTitle">区块预生成</h2><small class="world-caption">Chunky · 主世界</small></div>
+    <p id="chunkyStatus" class="world-note" role="status">正在读取 Chunky 状态…</p>
+    <form id="chunkyForm" hidden><fieldset id="chunkyFields" class="world-fields" aria-labelledby="chunkyTitle" disabled>
+      <div class="world-pair chunky-fields">
+        <label for="chunkyX">中心 X<input id="chunkyX" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
+        <label for="chunkyZ">中心 Z<input id="chunkyZ" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
+        <label for="chunkyRadius">圆形半径（方块）<input id="chunkyRadius" type="number" step="1" min="1" max="29999984" value="1000" required></label>
+      </div>
+      <div class="world-action-line"><small>空服 60 秒后开始，有人即暂停。</small><button type="submit" id="startChunky" class="secondary">安排预生成</button></div>
+    </fieldset></form>
+    <div class="world-action-line" id="chunkyJob" hidden><progress id="chunkyProgress" aria-label="预生成进度" max="100" hidden></progress><button type="button" id="cancelChunky" class="secondary">取消预生成</button></div>
+  </section>
+  <section id="worldDanger" class="card world-group world-danger" data-capability="worlds" aria-labelledby="newWorldTitle">
+    <div class="card-head"><h2 id="newWorldTitle">危险区域</h2></div>
+    <div class="world-action-line"><div><strong>开启新档</strong><small id="newWorldHint">断开在线玩家并归档当前存档。</small></div><button type="button" id="newWorld" class="secondary world-danger-button" hidden>开启新档…</button></div>
+  </section>
+  <div id="worldSaveBar" class="world-savebar" hidden>
+    <span id="worldDraftStatus" role="status"></span>
+    <div class="row"><button type="button" id="discardWorld" class="ghost">放弃</button><button type="submit" form="worldForm" id="saveWorld" class="primary">保存</button></div>
+  </div>
+</section>
+
+<section class="stack backup-view" data-views="backups" aria-label="存档备份" hidden>
+  <section class="card world-group" aria-labelledby="createBackupTitle">
+    <div class="card-head"><h2 id="createBackupTitle">创建备份</h2><small class="world-caption" id="backupCurrent"></small></div>
+    <p id="backupPlanStatus" class="world-note" role="status">正在读取备份状态…</p>
+    <div class="row backup-actions"><button type="button" id="backupWorld" class="primary" hidden>立即备份</button><button type="button" id="scheduleBackup" class="secondary" hidden>等空服再备份</button><button type="button" id="cancelBackup" class="secondary" hidden>取消空服备份</button></div>
+  </section>
+  <section class="card world-group" aria-labelledby="recoveryTitle">
+    <div class="card-head"><h2 id="recoveryTitle">恢复点</h2><small id="backupCount" class="world-caption"></small></div>
+    <p id="recoveryStatus" class="world-note" role="status">正在读取恢复点…</p>
+    <table id="backupTable" class="backup-table" aria-labelledby="recoveryTitle" hidden>
+      <thead><tr><th scope="col">备份时间</th><th scope="col">存档</th><th scope="col">大小</th><th scope="col">类型</th><th class="restore-cell" scope="col">操作</th></tr></thead>
+      <tbody id="backupList"></tbody>
+    </table>
+    <p id="restoreHint" class="world-note" hidden></p>
+  </section>
+  <section id="maintenanceCard" class="card world-group" aria-labelledby="maintenanceTitle" hidden>
+    <div class="card-head"><h2 id="maintenanceTitle">空服维护</h2></div>
+    <div class="world-action-line"><p class="world-note" id="maintenanceStatus" role="status"></p><button type="button" id="planMaintenance" class="secondary" hidden>安排空服重启</button><button type="button" id="cancelMaintenance" class="secondary" hidden>取消维护</button></div>
+  </section>
+</section>
+
+<section class="monitor-view stack" data-views="performance" aria-label="性能" hidden>
+  <div class="segments" id="trendWindows" role="group" aria-label="历史时段">
+    <button type="button" value="15" aria-pressed="false">15 分钟</button>
+    <button type="button" value="60" aria-pressed="true">1 小时</button>
+    <button type="button" value="1440" aria-pressed="false">24 小时</button>
+  </div>
+  <section class="card stack trend-card" aria-labelledby="trendTitle">
+    <div class="card-head">
+      <h2 id="trendTitle" tabindex="-1">性能趋势</h2>
+      <a class="ghost" id="incidentBack" href="#performance" hidden>返回卡顿记录</a>
+    </div>
+    <p id="incidentSummary" class="hint" hidden></p>
+    <div class="segments trend-metrics" id="trendMetrics" role="group" aria-label="趋势指标">
+      <button type="button" value="tps" aria-pressed="true" data-capability="rules">TPS</button>
+      <button type="button" value="mspt" aria-pressed="false" data-capability="rules">每 tick 用时</button>
+      <button type="button" value="rssMiB" aria-pressed="false">常驻内存</button>
+    </div>
+    <figure class="trend-plot">
+      <svg id="trendChart" role="img" aria-label="服务器性能趋势" aria-describedby="trendStats trendGuide"></svg>
+      <figcaption><span id="trendStats">正在读取采样…</span><span id="trendGuide"></span></figcaption>
+    </figure>
+    <div class="sample-controls" id="sampleRow">
+      <div class="sample-row"><label for="trendPoint">查看采样</label><output id="trendReading" for="trendPoint">—</output></div>
+      <input type="range" id="trendPoint" min="0" max="0" value="0" step="1" disabled>
+    </div>
+    <p class="hint" id="trendStatus" role="status"></p>
+  </section>
+  <section class="card stack lag-card" id="lagListCard" data-edition="java" aria-labelledby="lagTitle">
+    <div class="card-head"><h2 id="lagTitle">卡顿记录</h2><span class="monitor-count" id="lagCount">—</span></div>
+    <table class="monitor-table" aria-labelledby="lagTitle">
+      <thead><tr><th scope="col">时间</th><th scope="col" class="numeric">落后时长</th><th scope="col" class="numeric">落后 tick</th></tr></thead>
+      <tbody id="lagRows"></tbody>
+    </table>
+  </section>
+  <section class="card stack incident-logs" id="incidentLogs" aria-labelledby="incidentLogTitle" hidden>
+    <div class="card-head"><h2 id="incidentLogTitle">现场日志</h2>
+      <button class="secondary" type="button" id="expandLog" aria-controls="incidentLines" aria-expanded="false" hidden>展开更多行</button></div>
+    <p id="incidentLogSource" class="hint"></p>
+    <div id="incidentLines" role="region" tabindex="0" aria-labelledby="incidentLogTitle"></div>
+  </section>
+  <section class="card stack profile-card" data-capability="profile" aria-labelledby="profileTitle">
+    <div class="card-head"><h2 id="profileTitle">卡顿诊断</h2><button class="secondary" type="button" id="profileServer" disabled>采样 10 秒</button></div>
+    <p class="hint" id="profileHint" role="status">正在读取诊断记录…</p>
+    <div class="row profile-choice" id="profileChoice" hidden><label for="profileSelect">查看采样</label><mc-select id="profileSelect" aria-label="查看诊断采样"></mc-select></div>
+    <div id="profileReport" class="stack" hidden>
+      <p id="profileStats"></p><p class="hint" id="profileTiming"></p>
+      <table class="monitor-table"><caption>游戏线程耗时环节</caption><thead><tr><th scope="col">计时路径</th><th scope="col" class="numeric">占 tick 工作时间</th></tr></thead><tbody id="profileRows"></tbody></table>
+    </div>
+  </section>
+</section>
+<section class="settings-view" data-views="settings" aria-label="设置" hidden>
+  <section class="card settings-profile"><div class="card-head"><h2>实例资料</h2><button id="editInstance" type="button" hidden>编辑资料</button></div>
+    <dl class="binding-data"><div><dt>服名</dt><dd id="bindingName">—</dd></div>
+<div><dt>服务端类型</dt><dd id="bindingEdition">—</dd></div>
+<div><dt>运行端</dt><dd id="bindingSoftware">—</dd></div>
+<div><dt>启动入口</dt><dd id="bindingEntry">—</dd></div>
+<div><dt>整合包</dt><dd id="bindingPack">—</dd></div>
+<div><dt>整合包版本</dt><dd id="bindingPackVersion">—</dd></div>
+<div class=wide><dt>服务端目录</dt><dd id="bindingDir">—</dd></div>
+</dl><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><dl id="featureSupport"></dl></details></section><section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
+  <div class="card-head"><h3 id="routeSettingsTitle">联机入口</h3>
+    <button type="button" id="editEntries" class="secondary" aria-haspopup="dialog" disabled>编辑入口</button></div>
+  <div id="routeSettingsBody"></div>
+  <div class="join-export" data-capability="joinCheck">
+    <button type="button" id="exportJoinCheck" class="ghost" title="导出离线 HTML，发给朋友检查进服所需模组">导出进服自检页</button>
+  </div>
+</section>
+<section class="card tunnel-settings" id="tunnelSettings" aria-labelledby="tunnelTitle" hidden>
+  <div class="card-head"><h3 id="tunnelTitle">隧道</h3><button type="button" class="secondary" id="refreshFrp">刷新状态</button></div>
+  <ul id="frpClients"></ul><p class="hint" id="frpChecked" role="status"></p>
+</section>
+<dialog id="entryDialog" closedby="any" aria-labelledby="entryDialogTitle">
+  <form id="entryForm">
+    <div class="card-head entry-editor-head"><h2 id="entryDialogTitle">编辑联机入口</h2>
+      <button type="button" id="closeEntries" class="ghost" aria-label="关闭入口编辑">关闭</button></div>
+    <div class="entry-editor-body">
+      <div class="entry-inputs">
+        <label>区域标题<input id="editEntryTitle" required maxlength="48"></label>
+        <label>入口列表说明<input id="editEntryNote" maxlength="240" placeholder="可选"></label>
+      </div>
+      <div id="entryDrafts"></div>
+      <button type="button" id="addEntry" class="secondary">添加入口</button>
+    </div>
+    <div class="entry-editor-foot"><p id="entryFeedback" class="hint" role="status"></p>
+      <button type="button" id="reloadEntries" class="secondary" hidden>载入最新设置</button>
+      <button type="submit" id="saveEntries" class="primary">保存设置</button></div>
+  </form>
 </dialog>
+<template id="entryTemplate">
+  <fieldset class="entry-fields">
+    <legend></legend><button type="button" class="remove-entry ghost">移除</button>
+    <div class="entry-inputs">
+      <label>入口名称<input name="name" required maxlength="40"></label>
+      <label>线路标签<input name="provider" maxlength="48" placeholder="可选"></label>
+      <label class="entry-wide">游戏地址<input name="address" required maxlength="260" spellcheck="false" autocapitalize="none" placeholder="mc.example.com:25565"></label>
+      <label>关联隧道<mc-select name="relay" aria-label="关联隧道"><option value="">不关联</option></mc-select></label>
+      <label class="entry-wide">进服说明<input name="note" maxlength="240" placeholder="可选"></label>
+    </div>
+  </fieldset>
+</template>
+<section id="extensionsSection" class="card world-group" aria-labelledby="extensionsTitle">
+  <div class="card-head"><h2 id="extensionsTitle">可选扩展</h2></div>
+  <p id="extensionStatus" class="world-note" role="status">正在检测扩展…</p>
+  <div id="extensionList" hidden>
+    <div class="extension-row" data-extension="network"><div><strong>KubeJS 玩家网络桥</strong><small>玩家延迟与入口</small></div><span class="extension-state"></span></div>
+    <div class="extension-row" data-extension="rules"><div><strong>KubeJS 规则桥</strong><small>游戏规则、TPS 与 MSPT</small></div><span class="extension-state"></span></div>
+    <div class="extension-row" data-extension="ranks"><div><strong>FTB Ranks</strong><small>按指令授权</small></div><span class="extension-state"></span></div>
+    <div class="extension-row" data-extension="chunky"><div><strong>Chunky</strong><small>主世界区块预生成</small></div><span class="extension-state"></span></div>
+  </div>
+  <details id="extensionGuide" class="world-guide" hidden><summary>安装方法</summary>
+    <p>在兼容的模组服务端安装 KubeJS。将发行包「可选桥接」中的对应脚本复制到 <code>kubejs/server_scripts/</code>，正常重启后查看连接状态。</p>
+    <ul><li>玩家网络和游戏规则共用 <code>panel_player_network.js</code>。</li><li>指令授权需要 FTB Ranks 和 <code>panel_rank_bridge.js</code>。</li><li>区块预生成需要 Chunky 和 <code>panel_chunky.js</code>。</li></ul>
+  </details>
+</section>
+<section class="card"><div class="card-head"><h2>关于</h2></div>
+<dl class="about-data"><div><dt>面板版本</dt><dd class="panel-version">—</dd></div><div><dt>数据位置</dt><dd id="dataLocation">—</dd></div></dl></section>
+</section></div></main>
 <dialog id="instanceChanged" class="instance-dialog" aria-labelledby="changedTitle" aria-describedby="changedHint">
   <h2 id="changedTitle">服务端已在其他窗口切换</h2>
   <p class="hint" id="changedHint">本页显示的是旧服务端。刷新将载入当前服务端，并清空本页未保存的输入。</p>
@@ -401,48 +515,19 @@
   <button type="button" id="playerLogs">查看该玩家的日志</button>
   <label for="playerCommand" data-edition="java">玩家指令</label>
   <div class="player-command" data-edition="java">
-    <select id="playerCommand"></select>
+    <mc-select id="playerCommand"></mc-select>
     <button type="button" id="preparePlayer" class="btn-primary">填入控制台</button>
   </div>
-  <p class="hint" data-edition="java">在控制台点「发送」执行。</p>
+
 </dialog>
 <dialog id="rankDialog" closedby="any" aria-labelledby="rankTitle" aria-describedby="rankMode">
   <form id="rankForm"><div class="cardhead"><h2 id="rankTitle">指令权限</h2><button type="button" id="rankClose" aria-label="关闭指令权限">关闭</button></div>
-    <p id="rankMode"></p><p class="hint">勾选一项会开放该指令及其子指令，普通玩家原有指令仍可用。/op 和 /ftbranks 等指令可进一步授予权限。</p>
+    <p id="rankMode"></p><p class="hint" title="勾选根指令同时开放其子指令。/op 和 /ftbranks 可进一步授予权限。">授权包含所选指令的子指令</p>
     <label for="rankSearch">查找指令</label><input id="rankSearch" type="search" placeholder="输入指令或别名，如 /tp" autocomplete="off" spellcheck="false">
     <div id="rankChoices" role="group" aria-label="可授予的指令"></div>
     <p class="hint" id="rankFeedback" role="status"></p>
     <div class="rank-footer"><span id="rankCount"></span><button type="submit" id="rankSave" class="btn-primary" disabled>保存授权</button></div>
   </form></dialog>
-<dialog id="entryDialog" closedby="any" aria-labelledby="entryDialogTitle">
-  <form id="entryForm">
-    <div class="cardhead entry-editor-head"><h2 id="entryDialogTitle">编辑联机入口</h2>
-      <button type="button" id="closeEntries" aria-label="关闭入口编辑">关闭</button></div>
-    <div class="entry-editor-body">
-      <div class="entry-section-copy">
-        <label>区域标题<input id="editEntryTitle" required maxlength="48"></label>
-        <label>面板说明<input id="editEntryNote" maxlength="240" placeholder="可选，在入口列表下方显示"></label>
-      </div>
-      <p class="hint">隧道地址变更后，在这里同步。名称、标签、地址和进服说明会随朋友自检页导出。关联的客户端用于识别玩家入口。</p>
-      <div id="entryDrafts"></div>
-      <button type="button" id="addEntry">添加入口</button>
-    </div>
-    <div class="entry-editor-foot"><p class="hint" id="entryFeedback" role="status"></p>
-      <button type="button" id="reloadEntries" hidden>载入最新设置</button><button type="submit" id="saveEntries" class="btn-primary">保存设置</button></div>
-  </form>
-</dialog>
-<template id="entryTemplate">
-  <fieldset class="entry-fields">
-    <legend></legend><button type="button" class="remove-entry">移除</button>
-    <div class="entry-inputs">
-      <label>入口名称<input name="name" required maxlength="40"></label>
-      <label>线路标签<input name="provider" maxlength="48" placeholder="如 腾讯云"></label>
-      <label class="entry-wide">游戏地址<input name="address" required maxlength="260" spellcheck="false" autocapitalize="none" placeholder="mc.example.com:25565"></label>
-      <label>本机客户端<select name="relay"><option value="">不关联</option><option value="tencent">自建 frpc</option><option value="sakura">樱花 frpc</option></select></label>
-      <label class="entry-wide">进服说明<input name="note" maxlength="240" placeholder="可选，如 推荐华东玩家使用"></label>
-    </div>
-  </fieldset>
-</template>
 <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
   <form method="dialog" id="confirmForm">
     <h2 id="confirmTitle"></h2><p id="confirmMessage"></p>
@@ -451,5 +536,5 @@
       <button type="submit" id="confirmAccept" value="accept"></button></div>
   </form>
 </dialog>
-<div id="notice" role="status" hidden><span id="noticeText"></span><button type="button" id="dismissNotice" aria-label="关闭通知">×</button></div>
+<div id="notice" role="status" hidden><span id="noticeText"></span><button type="button" id="dismissNotice" class="ghost" aria-label="关闭通知"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
 </body></html>

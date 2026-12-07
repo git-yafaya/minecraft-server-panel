@@ -32,6 +32,9 @@ func TestLocalFrpSeparateFromGameReachability(t *testing.T) {
 	if got.Clients[0].State != "connected" || got.Clients[0].ExternalTCP != 1 || got.Clients[1].State != "running" || !slices.Equal(got.Clients[1].PIDs, []int{200, 201}) || got.ports[50101] != "tencent" || got.ports[50102] != "sakura" {
 		t.Fatal(got)
 	}
+	if generic := got.Clients[2]; generic.ID != "frpc" || generic.State != "connected" || !slices.Equal(generic.PIDs, []int{300}) {
+		t.Fatal(generic)
+	}
 	if g := classifyRelays(processes, "", true, false, "25565"); g.Clients[0].State != "unverified" || len(g.ports) != 0 {
 		t.Fatal(g)
 	}
@@ -213,7 +216,7 @@ func TestRouteHTTPAndPublicExport(t *testing.T) {
 	must(t, json.Unmarshal(r.Body.Bytes(), &payload))
 	wantClients := 0
 	if runtime.GOOS == "darwin" {
-		wantClients = 2
+		wantClients = 3
 	}
 	if len(payload.Frp.Clients) != wantClients {
 		t.Fatal(payload)

@@ -1,0 +1,83 @@
+/* 世界设置、存档恢复点与游戏侧扩展。 */
+.world-view, .backup-view, #extensionsSection { min-width: 0; }
+.world-group, .world-fields { display: grid; gap: 16px; min-width: 0; }
+.world-group .card-head { margin: 0; }
+.world-fields { padding: 0; margin: 0; border: 0; }
+.world-group p, .world-guide ul { margin: 0; }
+.world-caption, .world-path, .world-note, .world-action-line small, .extension-row small, .world-guide { color: var(--muted); font-size: 13px; }
+.world-context { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 2px; }
+.world-context > svg { flex-shrink: 0; color: var(--accent); }
+.world-context > div { display: grid; gap: 2px; min-width: 0; }
+.world-context strong, .world-path, .world-note, .world-guide code, .extension-row strong { overflow-wrap: anywhere; }
+.world-context strong { color: var(--ink); font-size: 14px; font-weight: 600; }
+.world-path { margin-inline-start: auto; text-align: end; }
+.world-caption { flex-shrink: 0; }
+.world-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+.world-pair label { display: grid; align-content: start; gap: 6px; min-width: 0; color: var(--ink); font-size: 13px; }
+.world-pair input, .world-pair mc-select { width: 100%; min-width: 0; }
+.world-pair input { font-variant-numeric: tabular-nums; }
+.world-memory { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(80px, .6fr); }
+.chunky-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.world-switches { display: grid; }
+.world-switch, .extension-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 12px; }
+.world-switch { cursor: pointer; font-size: 14px; }
+.world-switch + .world-switch, .extension-row + .extension-row { border-top: 1px solid var(--line); }
+.world-switch:last-child, .extension-row:last-child { padding-bottom: 0; }
+.extension-row small, .world-action-line small { display: block; margin-top: 4px; line-height: 1.5; }
+.world-action-line, .world-savebar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+.world-action-line button, .world-savebar .row { flex-shrink: 0; }
+.world-action-line strong, .extension-row strong { font-size: 14px; font-weight: 600; }
+.world-action-line progress { flex: 1; max-width: 360px; min-width: 80px; accent-color: var(--accent); }
+#chunkyJob button { margin-inline-start: auto; }
+.world-error, .world-danger h2, .world-danger .world-danger-button { color: var(--danger); }
+.world-error { font-size: 13px; }
+.world-danger .world-danger-button { border-color: color-mix(in oklab, var(--danger) 38%, var(--line)); }
+.world-savebar { position: sticky; z-index: 3; bottom: max(12px, env(safe-area-inset-bottom)); padding: 12px 16px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }
+.world-savebar .row, .backup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.backup-table { width: 100%; border-collapse: collapse; color: var(--ink); font-size: 13px; }
+.backup-table th, .backup-table td { padding: 12px 8px; text-align: start; font-variant-numeric: tabular-nums; }
+.backup-table th { color: var(--muted); font-size: 12px; font-weight: 400; }
+.backup-table th:first-child, .backup-table td:first-child { padding-inline-start: 0; }
+.backup-table th:last-child, .backup-table td:last-child { text-align: end; padding-inline-end: 0; }
+.backup-table tr + tr td, .backup-table tbody tr:first-child td { border-block-start: 1px solid var(--line); }
+.backup-table td { overflow-wrap: anywhere; }
+.backup-table .backup-time { white-space: nowrap; }
+.backup-table[data-can-restore="false"] .restore-cell { display: none; }
+.extension-row:first-child { padding-top: 0; }
+.extension-state { flex-shrink: 0; color: var(--muted); font-size: 12px; }
+.extension-state[data-state="connected"] { color: var(--ok); }
+.extension-state:is([data-state="waiting"],[data-state="offline"],[data-state="fault"])::before { color: var(--warn); }
+.extension-state::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.world-guide { border-top: 1px solid var(--line); padding-top: 12px; line-height: 1.65; }
+.world-guide summary { color: var(--ink); cursor: pointer; width: fit-content; min-height: 28px; }
+.world-guide p { margin: 8px 0; }
+.world-guide ul { padding-inline-start: 20px; }
+@media (min-width: 1080px) {
+  #worldForm:has([data-capability="startup"]:not([data-unavailable])) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  #worldRules { grid-row: span 2; }
+}
+@media (max-width: 620px) {
+  .world-context { flex-wrap: wrap; }
+  .world-path { flex-basis: 100%; margin: 0; text-align: start; }
+  .world-pair, .world-memory, .chunky-fields { gap: 12px; }
+  .world-memory { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .world-memory label:last-child { max-width: 112px; }
+  .chunky-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .world-action-line { flex-wrap: wrap; gap: 8px; }
+  .world-savebar { align-items: flex-start; gap: 8px; }
+  .world-savebar .row { flex-wrap: nowrap; }
+  .backup-table { display: block; }
+  .backup-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .backup-table tbody, .backup-table tr { display: grid; }
+  .backup-table tr { grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; padding: 12px 0; }
+  .backup-table tbody tr + tr { border-top: 1px solid var(--line); }
+  .backup-table td, .backup-table tr + tr td, .backup-table tbody tr:first-child td { height: auto; padding: 0; border: 0; }
+  .backup-table td:nth-child(2) { grid-row: 2; color: var(--muted); }
+  .backup-table td:nth-child(3) { grid-row: 3; color: var(--muted); }
+  .backup-table td:nth-child(4) { grid-column: 2; grid-row: 1; align-self: start; text-align: end; }
+  .backup-table .restore-cell { grid-column: 2; grid-row: 2 / 4; align-self: center; }
+}
+@media (max-width: 380px) {
+  .world-savebar { flex-wrap: wrap; }
+  .world-savebar .row { margin-inline-start: auto; }
+}

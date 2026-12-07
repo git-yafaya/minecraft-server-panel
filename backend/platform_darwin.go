@@ -4,6 +4,11 @@ package main
 #include <stdlib.h>
 #include <stdio.h>
 #include <sys/sysctl.h>
+#include <libproc.h>
+static unsigned long long resident_bytes(int pid) {
+ struct proc_taskinfo info;
+ return proc_pidinfo(pid,PROC_PIDTASKINFO,0,&info,sizeof(info))==sizeof(info) ? info.pti_resident_size : 0;
+}
 static unsigned long long host_bytes(void) {
  unsigned long long size=0; size_t len=sizeof(size);
  return sysctlbyname("hw.memsize",&size,&len,NULL,0)==0 ? size : 0;
@@ -14,7 +19,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -53,11 +57,14 @@ func processRSS(pid string) *float64 {
 	if !validPID(pid) {
 		return nil
 	}
-	out, err := run("", 2*time.Second, "/bin/ps", "-p", pid, "-o", "rss=")
-	kib, parseErr := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
-	if err != nil || parseErr != nil || kib < 0 {
+	n, err := strconv.Atoi(pid)
+	if err != nil {
 		return nil
 	}
-	mib := float64(kib) / 1024
+	bytes := C.resident_bytes(C.int(n))
+	if bytes == 0 {
+		return nil
+	}
+	mib := float64(bytes) / (1024 * 1024)
 	return &mib
 }

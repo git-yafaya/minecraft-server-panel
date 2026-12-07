@@ -1,5 +1,5 @@
 'use strict';
-let rankState, rankOps = [], rankWorld, rankBusy = true, rankDraft;
+let rankState, rankOps = [], rankWorld, rankBusy = true, rankDraft, operatorKey;
 const grantLabels = {teleport:'传送', give:'给予物品', gamemode:'游戏模式', time:'时间', weather:'天气',
   kick:'踢出玩家', ban:'封禁玩家', pardon:'解除封禁', whitelist:'白名单', difficulty:'难度',
   effect:'状态效果', gamerule:'游戏规则', say:'公告', clear:'清空物品', stop:'停服', op:'授予 OP',
@@ -13,7 +13,7 @@ function playerPermissions(uuid) {
 function setAccessPending(pending) {
   byId('ops').inert = byId('opForm').inert = pending;
   byId('adminCard').setAttribute('aria-busy', String(pending));
-  if (pending) byId('rankStatus').textContent = '正在同步管理员权限…';
+  if (pending) setText('rankStatus', '正在同步管理员权限…');
 }
 
 function drawOps(ops, ranks, world) {
@@ -22,27 +22,41 @@ function drawOps(ops, ranks, world) {
   rankWorld = world.name;
   rankBusy = world.busy || !connected || !panelData.game.online || !managed(panelData.game);
   const canRank = hasCapability('ranks');
+  byId('newRank').type = canRank ? 'submit' : 'button';
   byId('newRank').disabled = rankBusy || !canRank || !ranks.ready;
   byId('grantOp').disabled = rankBusy || byId('grantOp').hasAttribute('aria-busy');
-  byId('rankStatus').textContent = ranks.message;
+  const status = !connected ? '面板连接中断' : !canRank ? '指令授权需要 FTB Ranks'
+    : ranks.ready ? 'FTB Ranks 已连接' : panelData.game.online ? '等待权限桥接同步' : '游戏服离线';
+  setText('rankStatus', status);
+  byId('rankStatus').title = ranks.message || '';
+  byId('rankExtensionLink').hidden = !connected || (canRank && ranks.ready);
   if (byId('rankDialog').open) refreshRankSave();
-  const key = JSON.stringify([ops, ranks.members, canRank, rankBusy]);
+  const key = JSON.stringify([ops, ranks.members, canRank]);
+  for (const button of byId('ops').querySelectorAll('[data-revoke]')) {
+    button.disabled = rankBusy || button.dataset.blocked === 'true' || button.hasAttribute('aria-busy');
+  }
   if (key === operatorKey) return;
   operatorKey = key;
   const people = new Map([...ops, ...ranks.members].map(p => [p.uuid, p.name]));
-  byId('opCount').textContent = people.size;
+  setText('opCount', String(people.size));
+  const list = byId('ops'), existing = new Map(Array.from(list.children, row => [row.dataset.account,row]));
   const rows = [];
   for (const [uuid, name] of people) {
     const [level, commands] = playerPermissions(uuid);
+    const account = JSON.stringify([uuid,name,level,commands,canRank]);
+    if (existing.has(account)) { rows.push(existing.get(account)); continue; }
     const row = make('div', undefined, 'item');
+    row.dataset.account = account;
     const label = make('div', undefined, 'rank-player');
     label.append(make('strong', name), make('small', [level !== null && 'OP Lv.' + level,
       commands && commands.length + ' 条指令'].filter(Boolean).join(' · ')));
-    const edit = make('button', '指令权限');
+    const edit = make('button', '指令权限', 'secondary');
     edit.hidden = !canRank;
     edit.setAttribute('aria-label', '编辑 ' + name + ' 的指令权限');
     edit.onclick = () => openRankEditor(uuid);
-    const revoke = make('button', '撤销');
+    const revoke = make('button', '撤销', 'secondary danger-text');
+    revoke.dataset.revoke = '';
+    revoke.dataset.blocked = String(Boolean(commands) && !canRank);
     revoke.disabled = rankBusy || (Boolean(commands) && !canRank);
     revoke.setAttribute('aria-label', '撤销 ' + name + ' 的管理员权限');
     revoke.onclick = async () => {
@@ -53,7 +67,7 @@ function drawOps(ops, ranks, world) {
     rows.push(row);
   }
   if (!rows.length) rows.push(make('div', '尚未设置管理员', 'empty'));
-  byId('ops').replaceChildren(...rows);
+  syncMonitorRows(list, rows);
 }
 
 function openRankEditor(uuid, clear = false) {
@@ -105,7 +119,7 @@ function refreshRankSave() {
   if (!d) return;
   const stale = d.world !== rankWorld || d.session !== rankState.session ||
     JSON.stringify(d.previous) !== JSON.stringify(playerPermissions(d.uuid));
-  const available = rankState.ready && !rankBusy && !d.saving && !stale;
+  const available = hasCapability('ranks') && rankState.ready && !rankBusy && !d.saving && !stale;
   const selected = [...d.selected].sort();
   const dirty = JSON.stringify(selected) !== JSON.stringify([...(d.previous[1] || [])].sort());
   byId('rankForm').dataset.dirty = String(dirty);
@@ -115,11 +129,11 @@ function refreshRankSave() {
   const missing = selected.some(c => !Object.hasOwn(d.catalog, c));
   for (const box of byId('rankChoices').querySelectorAll('input')) box.disabled = !available;
   byId('rankSave').disabled = !available || !changed || missing;
-  if (!d.saving) byId('rankSave').textContent = selected.length ? '保存授权' : '移除指令授权';
-  byId('rankCount').textContent = '已选 ' + selected.length + ' 条';
+  if (!d.saving) setText('rankSave', selected.length ? '保存授权' : '移除指令授权');
+  setText('rankCount', '已选 ' + selected.length + ' 条');
   const status = !rankState.ready ? rankState.message : stale ? '当前世界或权限已变化，请关闭后重新打开。'
     : missing ? '请取消勾选已下线的指令后再保存。' : '';
-  if (status) byId('rankFeedback').textContent = status;
+  if (status) setText('rankFeedback', status);
 }
 
 function setupRankEditor() {
@@ -132,6 +146,14 @@ function setupRankEditor() {
   };
   guardEditor(dialog, byId('rankClose'), () => byId('rankForm').dataset.dirty === 'true', () => rankDraft?.saving);
   byId('rankSearch').oninput = drawRankChoices;
+  byId('opOnlinePlayer').onchange = event => {
+    const picker = event.currentTarget;
+    if (!picker.value) return;
+    const field = byId('opName');
+    field.value = picker.value;
+    picker.value = '';
+    field.focus();
+  };
   byId('opForm').onsubmit = event => {
     event.preventDefault();
     if (!hasCapability('ranks')) { byId('grantOp').click(); return; }

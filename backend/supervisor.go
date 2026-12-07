@@ -47,6 +47,7 @@ type supervisorRecord struct {
 type supervisorRequest struct{ Token, Root, Command string }
 type supervisorReply struct {
 	PID             int
+	StartedAt       int64
 	LaunchID, Error string
 }
 
@@ -282,6 +283,7 @@ func supervise(root, configPath, id string) error {
 	if err = cmd.Start(); err != nil {
 		return fmt.Errorf("执行启动入口：%w", err)
 	}
+	startedAt := time.Now().Unix()
 	done := make(chan error, 1)
 	go func() { err := cmd.Wait(); done <- err; l.Close() }()
 	var writing sync.Mutex
@@ -296,7 +298,7 @@ func supervise(root, configPath, id string) error {
 		if json.NewDecoder(io.LimitReader(conn, 32768)).Decode(&req) != nil || subtle.ConstantTimeCompare([]byte(req.Token), []byte(token)) != 1 || req.Root != root {
 			return
 		}
-		reply := supervisorReply{PID: cmd.Process.Pid, LaunchID: id}
+		reply := supervisorReply{PID: cmd.Process.Pid, LaunchID: id, StartedAt: startedAt}
 		if req.Command != "" {
 			line, err := consoleCommand(object{"action": "command", "command": req.Command})
 			if err == nil {

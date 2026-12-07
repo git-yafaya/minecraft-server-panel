@@ -73,14 +73,17 @@ func panelBody(w http.ResponseWriter, r *http.Request) (object, bool) {
 }
 
 func serveAsset(w http.ResponseWriter, path string) bool {
-	asset, ok := static[path]
-	if !ok {
+	asset := strings.TrimPrefix(path, "/")
+	if path == "/" {
+		asset = "index.html"
+	}
+	// 自检模板只通过实例导出，公开页面资源均在嵌入目录顶层。
+	if strings.Contains(asset, "/") || asset == "joincheck.js" || asset != "favicon.png" && asset != "index.html" && !strings.HasSuffix(asset, ".js") && !strings.HasSuffix(asset, ".css") {
 		return false
 	}
 	data, err := web.Assets.ReadFile(asset)
 	if err != nil {
-		panelError(w, 503, err.Error())
-		return true
+		return false
 	}
 	kind := "text/javascript"
 	switch filepath.Ext(asset) {

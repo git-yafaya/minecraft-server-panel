@@ -8,16 +8,17 @@ import (
 )
 
 type serverCapabilities struct {
-	Players     bool `json:"players"`
-	Worlds      bool `json:"worlds"`
-	Startup     bool `json:"startup"`
-	Rules       bool `json:"rules"`
-	Ranks       bool `json:"ranks"`
-	Chunky      bool `json:"chunky"`
-	Profile     bool `json:"profile"`
-	JoinCheck   bool `json:"joinCheck"`
-	RoutesProbe bool `json:"routesProbe"`
-	Restore     bool `json:"restore"`
+	Players       bool `json:"players"`
+	PlayerNetwork bool `json:"playerNetwork"`
+	Worlds        bool `json:"worlds"`
+	Startup       bool `json:"startup"`
+	Rules         bool `json:"rules"`
+	Ranks         bool `json:"ranks"`
+	Chunky        bool `json:"chunky"`
+	Profile       bool `json:"profile"`
+	JoinCheck     bool `json:"joinCheck"`
+	RoutesProbe   bool `json:"routesProbe"`
+	Restore       bool `json:"restore"`
 }
 type serverCompatibility struct {
 	Edition      string             `json:"edition"`
@@ -104,12 +105,50 @@ func (p *panel) compatibilityFor(settings map[string]string, build serverBuild) 
 	bridge := func(script, snapshot string) bool {
 		return exists(filepath.Join(p.game, "kubejs/server_scripts", script)) || exists(filepath.Join(p.game, "local", snapshot))
 	}
-	a.Rules = bridge("panel_player_network.js", "panel-world-rules.json")
+	playerBridge := exists(filepath.Join(p.game, "kubejs/server_scripts/panel_player_network.js"))
+	a.Rules = playerBridge || exists(filepath.Join(p.game, "local/panel-world-rules.json"))
+	a.PlayerNetwork = playerBridge || exists(filepath.Join(p.game, "local/panel-player-network.json"))
 	a.Ranks = bridge("panel_rank_bridge.js", "panel-ranks.json")
 	a.Chunky = bridge("panel_chunky.js", "panel-chunky-status.json")
 	a.Profile = build.loader == "Forge" || build.loader == "NeoForge"
 	a.JoinCheck = a.Profile
 	return c
+}
+
+// 快照可以由旧版或自定义名称的桥接写入。只有刚读到有效数据时才报告已连接。
+func (p *panel) extensionStates(world string, online, network, rules bool, chunky object) map[string]string {
+	status := func(script, snapshot string, ready bool) string {
+		switch {
+		case p.serverEdition() != "java":
+			return "unsupported"
+		case ready:
+			return "connected"
+		}
+		scriptPresent := exists(filepath.Join(p.game, "kubejs/server_scripts", script))
+		switch {
+		case !scriptPresent && (snapshot == "" || !exists(filepath.Join(p.game, "local", snapshot))):
+			return "missing"
+		case !online:
+			return "offline"
+		case !scriptPresent:
+			return "unknown"
+		default:
+			return "waiting"
+		}
+	}
+	ranks := p.serverEdition() == "java" && online && p.readRankBridge(world, online).Ready
+	states := map[string]string{
+		"network": status("panel_player_network.js", "panel-player-network.json", network),
+		"rules":   status("panel_player_network.js", "panel-world-rules.json", rules),
+		"ranks":   status("panel_rank_bridge.js", "panel-ranks.json", ranks),
+		"chunky":  status("panel_chunky.js", "", chunky["ready"] == true),
+	}
+	if states["chunky"] == "waiting" && chunky["installed"] == false {
+		states["chunky"] = "missing"
+	} else if states["chunky"] == "waiting" && str(chunky["fault"]) != "" {
+		states["chunky"] = "fault"
+	}
+	return states
 }
 
 func (p *panel) checkAction(action string) error {

@@ -19,11 +19,13 @@ func (p *panel) chunkyState(world string, online bool) object {
 		var live object
 		_, err := stableJSON(filepath.Join(p.game, "local/panel-chunky-status.json"), 0, &live)
 		switch {
-		case err != nil || live["world"] != world || str(live["session"]) == "":
+		case err != nil || live["world"] != world || str(live["session"]) == "" || (live["installed"] != true && live["installed"] != false):
 			state["message"] = "等待游戏服同步 Chunky 状态"
-		case live["installed"] != true:
-			state["message"] = "服务端未安装 Chunky，预生成不可用。存档备份可正常使用"
+		case live["installed"] == false:
+			state["installed"] = false
+			state["message"] = "服务端未安装 Chunky，无法预生成区块"
 		case str(live["fault"]) != "":
+			state["fault"] = live["fault"]
 			state["message"] = "Chunky 未就绪：" + str(live["fault"])
 		default:
 			live["ready"], live["message"] = true, "Chunky 已连接"

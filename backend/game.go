@@ -26,6 +26,7 @@ import (
 
 type gameStatus struct {
 	Online, Managed, PlayersKnown bool
+	StartedAt                     int64
 	Count, Limit                  int
 	Names                         []string
 	Version                       string
@@ -179,6 +180,7 @@ func (g *localGame) Status() gameStatus {
 		return status
 	}
 	status.Managed = r.PID > 0
+	status.StartedAt = r.StartedAt
 	if !status.Managed {
 		if g.edition != "java" {
 			return status
@@ -195,6 +197,7 @@ func (g *localGame) Status() gameStatus {
 	}
 	if g.edition == "bedrock" && status.Managed {
 		if pong, ok := g.bedrockStatus(); ok {
+			pong.StartedAt = status.StartedAt
 			return pong
 		}
 	}
@@ -396,7 +399,7 @@ func (g *localGame) Send(command string) error {
 	}
 	_, e = run("", 3*time.Second, "/usr/bin/screen", "-S", id+".tno-mc", "-p", "0", "-X", "eval", "readreg Z "+f.Name(), "paste Z", "register Z ''")
 	if e != nil {
-		return wrap("游戏控制台会话 tno-mc 不可用", e)
+		return wrap("当前服务端的 screen 控制台不可用", e)
 	}
 	return nil
 }

@@ -64,3 +64,32 @@ test('favorites preserve command syntax and read only saved panel keys, newest f
   const store = {length:entries.length, key:i => entries[i][0], getItem:key => entries.find(row => row[0] === key)[1]};
   assert.deepEqual(Array.from(browser.favoriteCommands(store)), ['//wand', 'list']);
 });
+
+test('基岩版日志能筛选级别，导出仍保留原始时间和启动前缀', () => {
+  const raw = 'NO LOG FILE! - [2026-12-07 12:34:56:789 WARNING] Could not load pack';
+  const row = parseConsoleLine(raw);
+  assert.equal(row.time, '12:34:56.789');
+  assert.equal(row.message, 'Could not load pack');
+  assert.equal(filteredConsoleLines([row], 'WARN', 'pack')[0].raw, raw);
+});
+
+test('概览曲线使用最近十五分钟真实采样，缺失和停采不跨线', () => {
+  const context = {window:{}, document:{querySelectorAll:() => [], addEventListener() {}},
+    byId:() => ({}), hasPanelInstance:() => false};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'web', 'dashboard.js'), 'utf8'), context);
+  const end = 1800000, start = end - 900000;
+  const rows = [[start-1,99], [start,0], [start+15000,1], [start+30000,null],
+    [start+45000,2], [end,0], [end+1,99]].map(([at,players]) => ({at,players}));
+  const line = context.dashboardSparkline(rows,'players',end,15);
+  assert.equal((line.match(/M/g) || []).length,3);
+  assert.equal((line.match(/L/g) || []).length,1);
+  assert.match(line,/^M2\.00 29\.00/);
+  assert.match(line,/M238\.00 29\.00/);
+  assert.equal(context.dashboardSparkline(rows,'rssMiB',end,15),'');
+  for (const [key, value, expected] of [['tps',18,''],['tps',15,'warn'],['tps',14.99,'danger'],
+    ['mspt',50,''],['mspt',50.01,'danger'],['tps',null,'']]) {
+    assert.equal(context.dashboardSeverity(key,value),expected);
+  }
+  assert.equal(context.dashboardUptime(90061),'1 天 1 小时');
+  assert.equal(context.dashboardUptime(null),'—');
+});

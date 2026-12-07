@@ -4,12 +4,85 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestOptionalExtensionsReflectLiveDataAndEdition(t *testing.T) {
+	p, game := testPanel(t)
+	query := url.Values{"extensions": {"1"}, "access": {"0"}}
+	state, err := p.state(query)
+	must(t, err)
+	states := state["extensions"].(map[string]string)
+	if states["network"] != "missing" || states["rules"] != "missing" || states["ranks"] != "missing" || states["chunky"] != "missing" {
+		t.Fatal(states)
+	}
+	if _, ok := state["backups"]; ok || state["ops"] != nil || state["ranks"] != nil || state["chunky"] != nil {
+		t.Fatal("扩展页请求读取了额外目录", state)
+	}
+	for _, script := range []string{"panel_player_network.js", "panel_rank_bridge.js", "panel_chunky.js"} {
+		put(t, filepath.Join(p.game, "kubejs/server_scripts", script), "")
+	}
+	state, err = p.state(query)
+	must(t, err)
+	for _, status := range state["extensions"].(map[string]string) {
+		if status != "offline" {
+			t.Fatal("停服时报告了错误的连接状态", status)
+		}
+	}
+	game.online = true
+	p.observed.at = time.Time{}
+	local := filepath.Join(p.game, "local")
+	put(t, filepath.Join(local, "panel-player-network.json"), "[]")
+	put(t, filepath.Join(local, "panel-ranks.json"), `{"world":"other","session":"old"}`)
+	put(t, filepath.Join(local, "panel-chunky-status.json"), `{"world":"world","session":"live","installed":false}`)
+	state, err = p.state(query)
+	must(t, err)
+	states = state["extensions"].(map[string]string)
+	if states["network"] != "connected" || states["rules"] != "waiting" || states["ranks"] != "waiting" || states["chunky"] != "missing" {
+		t.Fatal(states)
+	}
+	put(t, filepath.Join(local, "panel-world-rules.json"), `{"world":"world","mode":"survival","difficulty":"hard","keepInventory":false}`)
+	put(t, filepath.Join(local, "panel-ranks.json"), `{"world":"world","session":"live"}`)
+	put(t, filepath.Join(local, "panel-chunky-status.json"), `{"world":"world","session":"live","installed":true}`)
+	state, err = p.state(query)
+	must(t, err)
+	for _, status := range state["extensions"].(map[string]string) {
+		if status != "connected" {
+			t.Fatal("有效的实时数据未接入", status)
+		}
+	}
+	stale := time.Now().Add(-time.Minute)
+	must(t, os.Chtimes(filepath.Join(local, "panel-world-rules.json"), stale, stale))
+	state, err = p.state(query)
+	must(t, err)
+	if state["extensions"].(map[string]string)["rules"] != "waiting" {
+		t.Fatal("把过期规则标为已连接")
+	}
+	state, err = p.state(url.Values{"chunky": {"1"}, "access": {"0"}})
+	must(t, err)
+	if state["chunky"].(object)["ready"] != true || state["backups"] != nil {
+		t.Fatal("世界页应只读取预生成任务")
+	}
+	must(t, os.Remove(filepath.Join(p.game, "kubejs/server_scripts/panel_player_network.js")))
+	put(t, filepath.Join(local, "panel-chunky-status.json"), `{"world":"world","session":"live","installed":true,"fault":"API unavailable"}`)
+	state, err = p.state(query)
+	must(t, err)
+	states = state["extensions"].(map[string]string)
+	if states["rules"] != "unknown" || states["network"] != "connected" || states["chunky"] != "fault" {
+		t.Fatal("应区分旧快照、仍在采集的自定义脚本与桥接故障", states)
+	}
+	p.control = &localGame{edition: "bedrock"}
+	for _, status := range p.extensionStates("world", true, true, true, object{"ready": true}) {
+		if status != "unsupported" {
+			t.Fatal("其他版本出现 Java 扩展", status)
+		}
+	}
+}
 
 func TestEmptyBackupWaitsAndRecoversFromLastMomentLogin(t *testing.T) {
 	p, g := testPanel(t)

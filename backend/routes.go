@@ -137,7 +137,7 @@ func (s *entrySettings) validate(defaultPort string) error {
 			return invalid(entry.Name + "：" + err.Error())
 		}
 		if entry.Relay != "" {
-			if entry.Relay != "tencent" && entry.Relay != "sakura" {
+			if entry.Relay != "tencent" && entry.Relay != "sakura" && entry.Relay != "frpc" {
 				return invalid("未知的本机 frp 客户端")
 			}
 			if bindings[entry.Relay] {

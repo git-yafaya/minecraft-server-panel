@@ -1,0 +1,33 @@
+:root {
+  color-scheme:light;
+  --bg:#F4F3EE; --ink:#1B1E1C; --accent:#2F7A4F;
+  --surface:color-mix(in oklab,var(--bg),white 60%);
+  --surface-2:color-mix(in oklab,var(--surface),var(--ink) 4%);
+  --line:color-mix(in oklab,var(--bg),var(--ink) 12%);
+  --muted:color-mix(in oklab,var(--ink),var(--bg) 40%);
+  --faint:color-mix(in oklab,var(--ink),var(--bg) 62%);
+  --accent-soft:color-mix(in oklab,var(--accent),var(--surface) 88%);
+  --accent-ink:var(--bg); --ok:var(--accent); --warn:#C2871F; --danger:#B4473A;
+  --input-focus:color-mix(in oklab,var(--bg),var(--ink) 45%);
+  --ring:color-mix(in oklab,var(--bg),var(--ink) 35%);
+  --shadow:0 8px 24px color-mix(in oklab,var(--ink) 13%,transparent);
+  --scrim:color-mix(in oklab,var(--terminal) 35%,transparent);
+  --terminal:#0E1210; --terminal-ink:#E4E7E2;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sidebar:232px;
+  font:400 14px/1.5 var(--sans); color:var(--ink); background:var(--bg);
+  font-variant-numeric:tabular-nums;
+}
+:root[data-theme=dark] {
+  color-scheme:dark; --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
+  --surface:color-mix(in oklab,var(--bg),var(--ink) 5%); --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
+  --accent-ink:#0F1311; --warn:#D9A441; --danger:#D9695A;
+}
+@media(prefers-color-scheme:dark) {
+  :root:not([data-theme]) {
+    color-scheme:dark; --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
+    --surface:color-mix(in oklab,var(--bg),var(--ink) 5%); --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
+    --accent-ink:#0F1311; --warn:#D9A441; --danger:#D9695A;
+  }
+}

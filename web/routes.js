@@ -3,11 +3,10 @@
 (() => {
   const list = byId('entryList'), dialog = byId('entryDialog'), drafts = byId('entryDrafts');
   const feedback = byId('entryFeedback'), refresh = byId('refreshFrp');
-  const relayDetails = refresh.closest('details');
-  const clients = {tencent:'自建 frpc', sakura:'樱花 frpc'};
-  const rows = new Map();
+  const relays = byId('tunnelSettings'), listings = byId('routeListings');
+  const rows = new Map(), relayRows = new Map();
   let settings, draftRevision, originalDraft, saving = false, pollTimer, requestNumber = 0;
-  let active = false, probeEnabled = false;
+  let view = '', probeEnabled = false, detected = [], relayChoicesKey = '', supportsRelays;
 
   const clock = at => new Date(at).toLocaleTimeString('zh-CN', {hour12:false});
   const button = text => { const b = make('button', text); b.type = 'button'; return b; };
@@ -23,29 +22,31 @@
       }
       selection.removeAllRanges();
     }
-    notice('已复制' + entryLabel(row.name.textContent) + ' · ' + text);
+    notice('已复制入口地址');
   }
   function createRow(entry) {
-    const el = make('div', undefined, 'address'), caption = make('span');
-    const row = {el, name:make('strong'), provider:make('span'), address:make('code'), copy:button('复制'),
-      probe:button('测速'), reading:make('small', '等待检测', 'reading'), note:make('p', '', 'entry-note'),
+    const el = make('div', undefined, 'route-row'), caption = make('div', undefined, 'route-caption');
+    const actions = make('div', undefined, 'route-actions');
+    const row = {el, name:make('strong'), provider:make('small'), address:make('code'), copy:button('复制地址'),
+      probe:button('测速'), reading:make('small', '待测', 'reading'), note:make('p', '', 'entry-note'),
       abort:new AbortController(), timer:0};
     el.dataset.route = entry.id;
-    row.probe.className = 'probe';
+    row.copy.className = 'secondary'; row.probe.className = 'secondary probe';
     row.reading.setAttribute('role', 'status');
     caption.append(row.name, row.provider);
-    el.append(caption, row.address, row.copy, row.probe, row.note, row.reading);
+    actions.append(row.copy, row.probe);
+    el.append(caption, row.address, row.reading, actions, row.note);
     row.copy.onclick = () => copyAddress(row);
     row.probe.onclick = () => measure(row, true);
     return row;
   }
   async function measure(row, force) {
     const signal = row.abort.signal;
-    if (!active || !probeEnabled || row.probe.disabled || signal.aborted) return;
+    if (!view || !probeEnabled || row.probe.disabled || signal.aborted) return;
     clearTimeout(row.timer);
     row.probe.disabled = true;
-    row.reading.dataset.state = '';
-    row.reading.textContent = '正在检测游戏入口…';
+    row.probe.setAttribute('aria-busy','true');
+    if (!row.reading.dataset.state) row.reading.textContent = '检测中';
     try {
       const r = await panelRequest('/api/probe', {method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({route:row.el.dataset.route, force}), signal});
@@ -53,17 +54,24 @@
       if (signal.aborted) return;
       if (!r.ok) throw new Error(data.error || '未收到测速结果');
       if (data.address !== row.address.textContent) {
-        row.reading.textContent = '入口地址已更新，正在同步…';
+        row.reading.textContent = '入口已更新';
         void load();
         return;
       }
       row.reading.dataset.state = data.online ? 'up' : 'down';
-      row.reading.textContent = (data.online ? '可达 · ' + data.ms + ' ms' : '不通 · ' + data.error) + ' · ' + clock(data.checked);
+      const title = (data.online ? '入口可达' : data.error || '入口未连通') + ' · ' + clock(data.checked);
+      row.reading.title = title;
+      const reading = data.online ? (Number.isFinite(data.ms) ? '可达 · ' + data.ms + ' ms' : '可达') : '未连通';
+      if (row.reading.textContent !== reading) row.reading.textContent = reading;
     } catch (error) {
-      if (!signal.aborted) row.reading.textContent = '检测未完成 · ' + error.message;
+      if (!signal.aborted) {
+        row.reading.dataset.state = '';
+        row.reading.textContent = '检测失败'; row.reading.title = error.message;
+      }
     } finally {
       if (!signal.aborted) {
         row.probe.disabled = false;
+        row.probe.removeAttribute('aria-busy');
         row.timer = setTimeout(() => measure(row, false), 60000);
       }
     }
@@ -71,7 +79,8 @@
   function applySettings(next) {
     if (settings && next.revision <= settings.revision) return;
     settings = next;
-    byId('routes-title').textContent = next.title;
+    setText('routes-title', next.title && next.title !== '联机入口' ? next.title : '联机地址');
+    setText('routeSettingsTitle', next.title || '联机入口');
     byId('entryNotice').textContent = next.note;
     byId('entryNotice').hidden = !next.note;
     for (const [id, row] of rows) {
@@ -80,12 +89,12 @@
       }
     }
     list.querySelector('.hint')?.remove();
-    if (!next.entries.length) list.append(make('p', '还没有联机入口，可点「编辑入口」添加。', 'hint'));
+    if (!next.entries.length) list.append(make('p', '暂无联机入口', 'hint'));
     next.entries.forEach((entry, i) => {
       const existing = rows.get(entry.id), row = existing || createRow(entry);
       row.address.textContent = entry.address;
       row.name.textContent = entry.name;
-      row.provider.textContent = entry.provider ? ' · ' + entry.provider : '';
+      row.provider.textContent = entry.provider || ''; row.provider.hidden = !entry.provider;
       row.note.textContent = entry.note; row.note.hidden = !entry.note;
       row.copy.setAttribute('aria-label', '复制' + entryLabel(entry.name) + '地址');
       row.probe.setAttribute('aria-label', '测速' + entryLabel(entry.name));
@@ -96,47 +105,69 @@
     byId('editEntries').disabled = false;
   }
 
+  function relayName(client, index) {
+    return settings?.entries.find(entry => entry.relay === client.id)?.name || client.name || '本机隧道 ' + (index + 1);
+  }
+  function fillRelayChoices(relay, selected) {
+    const choices = detected.map((client, i) => new Option(relayName(client, i), client.id));
+    // 隧道可能在编辑期间断开，草稿保留原关联，也允许主动解除。
+    if (selected && !detected.some(client => client.id === selected)) {
+      choices.push(new Option('原关联隧道（未检测到）', selected));
+    }
+    relay.replaceChildren(new Option('不关联',''), ...choices);
+    relay.value = selected;
+    relay.closest('label').hidden = !choices.length;
+  }
   function drawFrp(frp) {
-    const stateText = {connected:'已连接', running:'运行中，未见对外 TCP', stopped:'未运行', unknown:'未能读取进程', unverified:'运行中，连接状态未知'};
-    const items = frp.clients.map(client => {
-      const item = make('li'), name = make('strong', clients[client.id]);
-      const state = make('span', stateText[client.state] || '状态未知', 'frp-state');
-      state.dataset.state = client.state;
-      const entry = settings.entries.find(e => e.relay === client.id);
-      if (entry) name.append(make('small', ' · ' + entry.name));
-      item.append(name, state);
-      if (client.pids.length) {
-        const parts = ['PID ' + client.pids.join('、')];
-        if (client.externalTCP) parts.push(client.externalTCP + ' 条对外 TCP');
-        item.append(make('small', parts.join(' · '), 'frp-detail'));
+    detected = (frp?.clients || []).filter(client =>
+      client.pids?.length || ['connected','running','unverified'].includes(client.state));
+    const choices = JSON.stringify(detected.map((client, i) => [client.id, relayName(client, i)]));
+    if (choices !== relayChoicesKey) {
+      relayChoicesKey = choices;
+      if (dialog.open) for (const relay of drafts.querySelectorAll('[name=relay]')) fillRelayChoices(relay, relay.value);
+    }
+    relays.hidden = !detected.length;
+    const list = byId('frpClients');
+    for (const [id, row] of relayRows) {
+      if (!detected.some(client => client.id === id)) { row.remove(); relayRows.delete(id); }
+    }
+    const states = {connected:'已连接', running:'运行中', unverified:'连接状态未知'};
+    detected.forEach((client, i) => {
+      let item = relayRows.get(client.id);
+      if (!item) {
+        item = make('li');
+        item.append(make('strong'), make('small', '', 'frp-detail'), make('span', '', 'frp-state'));
+        relayRows.set(client.id, item);
       }
-      return item;
+      const bits = [];
+      if (client.pids?.length) bits.push('PID ' + client.pids.join('、'));
+      if (client.externalTCP) bits.push(client.externalTCP + ' 条对外 TCP');
+      const fields = [relayName(client, i), bits.join(' · '), states[client.state] || '状态未知'];
+      fields.forEach((value, index) => { if (item.children[index].textContent !== value) item.children[index].textContent = value; });
+      if (item.lastElementChild.dataset.state !== client.state) item.lastElementChild.dataset.state = client.state;
+      if (list.children[i] !== item) list.insertBefore(item, list.children[i] || null);
     });
-    byId('frpClients').replaceChildren(...items);
-    byId('frpChecked').textContent = '本机检测于 ' + clock(frp.checked) + ' · 每 10 秒更新';
+    if (detected.length) setText('frpChecked', '检测于 ' + clock(frp.checked));
   }
   async function load(force = false) {
     clearTimeout(pollTimer);
-    if (!active) return false;
+    if (!view) return false;
     const number = ++requestNumber;
-    refresh.disabled = true;
+    if (force) refresh.disabled = true;
     try {
-      const query = !relayDetails.open || relayDetails.hidden ? '?frp=0' : force ? '?refresh=1' : '';
+      const checkRelays = view === 'settings' && supportsRelays !== false;
+      const query = checkRelays ? (force ? '?refresh=1' : '') : '?frp=0';
       const r = await panelRequest('/api/routes' + query);
       if (!r.ok) throw new Error('无法读取入口设置');
       const data = await r.json();
       if (number !== requestNumber) return;
       applySettings(data.settings);
-      if (typeof data.frpSupported === 'boolean') {
-        relayDetails.hidden = !data.frpSupported;
-        byId('entryTemplate').content.querySelector('[name=relay]').closest('label').hidden = !data.frpSupported;
-      }
-      if (data.frp && !relayDetails.hidden && relayDetails.open) drawFrp(data.frp);
+      supportsRelays = data.frpSupported;
+      if (checkRelays || supportsRelays === false) drawFrp(supportsRelays === false ? null : data.frp);
       return true;
     } catch {
       if (number !== requestNumber) return;
-      byId('frpClients').replaceChildren();
-      byId('frpChecked').textContent = '未能读取本机 frp 状态，可点「刷新状态」重试。';
+      setText('frpChecked', '隧道状态暂未同步');
       if (!settings) list.replaceChildren(make('p', '联机入口暂时无法读取', 'hint'));
       return false;
     } finally {
@@ -147,13 +178,14 @@
     }
   }
   refresh.onclick = () => load(true);
-  relayDetails.ontoggle = () => { if (relayDetails.open && !relayDetails.hidden) void load(); };
 
   function appendDraft(entry) {
     const field = byId('entryTemplate').content.firstElementChild.cloneNode(true);
     field.querySelector('[name=address]').placeholder = profile?.edition === 'bedrock' ? 'mc.example.com:19132' : 'mc.example.com:25565';
     field.dataset.id = entry.id;
-    for (const input of field.querySelectorAll('[name]')) input.value = entry[input.name] || '';
+    drafts.append(field);
+    fillRelayChoices(field.querySelector('[name=relay]'), entry.relay || '');
+    for (const input of field.querySelectorAll('[name]')) input.value = entry[input.getAttribute('name')] || '';
     const name = field.querySelector('[name=name]'), remove = field.querySelector('.remove-entry');
     const setLabel = () => {
       field.querySelector('legend').textContent = name.value.trim() || '新入口';
@@ -165,13 +197,12 @@
       const next = field.nextElementSibling || field.previousElementSibling;
       field.remove(); updateEntryDirty(); (next?.querySelector('[name=name]') || byId('addEntry')).focus();
     };
-    drafts.append(field);
     return name;
   }
   function readDraft() {
     const entries = Array.from(drafts.children, field => {
       const entry = {id:field.dataset.id};
-      for (const input of field.querySelectorAll('[name]')) entry[input.name] = input.value.trim();
+      for (const input of field.querySelectorAll('[name]')) entry[input.getAttribute('name')] = input.value.trim();
       return entry;
     });
     return {revision:draftRevision, title:byId('editEntryTitle').value.trim(), note:byId('editEntryNote').value.trim(), entries};
@@ -234,22 +265,29 @@
     }
   };
   window.updateRoutesView = () => {
-    const visible = hasPanelInstance() && !document.hidden && !list.closest('.routes').hidden && profile !== undefined;
+    const page = byId('workspace').dataset.view;
+    const next = hasPanelInstance() && !document.hidden && profile !== undefined && (page === 'overview' || page === 'settings') ? page : '';
     const canProbe = hasCapability('routesProbe');
-    if (active === visible && probeEnabled === canProbe) return;
-    active = visible;
+    if (view === next && probeEnabled === canProbe) return;
+    const restartProbes = Boolean(view) !== Boolean(next) || probeEnabled !== canProbe;
+    view = next;
     probeEnabled = canProbe;
     clearTimeout(pollTimer);
     requestNumber++;
-    for (const row of rows.values()) {
+    if (view) {
+      const holder = byId(view === 'overview' ? 'routeOverviewBody' : 'routeSettingsBody');
+      if (listings.parentElement !== holder) holder.append(listings);
+    }
+    if (restartProbes) for (const row of rows.values()) {
       clearTimeout(row.timer);
       row.abort.abort();
       row.abort = new AbortController();
       row.probe.hidden = row.reading.hidden = !probeEnabled;
       row.probe.disabled = false;
-      if (active && probeEnabled) void measure(row, false);
+      row.probe.removeAttribute('aria-busy');
+      if (view && probeEnabled) void measure(row, false);
     }
-    if (active) void load();
+    if (view) void load();
   };
   document.addEventListener('visibilitychange', window.updateRoutesView);
   window.updateRoutesView();

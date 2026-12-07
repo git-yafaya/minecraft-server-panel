@@ -13,10 +13,11 @@ function parseConsoleLine(raw, previousSeverity = '') {
   const match = text.match(/^\[[^\]]*?(\d\d:\d\d:\d\d(?:\.\d+)?)\] \[([^\]]+)\/(\w+)\](?: \[([^\]]*)\])?:?\s*(.*)$/);
   if (!match) {
     const short = text.match(/^\[(\d\d:\d\d:\d\d)\s+([A-Z]+)\s*\]:\s*(.*)$/) ||
-      text.match(/^(\d\d:\d\d:\d\d)\s+\[\s*([A-Z]+)\s*\]\s*(.*)$/);
+      text.match(/^(\d\d:\d\d:\d\d)\s+\[\s*([A-Z]+)\s*\]\s*(.*)$/) ||
+      text.match(/^(?:NO LOG FILE! - )?\[\d{4}-\d{2}-\d{2} (\d\d:\d\d:\d\d(?::\d{3})?) ([A-Z]+)\]\s*(.*)$/);
     if (short) {
       const [, time, level, message] = short;
-      return {raw, text, time, severity:level === 'WARNING' ? 'WARN' : level, message, activity:null};
+      return {raw, text, time:time.replace(/:(\d{3})$/, '.$1'), severity:level === 'WARNING' ? 'WARN' : level, message, activity:null};
     }
     return {raw, text, time:'', severity:previousSeverity, message:text, activity:null};
   }
@@ -38,6 +39,20 @@ function filteredConsoleLines(rows, level, search) {
 
 function escapeSearch(query) {
   return query.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+}
+
+function createConsoleEntry(row, pattern) {
+  const el = make('div', undefined, row.time ? 'entry' : 'entry plain');
+  const time = make('time', row.time);
+  const severity = make('b', row.time ? row.severity : '', row.severity.toLowerCase());
+  const message = make('span', row.message, 'message');
+  if (pattern) {
+    const hits = [time, severity, message].map(part => highlight(part, pattern));
+    if (!hits.includes(true)) { message.textContent = row.text; highlight(message, pattern); }
+  }
+  el.title = row.text;
+  el.append(time, severity, message);
+  return el;
 }
 
 function fillPlayerTarget(template, name) {

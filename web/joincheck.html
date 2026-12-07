@@ -6,33 +6,22 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
   <title>朋友进服自检</title>
   <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #f3f5f2; --paper: #fff; --ink: #1b2921; --muted: #56685c;
-      --line: #d6ded6; --green: #216343; --soft: #edf3ec; --warn: #984330;
-      font: 16px/1.55 system-ui, "Microsoft YaHei", sans-serif;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #151c18; --paper: #1e2822; --ink: #e1eae2; --muted: #aab9ad;
-        --line: #39473d; --green: #a3d8b2; --soft: #2a382e; --warn: #ffaca1;
-      }
-    }
+    /* JOINCHECK_THEME */
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body { margin: 0; background: var(--bg); color: var(--ink); }
     main { width: min(700px, 94%); margin: clamp(20px, 6vw, 56px) auto; }
-    h1 { font-size: clamp(1.6rem, 5vw, 2.15rem); margin: 0; }
-    h2 { font-size: 1.12rem; margin: 0; }
+    h1 { font-size:22px; margin: 0; }
+    h2 { font-size:14px; margin: 0; }
     p { margin: .45rem 0; color: var(--muted); }
     section {
-      background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
-      padding: clamp(16px, 4vw, 24px); margin-top: 16px;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+      padding:16px; margin-top: 16px;
     }
-    label { display: block; font-weight: 620; margin-top: 16px; }
-    input { max-width: 100%; margin: 6px 0; font: inherit; font-size: .86rem; }
+    label { display: block; font-weight:600; margin-top: 16px; }
+    input { color:var(--ink); max-width: 100%; margin: 6px 0; font: inherit; font-size:13px; }
     input::file-selector-button, button {
-      background: var(--soft); border: 1px solid var(--line); color: var(--green);
+      background: var(--accent-soft); border: 1px solid var(--line); color: var(--accent);
       border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer;
     }
     small { display: block; color: var(--muted); }
@@ -42,10 +31,11 @@
     li { overflow-wrap: anywhere; }
     #result p { margin: 0 0 .7rem; }
     #result { margin: 12px 0; }
-    .copy-address { margin: 3px 0 3px 8px; padding: 3px 8px; font-size: .81rem; }
+    .copy-address { margin: 3px 0 3px 8px; padding: 3px 8px; font-size:12px; }
     .problem { color: var(--warn); }
-    :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-    textarea { display: block; width: 100%; min-height: 8rem; margin-top: 10px; }
+    :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+    ::selection { background:var(--accent-soft); }
+    textarea { color:var(--ink); background:var(--surface); border:1px solid var(--line); display: block; width: 100%; min-height: 8rem; margin-top: 10px; }
   </style>
 </head>
 <body>
@@ -56,14 +46,14 @@
       <h2 id="filesTitle">选择你的客户端文件</h2>
       <label for="clientLog">上次进服的日志</label>
       <input id="clientLog" type="file" accept=".log,.txt" aria-describedby="logHelp">
-      <small id="logHelp">在启动器打开这个整合包的游戏目录，选择 logs/latest.log。刚遇到掉线时，先留好这份日志。</small>
+      <small id="logHelp">选择 <code>logs/latest.log</code></small>
       <label for="clientMods">mods 文件夹</label>
       <input id="clientMods" type="file" webkitdirectory multiple aria-describedby="modsHelp">
-      <small id="modsHelp">也可以单独选 mods 文件夹，检查 JAR 声明的模组 ID 和版本。所有文件都在你的浏览器里读取。</small>
+      <small id="modsHelp">文件仅在本机读取。</small>
     </section>
     <section aria-labelledby="resultTitle">
       <h2 id="resultTitle">检查结果</h2>
-      <p id="status" role="status">选择日志或模组文件夹后开始检查。</p>
+      <p id="status" role="status">等待选择客户端文件</p>
       <div id="result"></div>
       <button type="button" id="copy" aria-live="polite" hidden>复制检查摘要</button>
       <textarea id="manualCopy" readonly hidden aria-label="可复制的检查摘要"></textarea>

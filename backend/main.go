@@ -26,7 +26,6 @@ import (
 	"mc-panel/web"
 )
 
-var static = map[string]string{"/favicon.png": "favicon.png", "/": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/workspace.js": "workspace.js", "/instances.js": "instances.js", "/routes.js": "routes.js", "/console_tools.js": "console_tools.js", "/rank_editor.js": "rank_editor.js", "/monitor.js": "monitor.js"}
 var modLine = regexp.MustCompile(`^\s+(.+?)\s+(\S+)\s+\(([a-z][a-z0-9_]+)\)\s*$`)
 
 func (p *panel) joinCheck() ([]byte, string, error) {
@@ -92,6 +91,11 @@ func (p *panel) joinCheck() ([]byte, string, error) {
 	if e != nil {
 		return nil, "", e
 	}
+	theme, e := web.Assets.ReadFile("theme.css")
+	if e != nil {
+		return nil, "", e
+	}
+	page = bytes.Replace(page, []byte("/* JOINCHECK_THEME */"), theme, 1)
 	return bytes.Replace(bytes.Replace(page, []byte("/* JOINCHECK_SCRIPT */"), script, 1), []byte("<!-- SERVER_MODS -->"), b, 1), identity.checkFilename(), nil
 }
 func newPanel(game string, db *sql.DB, port int, c gameControl) *panel {
@@ -148,7 +152,11 @@ func (p *panel) state(q url.Values) (object, error) {
 		compat.Capabilities.Worlds, compat.Capabilities.Restore = false, false
 	}
 	game := object{"managed": managed, "online": g.Online, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
+	if g.StartedAt > 0 {
+		game["uptimeSeconds"] = max(int64(0), time.Now().Unix()-g.StartedAt)
+	}
 	var reading worldReading
+	networkReady := false
 	if g.Online {
 		if compat.Capabilities.Players {
 			game["count"], game["limit"] = g.Count, g.Limit
@@ -158,8 +166,16 @@ func (p *panel) state(q url.Values) (object, error) {
 		}
 		if compat.Edition == "java" {
 			reading = p.readWorld(name, 0)
-			if at, players, names := p.freshNetwork(); at != 0 && compat.Capabilities.Players {
-				game["network"], game["count"], game["names"] = players, len(players), names
+			if at, players, names := p.freshNetwork(); at != 0 {
+				networkReady = true
+				if compat.Capabilities.Players {
+					game["network"], game["count"], game["names"] = players, len(players), names
+				}
+			}
+			if compat.Capabilities.Players && slices.Equal(q["sessions"], []string{"1"}) {
+				names, _ := game["names"].([]string)
+				// 历史库暂时不可读时，在线名单仍由游戏服正常提供。
+				game["joinedAt"], _ = p.onlineJoins(names, g.StartedAt, time.Now().UnixMilli())
 			}
 		}
 	}
@@ -207,13 +223,26 @@ func (p *panel) state(q url.Values) (object, error) {
 		v, _ := p.recentDisconnects(time.Now().UnixMilli())
 		state["disconnects"] = v
 	}
-	if slices.Equal(q["backups"], []string{"1"}) {
+	includeBackups := slices.Equal(q["backups"], []string{"1"})
+	includeExtensions := slices.Equal(q["extensions"], []string{"1"})
+	if includeBackups {
 		if compat.Capabilities.Worlds {
 			v, _ := p.pointsList()
 			state["backups"] = v
 		}
 		state["emptyBackup"] = p.backupPlan.snapshot()
-		state["chunky"] = p.chunkyState(name, g.Online)
+	}
+	if includeBackups || includeExtensions || slices.Equal(q["chunky"], []string{"1"}) {
+		var chunky object
+		if compat.Edition == "java" {
+			chunky = p.chunkyState(name, g.Online)
+		}
+		if includeExtensions {
+			state["extensions"] = p.extensionStates(name, g.Online, networkReady, reading.Rules != nil, chunky)
+		}
+		if includeBackups || slices.Equal(q["chunky"], []string{"1"}) {
+			state["chunky"] = chunky
+		}
 	}
 	return state, nil
 }

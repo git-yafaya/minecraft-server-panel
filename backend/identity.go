@@ -161,6 +161,7 @@ func (p *panel) displayIdentity(build serverBuild, name string) serverIdentity {
 var launchArgFile = regexp.MustCompile(`(?:^|[ \t"'])@["']?(?:\./)?(libraries/net/(neoforged/neoforge|minecraftforge/forge)/([A-Za-z0-9][A-Za-z0-9._+-]*)/(?:unix|win)_args\.txt)(?:[ \t"']|$)`)
 var fmlVersion = regexp.MustCompile(`--fml\.(mcVersion|neoForgeVersion|forgeVersion)(?:[\s,=]+)["']?([A-Za-z0-9][A-Za-z0-9._+-]*)`)
 var fabricStartup = regexp.MustCompile(`Loading Minecraft (\S+) with (Fabric|Quilt) Loader (\S+)`)
+var paperStartup = regexp.MustCompile(`Loading Paper ([A-Za-z0-9][A-Za-z0-9._+@-]*)[^\n]*? for Minecraft ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
 var vanillaStartup = regexp.MustCompile(`Starting minecraft server version ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
 
 func (b *serverBuild) readFML(text string) {
@@ -296,6 +297,10 @@ func (p *panel) configuredBuild() serverBuild {
 		}
 		if strings.Contains(line, "ModLauncher running: args") {
 			b.readFML(line)
+		}
+		if m := paperStartup.FindStringSubmatch(line); m != nil {
+			b = serverBuild{minecraft: m[2], loader: "Paper", version: m[1]}
+			break
 		}
 		if m := fabricStartup.FindStringSubmatch(line); m != nil {
 			b = serverBuild{minecraft: m[1], loader: m[2], version: m[3]}

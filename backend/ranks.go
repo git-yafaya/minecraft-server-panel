@@ -36,7 +36,7 @@ func (p *panel) operators() ([]object, error) {
 	}
 	return ops, e
 }
-func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot {
+func (p *panel) readRankBridge(world string, online bool) rankSnapshot {
 	path := filepath.Join(p.game, "local/panel-ranks.json")
 	var s rankSnapshot
 	if readJSON(path, &s) != nil || s.World != world {
@@ -45,6 +45,11 @@ func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot 
 	if st, e := os.Stat(path); e == nil {
 		s.Ready = online && s.World == world && s.Session != "" && time.Since(st.ModTime()) >= 0 && time.Since(st.ModTime()) < 15*time.Second
 	}
+	return s
+}
+
+func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot {
+	s := p.readRankBridge(world, online)
 	switch {
 	case s.Ready:
 		s.Message = "FTB Ranks 已连接"

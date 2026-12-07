@@ -20,12 +20,8 @@ function instanceChanged() {
   clearTimeout(pollTimer);
   byId('status').textContent = '服务端已切换';
   byId('status').classList.remove('up');
-  byId('sync').textContent = '旧页已停止同步';
-  for (const id of ['switchInstance', 'openSetup']) {
-    const button = byId(id);
-    button.textContent = '刷新面板'; button.onclick = reloadInstance; button.removeAttribute('aria-haspopup');
-  }
-  window.updateMonitorView?.(); window.updatePlayerHistory?.(); window.updateRoutesView?.();
+  byId('switchInstance').onclick = reloadInstance;
+  window.updateDashboardView?.(); window.updateMonitorView?.(); window.updatePlayerHistory?.(); window.updateRoutesView?.();
   const dialog = byId('instanceChanged');
   if (!dialog.open) dialog.showModal();
 }
@@ -42,6 +38,7 @@ async function panelRequest(path, options = {}) {
 }
 
 const instanceDialog = byId('instanceDialog');
+let picking = false, setupTrigger;
 let inspected, pendingInstance;
 function instanceFeedback(text, error = false) {
   const message = byId('instanceFeedback');
@@ -50,42 +47,45 @@ function instanceFeedback(text, error = false) {
 }
 function chooseDirectory(dir) {
   inspected = null;
-  byId('instanceTitle').textContent = pageInstance ? '切换服务端' : '接入服务端';
+  byId('instanceTitle').textContent = '接入服务端';
   byId('chooseInstance').hidden = false;
   byId('instanceProfile').hidden = true;
   byId('instanceDir').value = dir;
   byId('browseInstance').hidden = !registry.canBrowse;
-  const recent = registry.recent.filter(item => typeof item?.dir === 'string' && item.dir && item.dir !== pageInstance);
-  byId('recentGroup').hidden = !recent.length;
-  byId('recentInstances').replaceChildren(...recent.map(item => {
-    const li = make('li'), use = make('button');
-    use.type = 'button';
-    use.append(make('strong', item.name || item.dir), make('small', item.dir));
-    use.setAttribute('aria-label', '切换到 ' + (item.name || item.dir) + '，' + item.dir);
-    use.onclick = () => {
-      // 已保存的入口若改名，保留目录供重新识别。
-      byId('instanceDir').value = item.dir;
-      void selectInstance({dir:item.dir});
-    };
-    li.append(use);
-    return li;
-  }));
   instanceFeedback('');
 }
+function setupVisible(visible) {
+  byId('instanceLanding').hidden = !visible;
+  byId('sidebar').hidden = byId('mainContent').hidden = visible;
+}
 function openInstancePicker(dir = '') {
-  if (!registry || instanceStale || instanceDialog.open) return;
+  if (!registry || instanceStale || pendingInstance) return;
+  closeInstanceMenu();
+  setDrawer(false);
+  setupTrigger = document.activeElement;
+  picking = true;
   chooseDirectory(dir);
-  byId('instanceDraftWarning').hidden = !(document.querySelector('[data-dirty="true"]') || byId('command').value.trim());
-  instanceDialog.showModal();
+  byId('openSetup').hidden = true;
+  byId('closeInstance').hidden = false;
+  setupVisible(true);
   byId('instanceDir').focus();
 }
 function closePicker() {
-  if (byId('closeInstance').disabled) return;
+  if (!picking || byId('closeInstance').disabled) return;
   pendingInstance?.abort();
   pendingInstance = null;
+  picking = false;
   setInstanceBusy(false);
-  instanceDialog.close();
-  if (!pageInstance) byId('openSetup').focus();
+  byId('chooseInstance').hidden = byId('instanceProfile').hidden = byId('closeInstance').hidden = true;
+  instanceFeedback('');
+  if (hasPanelInstance()) {
+    setupVisible(false);
+    showView();
+    (setupTrigger?.getClientRects().length ? setupTrigger : byId('menuButton').getClientRects().length ? byId('menuButton') : byId('switchInstance')).focus();
+  } else {
+    byId('openSetup').hidden = false;
+    byId('openSetup').focus();
+  }
 }
 function setInstanceBusy(busy, selecting = false) {
   byId('chooseInstance').inert = byId('instanceProfile').inert = busy;
@@ -93,9 +93,9 @@ function setInstanceBusy(busy, selecting = false) {
   instanceDialog.setAttribute('aria-busy', String(busy));
 }
 async function instanceWork(text, selecting, action) {
-  if (pendingInstance || !instanceDialog.open) return;
+  if (pendingInstance || !picking) return;
   const request = new AbortController();
-  const current = () => request === pendingInstance && instanceDialog.open;
+  const current = () => request === pendingInstance && picking;
   pendingInstance = request;
   setInstanceBusy(true, selecting);
   instanceFeedback(text);
@@ -128,14 +128,15 @@ function showInstanceProfile(data) {
   byId('selectInstance').textContent = editing ? '保存接入资料' : '确认并接入';
   byId('inspectedDir').textContent = data.dir;
   const select = byId('instanceEntry'), entries = [...new Set([...(data.entries || []), data.entry].filter(Boolean))];
-  select.replaceChildren(new Option('请选择启动入口', ''));
+  select.replaceChildren(new Option('选择启动入口', ''));
   for (const entry of entries) select.add(new Option(entry === '.mc-panel/launch.json' ? (data.configPath || entry) + '（自定义命令）' : entry, entry));
   const manual = new Option('手动填写…', 'manual:');
   manual.dataset.manual = 'true';
   select.add(manual);
   if (data.entry) select.value = data.entry;
   else if (entries.length === 1) select.value = entries[0];
-  else if (!entries.length) manual.selected = true;
+  else if (!entries.length) select.value = manual.value;
+  else select.selectedIndex = 0;
   byId('manualEntry').value = '';
   entryMode();
   byId('instanceName').value = data.name || '';
@@ -156,7 +157,7 @@ async function inspectInstance(browse = false) {
     const data = await postInstance('inspect', {dir:input.value}, signal);
     if (current()) showInstanceProfile(data);
   });
-  if (instanceDialog.open && inspected && !pendingInstance) byId('instanceEntry').focus();
+  if (picking && inspected && !pendingInstance) byId('instanceEntry').focus();
 }
 async function selectInstance(body) {
   await instanceWork('正在切换服务端…', true, async (current, signal) => {
@@ -166,11 +167,85 @@ async function selectInstance(body) {
   });
 }
 
-byId('switchInstance').onclick = () => openInstancePicker();
+const instanceMenu = byId('instancePop'), switcher = byId('switchInstance');
+let menuAnchor = switcher;
+function closeInstanceMenu(focus = false) {
+  if (!instanceMenu.matches(':popover-open')) return;
+  instanceMenu.hidePopover();
+  menuAnchor.setAttribute('aria-expanded','false');
+  if (focus) menuAnchor.focus();
+}
+async function openInstanceMenu(event) {
+  if (!registry || instanceStale || pendingInstance) return;
+  menuAnchor = event?.currentTarget || switcher;
+  if (instanceMenu.matches(':popover-open')) { closeInstanceMenu(true); return; }
+  const render = data => {
+    const target = byId('recentInstances');
+    target.replaceChildren(...data.recent.map(record => {
+      const li = make('li'), use = make('button', undefined, 'ghost');
+      const state = record.dir === pageInstance && connected ? (panelData?.game.online ? 'online' : panelData?.game.processActive ? 'starting' : 'offline') : data.states?.[record.dir];
+      const stateText = {online:'运行中',starting:'启动中',offline:'已停服'}[state] || '状态未知';
+      const dot = make('span', undefined, 'dot'); dot.dataset.state = state || ''; dot.title = stateText;
+      const label = make('span',undefined,'instance-label');
+      label.append(make('strong',record.name || record.dir), make('small',record.dir));
+      use.type = 'button'; use.setAttribute('role','menuitem'); use.title = stateText + ' · ' + record.dir;
+      use.setAttribute('aria-label',[record.name, stateText, record.dir].join('，'));
+      use.append(dot,label); li.append(use);
+      use.onclick = async () => {
+        if (pendingInstance) return;
+        if (record.dir === pageInstance) { closeInstanceMenu(true); return; }
+        const request = new AbortController();
+        pendingInstance = request; instanceMenu.inert = true;
+        try { await postInstance('select',{dir:record.dir},request.signal); reloadInstance(); }
+        catch (error) { setText('switchFeedback',error.message); }
+        finally { pendingInstance = null; instanceMenu.inert = false; }
+      };
+      return li;
+    }));
+  };
+  byId('instanceDraftWarning').hidden = !(hasWorldDraft() || command.value.trim());
+  byId('addInstance').hidden = !hasPanelInstance();
+  setText('switchFeedback','');
+  // 先显示缓存，只在打开切换器时重新核对其他实例的状态。
+  render(registry);
+  const rect = menuAnchor.getBoundingClientRect();
+  instanceMenu.showPopover();
+  instanceMenu.style.left = Math.min(rect.left, innerWidth - instanceMenu.offsetWidth - 8) + 'px';
+  instanceMenu.style.top = Math.max(8, Math.min(rect.bottom + 4,innerHeight - instanceMenu.offsetHeight - 8)) + 'px';
+  menuAnchor.setAttribute('aria-expanded','true');
+  instanceMenu.querySelector('button').focus();
+  try {
+    const res = await panelRequest('/api/instances');
+    if (!res.ok || !instanceMenu.matches(':popover-open')) return;
+    const data = await res.json();
+    if (data.active !== pageInstance) { closeInstanceMenu(); instanceChanged(); return; }
+    if (JSON.stringify([data.recent,data.states]) !== JSON.stringify([registry.recent,registry.states])) {
+      const i = Array.from(instanceMenu.querySelectorAll('button')).indexOf(document.activeElement);
+      registry = data; render(data); instanceMenu.querySelectorAll('button')[Math.max(0,i)]?.focus();
+    }
+  } catch (error) { if (instanceMenu.matches(':popover-open')) setText('switchFeedback',error.message); }
+}
+switcher.onclick = openInstanceMenu;
+switcher.onkeydown = event => {
+  if (event.key === 'ArrowDown') { event.preventDefault(); void openInstanceMenu(); }
+};
+instanceMenu.onkeydown = event => {
+  const buttons = [...instanceMenu.querySelectorAll('button')], i = buttons.indexOf(document.activeElement);
+  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeInstanceMenu(true); }
+  if (event.key === 'Tab') closeInstanceMenu(true);
+  if (['ArrowDown','ArrowUp'].includes(event.key)) {
+    event.preventDefault(); buttons[(i + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
+  }
+};
+document.addEventListener('pointerdown', e => {
+  if (!instanceMenu.contains(e.target) && !menuAnchor.contains(e.target)) closeInstanceMenu();
+});
+byId('addInstance').onclick = () => openInstancePicker();
+byId('savedSetup').onclick = openInstanceMenu;
 byId('openSetup').onclick = () => openInstancePicker(registry.initialDir || '');
 byId('editInstance').onclick = () => { openInstancePicker(pageInstance); void inspectInstance(); };
 byId('closeInstance').onclick = closePicker;
-instanceDialog.oncancel = event => { event.preventDefault(); closePicker(); };
+document.addEventListener('keydown', event => { if (picking && event.key === 'Escape' && !event.defaultPrevented) closePicker(); });
 byId('chooseAgain').onclick = () => { chooseDirectory(inspected.dir); byId('instanceDir').focus(); };
 byId('browseInstance').onclick = () => inspectInstance(true);
 byId('instancePathForm').onsubmit = event => { event.preventDefault(); void inspectInstance(); };
@@ -181,7 +256,9 @@ byId('instanceProfile').onsubmit = event => {
   const entry = (entryMode() ? byId('manualEntry') : byId('instanceEntry')).value;
   const name = byId('instanceName').value.trim();
   if (!entry.trim() || !name) { instanceFeedback('请填写启动入口和服务器名称', true); return; }
-  void selectInstance({dir:inspected.dir, entry, name, packName:byId('instancePack').value.trim(), packVersion:byId('instancePackVersion').value.trim()});
+  const values = {entry, name, packName:byId('instancePack').value.trim(), packVersion:byId('instancePackVersion').value.trim()};
+  const saved = inspected.confirmed && Object.entries(values).every(([k,v]) => (inspected[k] || '') === v);
+  void selectInstance(saved ? {dir:inspected.dir} : {dir:inspected.dir,...values});
 };
 byId('refreshInstance').onclick = reloadInstance;
 byId('viewOldInstance').onclick = () => byId('instanceChanged').close();
@@ -203,14 +280,12 @@ async function loadInstances() {
     }
     const active = hasPanelInstance();
     document.documentElement.dataset.session = active ? 'active' : 'unbound';
-    byId('instanceLanding').hidden = active;
-    byId('mainContent').hidden = !active;
-    byId('switchInstance').hidden = byId('editInstance').hidden = !registry || !active;
-    if (!active) {
-      byId('landingTitle').textContent = '接入第一台服务端';
-      byId('landingText').textContent = '选择服务端根目录，再确认启动入口和服名。';
-      byId('openSetup').hidden = false;
-    }
+    setupVisible(!active);
+    switcher.disabled = !registry;
+    byId('editInstance').hidden = !registry || !active;
+    byId('savedSetup').hidden = active || !registry?.recent?.length;
+    for (const el of document.querySelectorAll('.panel-version')) el.textContent = registry?.version || '—';
+    setText('dataLocation', registry?.database || '—');
     const launch = new URL(location.href);
     const setup = launch.searchParams.get('setup') === '1';
     const dir = launch.searchParams.get('dir') || registry?.initialDir || '';
@@ -218,11 +293,11 @@ async function loadInstances() {
       launch.searchParams.delete('setup'); launch.searchParams.delete('dir');
       window.history.replaceState(null, '', launch);
     }
-    if (registry && (setup || !active)) openInstancePicker(dir);
     if (active) { showView(); void poll(); }
+    if (registry && (setup || !active)) openInstancePicker(dir);
   } catch (error) {
-    byId('landingTitle').textContent = '无法读取接入资料';
-    byId('landingText').textContent = error.message;
+    setText('instanceTitle','无法读取接入资料');
+    instanceFeedback(error.message, true);
     retry.hidden = false;
   }
 }
