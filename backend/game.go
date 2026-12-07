@@ -164,13 +164,13 @@ func queryGame(address string, ping bool) (statusReply, float64, error) {
 	length, e = varint(r)
 	response := make([]byte, 9)
 	if e != nil || length != 9 {
-		return data, 0, errors.New("游戏服 Ping 回包异常")
+		return data, 0, errors.New("服务端 Ping 回包异常")
 	}
 	if _, e = io.ReadFull(r, response); e != nil {
 		return data, 0, e
 	}
 	if !bytes.Equal(response, challenge[1:]) {
-		return data, 0, errors.New("游戏服 Ping 回包异常")
+		return data, 0, errors.New("服务端 Ping 回包异常")
 	}
 	return data, math.Round(float64(time.Since(start).Microseconds())/100) / 10, nil
 }
@@ -441,7 +441,7 @@ func (g *localGame) Send(command string) error {
 		return e
 	}
 	if id == "" || !processBelongs(g.worldPID(), id) {
-		return errors.New("当前实例没有可核对归属的控制台，请先用原方式正常停服，再从面板开服")
+		return errors.New("当前服务端没有可核对归属的控制台，请先用原方式正常停服，再从面板开服")
 	}
 	f, e := os.CreateTemp("/tmp", "mc-command-*")
 	if e != nil {
@@ -482,7 +482,7 @@ func consoleCommand(body object) (string, error) {
 	if action == "op" || action == "deop" {
 		name := str(body["name"])
 		if !playerName.MatchString(name) {
-			return "", invalid("请输入有效的玩家昵称（最多 16 个字符）")
+			return "", invalid("请输入有效的玩家名（最多 16 个字符）")
 		}
 		return action + " " + name, nil
 	}
@@ -492,12 +492,12 @@ func consoleCommand(body object) (string, error) {
 	}
 	for _, c := range cmd {
 		if unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
-			return "", invalid("每次只能发送一行命令")
+			return "", invalid("每次只能发送一行指令")
 		}
 	}
 	cmd = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(cmd), "/"))
 	if cmd == "" || len(cmd) > 2048 {
-		return "", invalid("命令为空或超过 2048 字节")
+		return "", invalid("指令为空或超过 2048 字节")
 	}
 	return cmd, nil
 }
@@ -522,22 +522,30 @@ func (r *routeProbe) check(force bool, expectedName string) object {
 		return r.result
 	}
 	reply, ms, e := queryGame(r.addr, true)
+	identityMismatch := false
 	if e == nil {
+		name := statusName(reply.Description)
 		switch {
 		case expectedName == "":
-			e = errors.New("本机缺少可供核对的服名")
-		case statusName(reply.Description) != expectedName:
-			e = errors.New("入口回报的服名与本机服务器不符")
+			e = errors.New("未读到本机公告中的服名，请检查服务器公告。")
+		case name == "":
+			e = errors.New("未读到入口公告中的服名，请核对联机地址和服务器公告。")
+		case name != expectedName:
+			identityMismatch = true
+			e = errors.New("入口公告中的服名与本机不符，请核对联机地址和端口。")
 		}
 	}
 	value := object{"online": e == nil, "checked": time.Now().UnixMilli()}
+	if identityMismatch {
+		value["identityMismatch"] = true
+	}
 	if e == nil {
 		value["ms"] = ms
 	} else {
 		var ne net.Error
 		switch {
 		case errors.Is(e, io.EOF), errors.Is(e, io.ErrUnexpectedEOF), errors.Is(e, syscall.ECONNRESET):
-			value["error"] = "连接已关闭，未收到完整的游戏服回包"
+			value["error"] = "连接已关闭，未收到完整的服务端回包"
 		case errors.As(e, &ne) && ne.Timeout():
 			value["error"] = "连接或回包超时"
 		case errors.As(e, &ne):
@@ -673,7 +681,7 @@ func (p *panel) runtimePID(folder string) (string, error) {
 	if _, real := p.control.(*localGame); real && runtime.GOOS == "windows" {
 		st, err := os.Lstat(filepath.Join(folder, "session.lock"))
 		if err != nil || !st.Mode().IsRegular() || st.Size() == 8 {
-			return "", errors.New("无法核对当前世界的 Java 存档锁")
+			return "", errors.New("无法核对当前存档的 Java 存档锁")
 		}
 	}
 	pid, e := p.control.Holder(folder)
@@ -692,7 +700,7 @@ func (p *panel) runtimePID(folder string) (string, error) {
 		return pid, nil
 	}
 	if online || session || pid != "" {
-		return "", fmt.Errorf("游戏服正在启动或停止，请等状态稳定后再操作")
+		return "", fmt.Errorf("服务端正在开服或停服，请稍后重试")
 	}
 	if g, ok := p.control.(*localGame); ok {
 		if err := g.checkGamePort(); err != nil {

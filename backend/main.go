@@ -352,7 +352,7 @@ func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 			}
 			if path == "/api/probe" {
 				if !p.compatibility().Capabilities.RoutesProbe {
-					fail(400, "此实例未提供 Java 状态协议")
+					fail(400, "当前服务端不支持入口延迟检测")
 					return
 				}
 				result, e := p.probeEntry(str(b["route"]), b["force"] == true)

@@ -17,9 +17,9 @@ test('separates confirmed network rejection, versions and one-sided mods', () =>
   assert.equal(log.complete, true);
   assert.deepEqual(result.coreMismatch, ['NeoForge']);
   assert.match(result.channels[0], /rpg_style_more_bosses:player_variables_sync.*服务端缺少/);
-  assert.deepEqual(result.differences, ['common　客户端 1 · 服务端 2']);
-  assert.deepEqual(result.clientOnly, ['RPG Style More Bosses (rpg_style_more_bosses)']);
-  assert.deepEqual(result.serverOnly, ['Host add-on (host_addon)']);
+  assert.deepEqual(result.differences, ['common · 客户端 1 · 服务端 2']);
+  assert.deepEqual(result.clientOnly, ['RPG Style More Bosses（rpg_style_more_bosses）']);
+  assert.deepEqual(result.serverOnly, ['Host add-on（host_addon）']);
 });
 
 test('partial logs and unrecognized versions never certify a matching client', () => {
@@ -33,7 +33,7 @@ test('partial logs and unrecognized versions never certify a matching client', (
   result = compareClient(server, log, new Map([['common',{name:'Common', version:null}]]));
   assert.deepEqual(result.unknown, ['common']);
   assert.deepEqual(result.differences, []);
-  assert.deepEqual(result.serverOnly, ['Host add-on (host_addon)']);
+  assert.deepEqual(result.serverOnly, ['Host add-on（host_addon）']);
 });
 
 test('reads the loader from the exported baseline and detects a different client loader', () => {
@@ -43,7 +43,7 @@ test('reads the loader from the exported baseline and detects a different client
   assert.deepEqual(compareClient(forge, log, new Map()).coreMismatch, []);
   const mismatch = compareClient(server, log, new Map());
   assert.deepEqual(mismatch.coreMismatch, ['Minecraft', '加载器']);
-  assert.ok(mismatch.versions.includes('加载器　客户端 Forge · 服务端 NeoForge'));
+  assert.ok(mismatch.versions.includes('加载器 · 客户端 Forge · 服务端 NeoForge'));
 });
 
 test('reads renamed compressed top-level JAR with multiple mod IDs and manifest version', async (t) => {

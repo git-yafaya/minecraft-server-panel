@@ -22,13 +22,13 @@
       }
       selection.removeAllRanges();
     }
-    notice('已复制入口地址');
+    notice('已复制联机地址');
   }
   function createRow(entry) {
     const el = make('div', undefined, 'route-row'), caption = make('div', undefined, 'route-caption');
     const actions = make('div', undefined, 'route-actions');
     const row = {el, name:make('strong'), provider:make('small'), address:make('code'), copy:button('复制地址'),
-      probe:button('测速'), reading:make('small', '', 'reading'), note:make('p', '', 'entry-note'),
+      probe:button('测延迟'), reading:make('small', '', 'reading'), note:make('p', '', 'entry-note'),
       abort:new AbortController(), timer:0};
     el.dataset.route = entry.id;
     row.copy.className = 'secondary'; row.probe.className = 'secondary probe';
@@ -39,6 +39,10 @@
     row.copy.onclick = () => copyAddress(row);
     row.probe.onclick = () => measure(row, true);
     return row;
+  }
+  function updateNote(row) {
+    row.note.textContent = [row.note.dataset.entry, row.reading.dataset.reason].filter(Boolean).join(' · ');
+    row.note.hidden = !row.note.textContent;
   }
   async function measure(row, force) {
     const signal = row.abort.signal;
@@ -52,21 +56,25 @@
         body:JSON.stringify({route:row.el.dataset.route, force}), signal});
       const data = await r.json();
       if (signal.aborted) return;
-      if (!r.ok) throw new Error(data.error || '未收到测速结果');
+      if (!r.ok) throw new Error(data.error || '未收到延迟检测结果，请重试');
       if (data.address !== row.address.textContent) {
         row.reading.textContent = '入口已更新';
         void load();
         return;
       }
       row.reading.dataset.state = data.online ? 'up' : 'down';
-      const title = (data.online ? '入口可达' : data.error || '入口未连通') + ' · ' + clock(data.checked);
+      row.reading.dataset.reason = data.online ? '' : data.error || '';
+      updateNote(row);
+      const title = (data.online ? '入口可达' : data.error || '检测未通过') + ' · ' + clock(data.checked);
       row.reading.title = [title, row.reading.dataset.note].filter(Boolean).join(' · ');
-      const reading = data.online ? (Number.isFinite(data.ms) ? '可达 · ' + metricNumber(data.ms, null) + ' ms' : '可达') : '未连通';
+      const reading = data.online ? (Number.isFinite(data.ms) ? '可达 · ' + metricNumber(data.ms, null) + ' ms' : '可达') : data.identityMismatch ? '入口与本服不符' : '检测未通过';
       if (row.reading.textContent !== reading) row.reading.textContent = reading;
     } catch (error) {
       if (!signal.aborted) {
         row.reading.dataset.state = '';
-        row.reading.textContent = '检测失败'; row.reading.title = error.message;
+        row.reading.textContent = '检测未通过'; row.reading.title = error.message;
+        row.reading.dataset.reason = error.message;
+        updateNote(row);
       }
     } finally {
       if (!signal.aborted) {
@@ -79,7 +87,7 @@
   function applySettings(next) {
     if (settings && next.revision <= settings.revision) return;
     settings = next;
-    setText('routes-title', next.title && next.title !== '联机入口' ? next.title : '联机地址');
+    setText('routes-title', next.title || '联机入口');
     setText('routeSettingsTitle', next.title || '联机入口');
     const probeNote = /经公网入口往返.*每分钟更新/.test(next.note) ? next.note : '';
     byId('entryNotice').textContent = probeNote ? '' : next.note;
@@ -90,19 +98,19 @@
       }
     }
     list.querySelector('.hint')?.remove();
-    if (!next.entries.length) list.append(make('p', '暂无联机入口', 'hint'));
+    if (!next.entries.length) list.append(make('p', '暂无联机入口，可在设置中添加。', 'hint'));
     next.entries.forEach((entry, i) => {
       const existing = rows.get(entry.id), row = existing || createRow(entry);
       row.address.textContent = entry.address;
       row.name.textContent = entry.name;
       row.provider.textContent = entry.provider || ''; row.provider.hidden = !entry.provider;
       const entryProbeNote = /经公网入口往返.*每分钟更新/.test(entry.note);
-      row.note.textContent = entryProbeNote ? '' : entry.note;
-      row.note.hidden = !row.note.textContent;
-      row.reading.dataset.note = (entryProbeNote ? entry.note : probeNote) || '从面板主机测速 · 每分钟更新';
+      row.note.dataset.entry = entryProbeNote ? '' : entry.note || '';
+      updateNote(row);
+      row.reading.dataset.note = ['面板主机到入口的延迟，每分钟更新', entryProbeNote ? entry.note : probeNote].filter(Boolean).join(' · ');
       row.reading.title = row.reading.dataset.note;
-      row.copy.setAttribute('aria-label', '复制' + entryLabel(entry.name) + '地址');
-      row.probe.setAttribute('aria-label', '测速' + entryLabel(entry.name));
+      row.copy.setAttribute('aria-label', '复制「' + entry.name + '」的联机地址');
+      row.probe.setAttribute('aria-label', '检测「' + entry.name + '」的延迟');
       if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] || null);
       row.probe.hidden = row.reading.hidden = !probeEnabled;
       if (!existing) { rows.set(entry.id, row); void measure(row, false); }
@@ -141,13 +149,14 @@
       let item = relayRows.get(client.id);
       if (!item) {
         item = make('li');
-        item.append(make('strong'), make('small', '', 'frp-detail'), make('span', '', 'frp-state'));
+        item.append(make('strong'), make('span', '', 'frp-state'));
         relayRows.set(client.id, item);
       }
       const bits = [];
       if (client.pids?.length) bits.push('PID ' + client.pids.join('、'));
-      if (client.externalTCP) bits.push(client.externalTCP + ' 条对外 TCP');
-      const fields = [relayName(client, i), bits.join(' · '), states[client.state] || '状态未知'];
+      if (Number.isFinite(client.externalTCP)) bits.push('对外 TCP 连接数：' + client.externalTCP);
+      item.title = bits.join(' · ');
+      const fields = [relayName(client, i), states[client.state] || '状态未知'];
       fields.forEach((value, index) => { if (item.children[index].textContent !== value) item.children[index].textContent = value; });
       if (item.lastElementChild.dataset.state !== client.state) item.lastElementChild.dataset.state = client.state;
       if (list.children[i] !== item) list.insertBefore(item, list.children[i] || null);
@@ -194,7 +203,7 @@
     const name = field.querySelector('[name=name]'), remove = field.querySelector('.remove-entry');
     const setLabel = () => {
       field.querySelector('legend').textContent = name.value.trim() || '新入口';
-      remove.setAttribute('aria-label', '移除' + (name.value.trim() || '新入口'));
+      remove.setAttribute('aria-label', '移除「' + (name.value.trim() || '新入口') + '」');
     };
     name.oninput = setLabel;
     setLabel();
@@ -235,7 +244,7 @@
   dialog.onclose = () => { if (!dialog.open) { updateEntryDirty(); byId('editEntries').focus(); } };
   byId('addEntry').onclick = () => { appendDraft({id:crypto.randomUUID()}).focus(); updateEntryDirty(); };
   byId('reloadEntries').onclick = async () => {
-    if (entryDirty() && !await confirmAction('载入最新入口设置？', '本次编辑将被服务器上的设置替换。', '放弃修改并载入', {danger:true})) return;
+    if (entryDirty() && !await confirmAction('载入最新入口设置？', '将载入最新设置，并放弃本次修改。', '放弃修改并载入', {danger:true})) return;
     if (await load()) fillEditor();
     else feedback.textContent = '读取失败，请再试一次。';
   };
@@ -246,9 +255,9 @@
     saving = true;
     dialog.querySelector('.entry-editor-body').inert = true;
     byId('closeEntries').disabled = byId('reloadEntries').disabled = byId('saveEntries').disabled = true;
-    byId('saveEntries').textContent = '正在保存…';
+    byId('saveEntries').textContent = '正在保存……';
     byId('saveEntries').setAttribute('aria-busy','true');
-    feedback.textContent = '正在保存…';
+    feedback.textContent = '正在保存……';
     try {
       const r = await panelRequest('/api/routes', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
       const result = await r.json();
@@ -288,6 +297,7 @@
       row.abort.abort();
       row.abort = new AbortController();
       row.probe.hidden = row.reading.hidden = !probeEnabled;
+      if (!probeEnabled) { delete row.reading.dataset.reason; updateNote(row); }
       row.probe.disabled = false;
       row.probe.removeAttribute('aria-busy');
       if (view && probeEnabled) void measure(row, false);

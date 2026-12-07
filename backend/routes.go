@@ -56,7 +56,7 @@ var entryID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 func gameAddress(raw, defaultPort string) (string, error) {
 	raw = strings.TrimSpace(raw)
-	problem := invalid("游戏地址请填写域名或 IP，可附端口，例如 mc.example.com:" + defaultPort)
+	problem := invalid("联机地址请填写域名或 IP，可附端口，例如 mc.example.com:" + defaultPort)
 	if raw == "" || len(raw) > 260 {
 		return "", problem
 	}
@@ -128,10 +128,10 @@ func (s *entrySettings) validate(defaultPort string) error {
 			return invalid(fmt.Sprintf("第 %d 个入口名称：%s", i+1, err))
 		}
 		if entry.Provider, err = cleanEntryText(entry.Provider, 48, false); err != nil {
-			return invalid(entry.Name + "的线路标签：" + err.Error())
+			return invalid("「" + entry.Name + "」的线路标签：" + err.Error())
 		}
 		if entry.Note, err = cleanEntryText(entry.Note, 240, false); err != nil {
-			return invalid(entry.Name + "的进服说明：" + err.Error())
+			return invalid("「" + entry.Name + "」的进服说明：" + err.Error())
 		}
 		if entry.Address, err = gameAddress(entry.Address, defaultPort); err != nil {
 			return invalid(entry.Name + "：" + err.Error())
@@ -141,7 +141,7 @@ func (s *entrySettings) validate(defaultPort string) error {
 				return invalid("未知的本机 frp 客户端")
 			}
 			if bindings[entry.Relay] {
-				return invalid("同一本机客户端只能用于识别一个玩家入口，其他入口可选「不关联」")
+				return invalid("同一本机客户端只能用于识别一个联机入口，其他入口可选「不关联」")
 			}
 			bindings[entry.Relay] = true
 		}
@@ -228,7 +228,7 @@ func (p *panel) probeEntry(id string, force bool) (object, error) {
 				return probe, nil
 			}
 		}
-		return nil, invalid("未知游戏入口")
+		return nil, invalid("未知联机入口，请刷新设置")
 	}
 	probe, e := lookup()
 	if e != nil {

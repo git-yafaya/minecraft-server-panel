@@ -110,13 +110,13 @@ function compareClient(server, log, jars) {
   const core = new Set(coreVersions.map(([id]) => id));
   for (const [id, row] of present) {
     if (core.has(id)) continue;
-    if (!Object.hasOwn(server, id)) { clientOnly.push(row.name + ' (' + id + ')'); continue; }
+    if (!Object.hasOwn(server, id)) { clientOnly.push(row.name + '（' + id + '）'); continue; }
     if (!row.version) unknown.push(id);
-    else if (row.version !== server[id].version) differences.push(id + '　客户端 ' + row.version + ' · 服务端 ' + server[id].version);
+    else if (row.version !== server[id].version) differences.push(id + ' · 客户端 ' + row.version + ' · 服务端 ' + server[id].version);
   }
   if (log.complete || jars.size) {
     for (const [id, row] of Object.entries(server)) {
-      if (!present.has(id) && !core.has(id)) serverOnly.push(row.name + ' (' + id + ')');
+      if (!present.has(id) && !core.has(id)) serverOnly.push(row.name + '（' + id + '）');
     }
   }
   const versions = [], coreMismatch = [];
@@ -125,15 +125,15 @@ function compareClient(server, log, jars) {
     if (id !== 'minecraft' && !actual) {
       const other = coreVersions.find(([key]) => key !== 'minecraft' && key !== id && (log.mods.has(key) || log.loader.has(key)));
       if (other) {
-        versions.push('加载器　客户端 ' + other[1] + ' · 服务端 ' + label);
+        versions.push('加载器 · 客户端 ' + other[1] + ' · 服务端 ' + label);
         coreMismatch.push('加载器');
         continue;
       }
     }
-    versions.push(label + '　客户端 ' + (actual || '未读到') + ' · 服务端 ' + server[id].version);
+    versions.push(label + ' · 客户端 ' + (actual || '未读到') + ' · 服务端 ' + server[id].version);
     if (actual && actual !== server[id].version) coreMismatch.push(label);
   }
-  const channels = [...log.channels].map(([id, reason]) => id + '　' + reason);
+  const channels = [...log.channels].map(([id, reason]) => id + ' · ' + reason);
   return {versions, coreMismatch, channels, differences, serverOnly, clientOnly, unknown};
 }
 
@@ -160,10 +160,10 @@ function startJoinCheck() {
     for (const {name, provider, address, note} of base.entries) {
       const item = document.createElement('li'), code = document.createElement('code');
       code.textContent = address;
-      item.append([name, provider].filter(Boolean).join(' · ') + '　', code);
+      item.append([name, provider].filter(Boolean).join(' · ') + ' · ', code);
       const copy = document.createElement('button');
       copy.type = 'button'; copy.className = 'copy-address'; copy.textContent = '复制地址';
-      copy.setAttribute('aria-label', '复制' + name + '的地址');
+      copy.setAttribute('aria-label', '复制「' + name + '」的联机地址');
       copy.onclick = () => copyText(copy,address,'复制地址',() => {
         const range = document.createRange(); range.selectNodeContents(code);
         const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
@@ -195,7 +195,7 @@ function startJoinCheck() {
     clearTimeout(copyTimers.get(el('copy')));
     el('copy').textContent = '复制检查摘要';
     if (!logFile && !files.length) { status.textContent = '请选择日志或含有顶层 JAR 的 mods 文件夹。'; return; }
-    status.textContent = '正在读取本地文件…';
+    status.textContent = '正在读取本地文件……';
     const jars = new Map(), unrecognized = [], duplicates = [];
     try {
       let logText = '';
@@ -221,10 +221,10 @@ function startJoinCheck() {
       if (run !== generation) return;
       const r = compareClient(server, log, jars);
       const scope = log.complete ? '已对照日志中 ' + log.mods.size + ' 项加载记录。' :
-        '未读到完整的客户端加载清单。' + (jars.size ? '目录识别到 ' + jars.size + ' 项顶层模组。' : '可选择本次游戏实例的 latest.log。');
+        '未读到完整的客户端加载清单。' + (jars.size ? '目录识别到 ' + jars.size + ' 项顶层模组。' : '可选择本次游戏的 latest.log。');
       let headline = r.channels.length ? '日志记录了 ' + r.channels.length + ' 个握手失败通道。' :
         r.coreMismatch.length ? r.coreMismatch.join('、') + ' 版本不同。' :
-        r.differences.length ? '有 ' + r.differences.length + ' 个同名模组版本不同。' :
+        r.differences.length ? '有 ' + r.differences.length + ' 个模组 ID 相同，但版本不同。' :
         duplicates.length ? '所选目录包含重复的模组 ID。' :
         log.complete ? '已读记录中未发现握手失败或同 ID 版本差异。' : '已完成可读取部分的检查。';
       status.textContent = headline + scope;
@@ -241,10 +241,11 @@ function startJoinCheck() {
       help.textContent = '单端模组和内置组件可以不同。遇到通道错误时，请按通道名前的模组 ID 核对双方整合包。';
       el('result').append(help);
       report = [title, headline + scope, ...r.versions, ...r.channels, ...r.differences, ...duplicates.map(id => '重复模组 ID · ' + id),
-        '仅客户端 ' + r.clientOnly.length + ' 项 · 仅服务端 ' + (log.complete ? r.serverOnly.length + ' 项' : '未核对')].join('\n');
+        '仅见于客户端清单：' + r.clientOnly.length + ' 项',
+        log.complete ? '仅见于服务端清单：' + r.serverOnly.length + ' 项' : '服务端独有项未核对'].join('\n');
       el('copy').hidden = false;
     } catch {
-      if (run === generation) { status.className = 'problem'; status.textContent = '读取失败，请重新选择游戏实例中的日志或 mods 文件夹。'; }
+      if (run === generation) { status.className = 'problem'; status.textContent = '读取失败，请重新选择本次游戏的日志或 mods 文件夹。'; }
     }
   }
   el('clientLog').onchange = el('clientMods').onchange = inspect;

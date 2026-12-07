@@ -72,16 +72,17 @@ func TestMinecraftStatusAndPublicPing(t *testing.T) {
 		t.Fatal("服名变更后沿用了旧测速结果")
 	}
 	closed := &routeProbe{addr: serveOnce("", false)}
-	if r := closed.check(true, name); r["online"] != false || r["error"] != "连接已关闭，未收到完整的游戏服回包" {
+	if r := closed.check(true, name); r["online"] != false || r["error"] != "连接已关闭，未收到完整的服务端回包" {
 		t.Fatal(r)
 	}
 	for _, conf := range []struct {
-		text string
-		echo bool
-	}{{"其他游戏服", true}, {name, false}} {
+		text     string
+		echo     bool
+		mismatch bool
+	}{{"其他游戏服", true, true}, {" ", true, false}, {name, false, false}} {
 		probe := &routeProbe{addr: serveOnce(conf.text, conf.echo)}
-		if result := probe.check(true, name); result["online"] != false {
-			t.Fatal("unexpected successful ping", conf)
+		if result := probe.check(true, name); result["online"] != false || (result["identityMismatch"] == true) != conf.mismatch {
+			t.Fatal("unexpected probe result", conf, result)
 		}
 	}
 	reply, _, e := queryGame(serveOnce(name, true), false)

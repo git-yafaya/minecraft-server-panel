@@ -161,10 +161,10 @@
     </section>
   </div>
   <section class="card dash-routes" aria-labelledby="routes-title">
-    <div class="card-head"><h3 id="routes-title">联机地址</h3>
-      <a class="ghost dash-more" href="#settings?section=routes">管理 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
+    <div class="card-head"><h3 id="routes-title">联机入口</h3>
+      <a class="ghost dash-more" href="#settings?section=routes" aria-label="管理联机入口">管理 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
     <div id="routeOverviewBody"><div id="routeListings">
-      <div id="entryList"><p class="hint">正在读取联机入口…</p></div>
+      <div id="entryList"><p class="hint">正在读取联机入口……</p></div>
       <p id="entryNotice" class="hint" hidden></p>
     </div></div>
   </section>
@@ -630,7 +630,7 @@
     <div class="entry-inputs">
       <label>入口名称<input name="name" required maxlength="40"></label>
       <label>线路标签<input name="provider" maxlength="48" placeholder="可选"></label>
-      <label class="entry-wide">游戏地址<input name="address" required maxlength="260" spellcheck="false" autocapitalize="none" placeholder="mc.example.com:25565"></label>
+      <label class="entry-wide">联机地址<input name="address" required maxlength="260" spellcheck="false" autocapitalize="none" placeholder="mc.example.com:25565"></label>
       <label>关联隧道<mc-select name="relay" aria-label="关联隧道"><option value="">不关联</option></mc-select></label>
       <label class="entry-wide">进服说明<input name="note" maxlength="240" placeholder="可选"></label>
     </div>
