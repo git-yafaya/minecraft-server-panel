@@ -161,3 +161,41 @@ class PanelSelect extends HTMLElement {
   }
 }
 customElements.define('mc-select', PanelSelect);
+
+// 两种采样图共用整数刻度；图表刷新与用户选点都从同一处同步滑块和读屏值。
+function bindSampleSlider(button, select) {
+  const track = button.appendChild(document.createElement('span'));
+  track.setAttribute('aria-hidden','true');
+  button.type = 'button';
+  button.setAttribute('role','slider');
+  button.setAttribute('aria-valuemin','0');
+  let current = 0, maximum = 0;
+  const clamp = value => Math.max(0,Math.min(maximum,Math.round(value)));
+  function drag(event) {
+    const rect = track.getBoundingClientRect();
+    if (rect.width) select(clamp(maximum * (event.clientX - rect.left) / rect.width));
+  }
+  button.onpointerdown = event => {
+    if (button.disabled || !event.isPrimary || event.button !== 0) return;
+    button.focus({preventScroll:true});
+    button.setPointerCapture(event.pointerId);
+    drag(event);
+  };
+  button.onpointermove = event => { if (button.hasPointerCapture(event.pointerId)) drag(event); };
+  button.onkeydown = event => {
+    const targets = {Home:0, End:maximum, ArrowLeft:current-1, ArrowDown:current-1,
+      ArrowRight:current+1, ArrowUp:current+1, PageDown:current-10, PageUp:current+10};
+    if (button.disabled || !Object.hasOwn(targets,event.key)) return;
+    event.preventDefault();
+    select(clamp(targets[event.key]));
+  };
+  return (value, max, label) => {
+    maximum = Math.max(0,max);
+    current = clamp(value);
+    button.disabled = !maximum;
+    button.setAttribute('aria-valuemax', String(maximum));
+    button.setAttribute('aria-valuenow', String(current));
+    button.setAttribute('aria-valuetext', label);
+    track.style.setProperty('--sample-position', (maximum ? 100 * current / maximum : 0) + '%');
+  };
+}

@@ -31,9 +31,7 @@
 .player-events .player-link { justify-self:start; padding-inline:0; text-align:start; }
 .player-events li>span,#disconnectList summary>span { color:var(--muted); text-align:end; }
 #disconnectList summary { position:relative; padding-inline-end:20px; }
-#disconnectList summary::after { content:""; position:absolute; right:4px; width:6px; height:6px; border-right:1.5px solid var(--faint); border-bottom:1.5px solid var(--faint); transform:rotate(45deg); }
-#disconnectList details[open]>summary::after { transform:rotate(225deg); }
-#disconnectList summary::-webkit-details-marker { display:none; }
+#disconnectList summary::before { position:absolute; right:4px; color:var(--faint); }
 .disconnect-raw { margin:4px 0 8px; color:var(--muted); overflow-wrap:anywhere; font:12px/1.6 var(--mono); }
 .network-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .drop-comparison { display:grid; gap:12px; min-width:0; }
@@ -51,7 +49,11 @@
 .network-hit { stroke:transparent; stroke-width:12; vector-effect:non-scaling-stroke; pointer-events:stroke; cursor:pointer; }
 .drop-times { margin-inline-start:40px; }
 .drop-scrubber { display:grid; gap:4px; }
-.drop-scrubber input,#trendPoint { width:100%; margin:0; }
+button[role=slider] { display:flex; align-items:center; width:100%; min-height:28px; padding:0 7px; border:0; background:transparent; touch-action:pan-y; }
+button[role=slider]:enabled:hover { background:transparent; }
+button[role=slider]>span { position:relative; display:block; width:100%; height:4px; background:var(--line); border-radius:4px; }
+button[role=slider]>span::after { content:""; position:absolute; left:var(--sample-position,0%); top:50%; transform:translate(-50%,-50%); width:14px; height:14px; border-radius:50%; border:1px solid var(--line); background:var(--surface); }
+@media (hover:hover) { button[role=slider]:enabled:hover>span::after { border-color:var(--input-focus); } }
 .network-warnings { display:grid; justify-items:start; gap:4px; max-height:12rem; overflow:auto; border-top:1px solid var(--line); padding-top:8px; color:var(--muted); font-size:12px; }
 
 #ops .item,.rank-player,.rank-choice,.rank-actions { display:flex; align-items:center; gap:8px; }
@@ -90,7 +92,6 @@
 .sample-controls { display:grid; gap:4px; }
 #trendReading[data-band=danger] { color:var(--danger); }
 #trendReading[data-band=caution] { color:var(--ink); }
-#trendPoint { cursor:pointer; }
 .lag-card tbody tr:has(.incident-link) { position:relative; }
 .incident-link::after { content:""; position:absolute; inset:0; }
 #incidentLines { position:relative; overflow:auto; max-height:min(48vh,30rem); padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); font:12px/1.6 var(--mono); }

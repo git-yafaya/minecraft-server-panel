@@ -87,15 +87,16 @@ function drawNetworkChart(box, data) {
     ? entryLabel(route.route) + ' · ' + (closed ? '掉线前 ' + Math.ceil((data.end - route.at) / 1000) + ' 秒确认' : trendClock.format(route.at) + ' 确认')
     : data.player.length ? '入口未识别' : '入口未记录', 'drop-route'));
   box.replaceChildren(header);
-  const range = make('input'), time = make('span'), label = make('label', undefined, 'drop-scrubber');
-  range.type = 'range'; range.min = 0; range.max = data.end - data.start; range.step = 1000;
-  range.setAttribute('aria-label', '对照采样时刻');
+  const slider = make('button'), time = make('span'), label = make('div', undefined, 'drop-scrubber');
+  slider.setAttribute('aria-label', '对照采样时刻');
+  const lastSecond = Math.floor((data.end - data.start) / 1000);
+  const updateSlider = bindSampleSlider(slider, second => selectTime(data.start + second * 1000));
   const readers = [];
   function selectTime(at) {
-    range.value = Math.round((at - data.start) / 1000) * 1000;
-    const selected = data.start + Number(range.value);
+    const second = Math.max(0, Math.min(lastSecond, Math.round((at - data.start) / 1000)));
+    const selected = data.start + second * 1000;
     time.textContent = '对照时刻 ' + trendClock.format(selected);
-    range.setAttribute('aria-valuetext', [time.textContent, ...readers.map(read => read(selected))].join('，'));
+    updateSlider(second, lastSecond, [time.textContent, ...readers.map(read => read(selected))].join('，'));
   }
   for (const [rows, key] of [[data.player, 'ms'], [data.server, 'tps']]) {
     const read = makeNetworkSeries(box, rows, key, data, selectTime);
@@ -104,9 +105,8 @@ function drawNetworkChart(box, data) {
   if (readers.length) {
     const ends = make('div', undefined, 'drop-times');
     ends.append(make('span', trendClock.format(data.start)), make('span', trendClock.format(data.end) + (closed ? ' 掉线' : '')));
-    label.append(time, range);
+    label.append(time, slider);
     box.append(ends, label, make('p', '每 ' + data.interval + ' 秒采样', 'drop-note'));
-    range.oninput = () => selectTime(data.start + Number(range.value));
     const last = data.player.findLast(row => Number.isFinite(row.ms)) || data.server.findLast(row => Number.isFinite(row.tps));
     selectTime(last.at);
   }
@@ -207,10 +207,7 @@ function pauseNetworkChart() {
   networkStatus.textContent = '已暂停跟随，后台继续采样。';
 }
 networkChart.addEventListener('pointerdown', event => {
-  if (!event.target.closest('a') && event.target.closest('svg,input[type=range]')) pauseNetworkChart();
-});
-networkChart.addEventListener('input', event => {
-  if (event.target.matches('input[type=range]')) pauseNetworkChart();
+  if (!event.target.closest('a') && event.target.closest('svg,[role=slider]')) pauseNetworkChart();
 });
 networkRefresh.onclick = () => { networkPaused = false; updatePlayerHistory(); };
 networkChart.addEventListener('focusin', pauseNetworkChart);
@@ -240,13 +237,10 @@ function updateTrendSelection() {
   const {rows, values, x, y, top, bottom, key, display} = trendScale;
   const target = selectedAt ?? trendData?.warning?.at;
   const index = target == null || !rows.length ? rows.length - 1 : nearestSample(rows, target);
-  point.max = Math.max(0, rows.length - 1);
-  point.value = Math.max(0, index);
-  point.disabled = rows.length < 2;
   byId('sampleRow').hidden = !rows.length;
   const row = rows[index], value = values[index], band = trendBand(key, value);
   const reading = row ? trendDate.format(row.at) + ' · ' + (value === null ? '无读数' : display(value)) : '—';
-  if (point.getAttribute('aria-valuetext') !== reading) point.setAttribute('aria-valuetext', reading);
+  updateTrendSlider(index, rows.length - 1, reading);
   byId('trendReading').dataset.band = band;
   setText('trendReading', reading + (band === 'danger' ? ' · 超出警戒范围' : band ? ' · 低于目标' : ''));
   trendCursor.style.display = row ? '' : 'none';
@@ -533,7 +527,7 @@ function selectSample(index) {
   selectedAt = at;
   updateTrendSelection();
 }
-point.oninput = () => selectSample(Number(point.value));
+const updateTrendSlider = bindSampleSlider(point, selectSample);
 byId('expandLog').onclick = event => {
   const button = event.currentTarget;
   button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));

@@ -260,8 +260,19 @@ function paintListControls() {
   }
   byId('listReasonRow').hidden = !banned;
   byId('listExpiryRow').hidden = !banned || active;
+  byId('listExpiry').disabled = !banned || active;
   byId('listLevelRow').hidden = listKind !== 'ops' || active;
   setText('listAdd',listKind === 'ops' ? '授予 OP' : banned ? '封禁' : '添加到白名单');
+}
+
+function parseBanExpiry(input) {
+  const local = input.trim().replace(' ', 'T');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null;
+  const date = new Date(local);
+  if (!Number.isFinite(date.getTime())) return null;
+  // 本地夏令时跳过的分钟和 2 月 30 日都会被 Date 自动进位。
+  const wallTime = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return wallTime.toISOString().slice(0,16) === local ? date.toISOString() : null;
 }
 
 async function changeGameList(action,target,button) {
@@ -271,7 +282,16 @@ async function changeGameList(action,target,button) {
   const body = {list:kind,action,target,running,revision:data.revision};
   if (action === 'add' && kind.startsWith('banned-')) {
     body.reason = byId('listReason').value.trim();
-    if (!running && byId('listExpiry').value) body.expires = new Date(byId('listExpiry').value).toISOString();
+    const field = byId('listExpiry');
+    if (!running && field.value.trim()) {
+      body.expires = parseBanExpiry(field.value);
+      if (!body.expires) {
+        setText('listFeedback','请输入有效的本地到期时间，格式为 YYYY-MM-DD HH:MM。');
+        field.setAttribute('aria-invalid','true');
+        field.focus();
+        return;
+      }
+    }
   }
   if (action === 'add' && kind === 'ops' && !running && byId('listLevel').value) body.level = Number(byId('listLevel').value);
   const verb = action === 'remove' ? (kind.startsWith('banned-') ? '解封' : '移除') : kind === 'ops' ? '授予 OP' : '封禁';
@@ -306,6 +326,11 @@ byId('listOnline').onchange = event => {
   if (event.currentTarget.value) { field.value = event.currentTarget.value; event.currentTarget.value = ''; field.focus(); }
 };
 byId('listReload').onclick = () => { setText('listFeedback',''); void readGameLists(); };
+byId('listExpiry').oninput = event => {
+  if (!event.target.hasAttribute('aria-invalid')) return;
+  event.target.removeAttribute('aria-invalid');
+  setText('listFeedback','');
+};
 byId('listForm').onsubmit = event => {
   event.preventDefault();
   if (event.currentTarget.reportValidity()) void changeGameList('add',byId('listTarget').value.trim(),byId('listAdd'));

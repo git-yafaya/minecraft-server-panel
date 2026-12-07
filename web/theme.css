@@ -19,6 +19,12 @@
   font:400 14px/1.5 var(--sans); color:var(--ink); background:var(--bg);
   font-variant-numeric:tabular-nums;
 }
+:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+:is(input:not([type=checkbox],[type=radio],[type=file]),textarea):is(:focus,:focus-visible) { outline:none; border-color:var(--input-focus); }
+summary { display:flex; gap:8px; align-items:center; list-style:none; cursor:pointer; }
+summary::-webkit-details-marker { display:none; }
+summary::before { content:""; flex:none; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
+details[open]>summary::before { transform:rotate(45deg); }
 :root[data-theme=dark] {
   color-scheme:dark; --surface-2:color-mix(in oklab,var(--surface),var(--ink) 4%); --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
   --surface:color-mix(in oklab,var(--bg),var(--ink) 5%); --line:color-mix(in oklab,var(--bg),var(--ink) 14%);

@@ -8,7 +8,7 @@
   <style>
     /* JOINCHECK_THEME */
     * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
+    [hidden] { display:none; }
     body { margin: 0; background: var(--bg); color: var(--ink); }
     main { width: min(700px, 94%); margin: clamp(20px, 6vw, 56px) auto; }
     h1 { font-size:22px; margin: 0; }
@@ -25,7 +25,7 @@
       border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer;
     }
     small { display: block; color: var(--muted); }
-    summary { font-weight: 600; cursor: pointer; }
+    summary { font-weight:600; }
     details { border-top: 1px solid var(--line); padding: 10px 0; }
     ul { padding-left: 1.3rem; margin: .5rem 0; }
     li { overflow-wrap: anywhere; }
@@ -34,7 +34,6 @@
     .copy-address { margin: 3px 0 3px 8px; padding: 3px 8px; font-size:12px; }
     .problem { color: var(--warn); }
     .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-    :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
     ::selection { background:var(--accent-soft); }
     textarea { color:var(--ink); background:var(--surface); border:1px solid var(--line); display: block; width: 100%; min-height: 8rem; margin-top: 10px; }
   </style>

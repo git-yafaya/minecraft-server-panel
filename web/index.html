@@ -303,7 +303,7 @@
         <label id="listOnlineRow" hidden>在线玩家<mc-select id="listOnline" aria-label="选择在线玩家"><option value="">选择在线玩家</option></mc-select></label>
         <label id="listLevelRow" hidden>OP 权限等级<mc-select id="listLevel" aria-label="OP 权限等级"><option value="">服务器默认</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></mc-select></label>
         <label id="listReasonRow" hidden>封禁原因<input id="listReason" maxlength="512" placeholder="可选"></label>
-        <label id="listExpiryRow" hidden>封禁到期时间<input id="listExpiry" type="datetime-local" aria-describedby="listExpiryHint"><small id="listExpiryHint">留空为永久</small></label>
+        <label id="listExpiryRow" hidden>封禁到期时间<input id="listExpiry" type="text" placeholder="YYYY-MM-DD HH:MM" aria-describedby="listExpiryHint listFeedback" autocomplete="off"><small id="listExpiryHint">本地时间，留空为永久</small></label>
       </div>
       <div class="row"><button id="listAdd" type="submit" class="primary">添加</button></div>
     </fieldset></form>
@@ -340,7 +340,7 @@
       <div id="propertyCommon" class="world-pair config-grid"></div>
       <div id="propertySwitches" class="config-switches"></div>
       <a class="ghost" id="propertyRulesLink" href="#world?section=rules" hidden>在游戏规则中修改在线设置</a>
-      <details class="world-guide" id="propertyOther"><summary class="disclosure">其他属性</summary><div id="propertyExtras" class="world-pair config-grid"></div></details>
+      <details class="world-guide" id="propertyOther"><summary>其他属性</summary><div id="propertyExtras" class="world-pair config-grid"></div></details>
     </fieldset>
     <div class="world-savebar" id="propertyBar" hidden><span id="propertyFeedback" role="status"></span><div class="row">
       <button type="button" id="propertyRestart" class="secondary" hidden>重启</button>
@@ -542,7 +542,7 @@
     </figure>
     <div class="sample-controls" id="sampleRow">
       <div class="sample-row"><label for="trendPoint">查看采样</label><output id="trendReading" for="trendPoint">—</output></div>
-      <input type="range" id="trendPoint" min="0" max="0" value="0" step="1" disabled>
+      <button type="button" role="slider" id="trendPoint" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" disabled></button>
     </div>
     <p class="hint" id="trendStatus" role="status"></p>
   </section>
@@ -578,7 +578,7 @@
 <div><dt>整合包</dt><dd id="bindingPack">—</dd></div>
 <div><dt>整合包版本</dt><dd id="bindingPackVersion">—</dd></div>
 <div class=wide><dt>服务端目录</dt><dd><button type="button" class="ghost copy-path" id="bindingDir">—</button></dd></div>
-</dl><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary class="disclosure">功能支持</summary><dl id="featureSupport"></dl></details></section><section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
+</dl><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><dl id="featureSupport"></dl></details></section><section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
   <div class="card-head"><h3 id="routeSettingsTitle">联机入口</h3>
     <button type="button" id="editEntries" class="secondary" aria-haspopup="dialog" disabled>编辑入口</button></div>
   <div id="routeSettingsBody"></div>

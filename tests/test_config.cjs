@@ -60,3 +60,11 @@ test('Java 属性草稿只提交改动值，开关与显式清空按文件值序
   `, ctx);
   assert.deepEqual(JSON.parse(changes), {motd:'新的公告',pvp:'false','rcon.password':''});
 });
+
+test('封禁到期时间保留本地分钟，并拒绝无效日期和时刻', () => {
+  const {ctx} = editor('java');
+  assert.equal(ctx.parseBanExpiry('2028-02-29 04:00'),new Date(2028,1,29,4).toISOString());
+  for (const value of ['2026-02-29 04:00','2028-04-31 09:00','2026-02-28 24:00','04:00','2026-12-30']) {
+    assert.equal(ctx.parseBanExpiry(value),null);
+  }
+});
