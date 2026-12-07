@@ -38,9 +38,10 @@ function parseConsoleLine(raw, previousSeverity = '') {
   return {raw, text, time, severity, message, activity};
 }
 
-function filteredConsoleLines(rows, level, search) {
+function filteredConsoleLines(rows, level, search, includeCollection = false) {
   const query = search.trim().toLowerCase();
-  return rows.filter(row => (!level || row.severity === level) && (!query || row.text.toLowerCase().includes(query)));
+  return rows.filter(row => (includeCollection || !row.collection) &&
+    (!level || row.severity === level) && (!query || row.text.toLowerCase().includes(query)));
 }
 
 function escapeSearch(query) {
@@ -56,6 +57,7 @@ function createConsoleEntry(row, pattern) {
     const hits = [time, severity, message].map(part => highlight(part, pattern));
     if (!hits.includes(true)) { message.textContent = row.text; highlight(message, pattern); }
   }
+  if (row.collection) message.prepend(make('span', '面板采集', 'collection-label'));
   el.title = row.text;
   el.append(time, severity, message);
   return el;

@@ -3,6 +3,8 @@ const byId = id => document.getElementById(id);
 const entryLabel = name => name.endsWith('入口') ? name : name + '入口';
 const lines = byId('lines');
 const follow = byId('follow');
+const showCollection = byId('showCollection'), collectionKey = 'mc-panel.showCollection';
+try { showCollection.checked = localStorage.getItem(collectionKey) === '1'; } catch { showCollection.checked = false; }
 const search = byId('search');
 const level = byId('level');
 const command = byId('command');
@@ -82,14 +84,15 @@ function guardEditor(dialog, close, isDirty, isSaving) {
   dialog.oncancel = event => { event.preventDefault(); void requestClose(); };
 }
 
-function appendLog(raw) {
+function appendLog(raw, collection) {
   const row = parseConsoleLine(raw, lastSeverity);
+  row.collection = collection;
   lastSeverity = row.severity;
   return row;
 }
 
 let pausedEntries = null, logQuery = '', searchTimer, programmedTop = null;
-let drawnSearch, drawnLevel;
+let drawnSearch, drawnLevel, drawnCollection;
 const drawnLogRows = new Map();
 function logFollow(enabled) {
   follow.checked = enabled;
@@ -119,18 +122,19 @@ function highlight(element, pattern) {
 }
 function drawLog() {
   if (byId('workspace').dataset.view !== 'console') return;
-  const source = pausedEntries || entries, matched = filteredConsoleLines(source, level.value, logQuery);
+  const source = pausedEntries || entries, matched = filteredConsoleLines(source, level.value, logQuery, showCollection.checked);
   const shown = matched.filter(row => row.text || !row.raw);
   const filtered = Boolean(logQuery || level.value);
   setText('logCount', (filtered ? shown.length + ' / ' : '') + (source.length === 400 ? '最近 ' : '') + (filtered ? source.length : shown.length) + ' 行');
   byId('resetLog').hidden = !(search.value || level.value);
   byId('exportLog').disabled = !matched.length;
   const oldScroll = lines.scrollTop;
-  if (drawnSearch !== logQuery || drawnLevel !== level.value) {
+  if (drawnSearch !== logQuery || drawnLevel !== level.value || drawnCollection !== showCollection.checked) {
     lines.replaceChildren();
     drawnLogRows.clear();
     drawnSearch = logQuery;
     drawnLevel = level.value;
+    drawnCollection = showCollection.checked;
   }
   // 同一筛选下日志只会从开头淘汰、从末尾追加，仍可见的行继续复用节点。
   const retained = new Set(shown);
@@ -157,7 +161,7 @@ function drawLog() {
 }
 
 byId('exportLog').onclick = () => {
-  const shown = filteredConsoleLines(pausedEntries || entries, level.value, logQuery);
+  const shown = filteredConsoleLines(pausedEntries || entries, level.value, logQuery, showCollection.checked);
   if (!shown.length) return;
   const blob = new Blob([shown.map(row => row.raw).join('\n') + '\n'], {type:'text/plain;charset=utf-8'});
   const url = URL.createObjectURL(blob);
@@ -171,6 +175,12 @@ byId('exportLog').onclick = () => {
 };
 
 let pollTimer, polling = false, pollAgain = false;
+let cursorIncludesCollection = false;
+showCollection.onchange = () => {
+  try { localStorage.setItem(collectionKey, showCollection.checked ? '1' : '0'); } catch { /* 当前窗口仍保留选择。 */ }
+  drawLog();
+  refreshState();
+};
 function refreshState() {
   if (polling) pollAgain = true;
   else void poll();
@@ -183,7 +193,10 @@ async function poll() {
   try {
     const view = byId('workspace').dataset.view;
     const wantDisconnects = wantsPlayerDisconnects(), wantAccess = wantsPlayerPermissions();
-    const params = new URLSearchParams({cursor, access:wantAccess ? '1' : '0'});
+    const includeCollection = view === 'console' && showCollection.checked;
+    const changedLogMode = includeCollection !== cursorIncludesCollection;
+    const params = new URLSearchParams({cursor:changedLogMode ? '' : cursor, access:wantAccess ? '1' : '0'});
+    if (includeCollection) params.set('includeCollection','1');
     if (view === 'overview') params.set('nextSchedule','1');
     if (wantDisconnects) params.set('disconnects','1');
     if (wantsPlayerSessions()) params.set('sessions','1');
@@ -219,14 +232,17 @@ async function poll() {
     if (log.reset || log.lines.length) {
       trackLogScroll();
       if (log.reset) { entries = []; lastSeverity = ''; }
-      entries = entries.concat(log.lines.map(appendLog)).slice(-400);
-      if (follow.checked) drawLog();
+      const collection = new Set(log.collection);
+      entries = entries.concat(log.lines.map((raw, i) => appendLog(raw, collection.has(i)))).slice(-400);
+      if (changedLogMode && pausedEntries && view === 'console') pausedEntries = entries;
+      if (follow.checked || changedLogMode) drawLog();
     }
     drawActivity();
     drawDashboard(data, entries);
     window.paintAddonControls?.();
     window.paintListControls?.();
     cursor = log.cursor;
+    cursorIncludesCollection = includeCollection;
   } catch (error) {
     if (revision !== actionRevision || !hasPanelInstance()) return;
     connected = false;

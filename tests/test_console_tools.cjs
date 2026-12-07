@@ -43,6 +43,17 @@ test('a player name fills a single literal command argument', () => {
   assert.equal(fillPlayerTarget(template, 'A"B'), 'data get entity "A\\"B" Health');
 });
 
+test('采集开关按行标记过滤显示与导出，手动查询的同文回执继续可见', () => {
+  for (const name of ['paper-1.21.1-133-ticks', 'fabric-0.20.1-tick-query']) {
+    const raw = fs.readFileSync(path.join(__dirname, '..', 'backend', 'testdata', name + '.log'), 'utf8').trimEnd().split('\n');
+    const collected = raw.map(line => ({...parseConsoleLine(line), collection:true}));
+    const manual = raw.map(line => parseConsoleLine(line));
+    const rows = [...collected, ...manual];
+    assert.deepEqual(Array.from(filteredConsoleLines(rows, '', '')), manual);
+    assert.deepEqual(Array.from(filteredConsoleLines(rows, '', '', true)), rows);
+  }
+});
+
 test('Velocity 与 Nukkit 终端日志按可见文字搜索，并保留原始导出行', () => {
   const velocity = '> [23:17:52 INFO]: \x1b[1m\x1b[36mVelocity \x1b[0m\x1b[36m3.4.0-SNAPSHOT (git-30227934-b563)\x1b[0m';
   const nukkit = '> > \r  \r\x1b[36m23:17:57\x1b[m [\x1b[m\x1b[34mINFO \x1b[m\x1b[m] There are 0/20 players online:';

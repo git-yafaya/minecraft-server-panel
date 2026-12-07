@@ -107,7 +107,7 @@ function dashboardUptime(seconds) {
   function drawLogs() {
     if (lastLogs === logs) return;
     lastLogs = logs;
-    const recent = logs.filter(row => row.text || !row.raw).slice(-8);
+    const recent = logs.filter(row => !row.collection && (row.text || !row.raw)).slice(-8);
     const keep = new Set(recent);
     for (const [row, node] of logNodes) {
       if (!keep.has(row)) { node.remove(); logNodes.delete(row); }

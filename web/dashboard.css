@@ -101,6 +101,7 @@
 .console-search #search { width:100%; padding-inline-start:32px; }
 .console-actions { display:flex; align-items:center; gap:8px; margin-inline-start:auto; }
 .follow-field { cursor:pointer; display:inline-flex; align-items:center; gap:6px; min-height:32px; font-size:13px; color:var(--muted); }
+.collection-field { white-space:nowrap; }
 #resetLog { font-size:12px; }
 .console-layout { display:flex; flex:1; gap:16px; min-height:0; }
 .terminal { --term-muted:color-mix(in oklab,var(--terminal-ink) 62%,var(--terminal)); --term-line:color-mix(in oklab,var(--terminal),var(--terminal-ink) 16%); --term-field:color-mix(in oklab,var(--terminal),var(--terminal-ink) 6%); display:flex; flex-direction:column; flex:1; min-width:0; min-height:0; color:var(--terminal-ink); background:var(--terminal); border:1px solid var(--term-line); border-radius:12px; overflow:hidden; color-scheme:dark; }
@@ -118,6 +119,7 @@
 #lines :is(b.error,b.fatal) { color:color-mix(in oklab,var(--danger),var(--terminal-ink) 24%); }
 #lines :is(b.trace,b.debug),.terminal .logempty { color:var(--term-muted); }
 #lines .message { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+#lines .collection-label { color:var(--term-muted); margin-inline-end:8px; }
 #lines mark { color:var(--terminal); background:color-mix(in oklab,var(--warn),var(--terminal-ink) 45%); }
 #logBottom { position:absolute; bottom:12px; inset-inline-end:16px; }
 .command-form { flex:none; display:flex; align-items:center; gap:8px; padding:8px 12px; border-top:1px solid var(--term-line); }
@@ -159,6 +161,7 @@
   .console-actions button { padding:0 8px; }
   .log-levels { grid-column:1/-1; grid-row:2; justify-self:start; }
   #resetLog { grid-column:2; grid-row:2; justify-self:end; }
+  .collection-field { grid-column:1/-1; justify-self:start; }
 }
 @media (max-width:650px) {
   .dash-status { gap:12px; }

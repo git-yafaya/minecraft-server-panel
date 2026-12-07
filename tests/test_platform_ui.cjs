@@ -219,3 +219,31 @@ test('Paper 和 Fabric 的命令通过相同发送入口进入上下键历史，
     assert.equal(reloads,1); assert.equal(ctx.hasPanelInstance(),false);
   }
 });
+
+test('控制台记住采集开关，导出的原文跟随当前选择', async () => {
+  const saved = new Map();
+  function openConsole() {
+    const p = page('paper');
+    p.ctx.localStorage = {getItem:k => saved.get(k), setItem:(k,v) => saved.set(k,v)};
+    p.ctx.document.hidden = true;
+    p.load('console_tools','app');
+    return p;
+  }
+  const {ctx, byId, run} = openConsole();
+  let exported;
+  ctx.Blob = Blob;
+  ctx.URL = {createObjectURL:blob => { exported = blob; return 'blob:test'; }};
+  ctx.document.body = {append() {}};
+  ctx.document.createElement = () => ({click() {}, remove() {}});
+  ctx.raw = fs.readFileSync(require.resolve('../backend/testdata/paper-1.21.1-133-ticks.log'),'utf8').split('\n')[0];
+  run('entries = [appendLog(raw, true), appendLog(raw, false)]');
+  const toggle = byId('showCollection');
+  assert.equal(toggle.checked,false);
+  byId('exportLog').onclick();
+  assert.equal(await exported.text(),ctx.raw + '\n');
+  toggle.checked = true;
+  toggle.onchange();
+  assert.equal(openConsole().byId('showCollection').checked,true);
+  byId('exportLog').onclick();
+  assert.equal(await exported.text(),(ctx.raw + '\n').repeat(2));
+});
