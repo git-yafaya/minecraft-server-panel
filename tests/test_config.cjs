@@ -115,7 +115,7 @@ test('两版服务端属性完整显示中文和原键，未知键单独显示�
       assert.equal(field['aria-label'],caption || key);
       assert.equal(field['aria-description'],caption ? key : undefined);
       if (key === known) assert.equal(field.type,'text');
-      if (key === 'server-port') assert.equal(caption,edition === 'java' ? '服务端端口' : 'IPv4 端口');
+      if (key === 'server-port') assert.equal(caption,'服务端端口');
       if (key === 'online-mode') assert.equal(caption,edition === 'java' ? '在线验证' : 'Xbox 身份验证');
       if ([unknown,foreign,'constructor'].includes(key)) assert.equal(caption,undefined);
       if (key === secret) {
