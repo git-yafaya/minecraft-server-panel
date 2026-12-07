@@ -15,8 +15,10 @@ case $target in
   windows) platform=Windows; binary=mc-panel.exe ;;
   *) echo "暂不支持为 $target 构建发行包" >&2; exit 1 ;;
 esac
-mkdir -p dist
-stage=$(mktemp -d "$PWD/dist/.package.XXXXXX")
+output=${1:-dist}
+mkdir -p -- "$output"
+output=$(cd -- "$output" && pwd)
+stage=$(mktemp -d "$output/.package.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 folder="$stage/MC-Server-Panel"
 mkdir -p "$folder/可选桥接" "$folder/licenses"
@@ -42,8 +44,10 @@ install -m 644 "$yaml_dir/NOTICE" "$folder/licenses/yaml-NOTICE.txt"
 archive="MC-Server-Panel-$platform-$arch.zip"
 if [[ $(uname -s) == Darwin ]]; then
   LC_ALL=en_US.UTF-8 /usr/bin/tar --format zip --no-mac-metadata -cf "$stage/$archive" -C "$stage" MC-Server-Panel
+elif [[ ${OS:-} == Windows_NT ]]; then
+  (cd "$stage" && powershell.exe -NoProfile -NonInteractive -Command "Compress-Archive -LiteralPath MC-Server-Panel -DestinationPath '$archive' -ErrorAction Stop")
 else
   (cd "$stage" && zip -qr "$archive" MC-Server-Panel)
 fi
-mv -f -- "$stage/$archive" "dist/$archive"
-echo "$PWD/dist/$archive"
+mv -f -- "$stage/$archive" "$output/$archive"
+echo "$output/$archive"

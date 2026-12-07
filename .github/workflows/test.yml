@@ -19,6 +19,4 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...
-      - if: runner.os == 'macOS'
-        run: bash scripts/package-macos.sh
       - run: node --test tests/test_*.cjs

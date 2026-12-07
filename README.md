@@ -78,7 +78,9 @@ go build -o .build/mc-panel ./backend
 ./.build/mc-panel -manage -open
 ```
 
-在 Bash 运行 `bash scripts/package.sh` 可生成当前平台的 `dist/MC-Server-Panel-<系统>-<架构>.zip`。macOS 也可运行 `bash scripts/package-macos.sh`。开发验证使用 `go test -race ./...`、`go vet ./...` 和 `node --test tests/test_*.cjs`。Node 测试同时扫描 `web/` 的设计规范。设置 `MC_PANEL_SKIP_BROWSER_TESTS=1` 可跳过真实浏览器交互。测试使用临时服务端，分发包测试使用独立的端口和设置目录。
+在 Bash 运行 `bash scripts/package.sh` 可生成当前平台的 `dist/MC-Server-Panel-<系统>-<架构>.zip`。可传入输出目录，macOS 也可使用 `bash scripts/package-macos.sh`。Windows 在 Git Bash 中构建和测试。
+
+开发验证使用 `go test -race ./...`、`go vet ./...` 和 `node --test tests/test_*.cjs`。Node 测试会扫描 `web/` 的设计规范，并在临时目录用当前源码打包，通过包内启动器验证独立端口上的临时服务端。测试覆盖指定 `MC_PANEL_HOME` 和使用系统默认目录两种情况。验收已有 ZIP 时，将 `MC_PANEL_TEST_ARCHIVE` 设为文件路径。设置 `MC_PANEL_SKIP_BROWSER_TESTS=1` 可跳过真实浏览器交互。
 
 玩家网络采集使用整合包自带的 KubeJS。重新部署时，把 `bridges/player_network.js` 复制到服务端的 `kubejs/server_scripts/panel_player_network.js`，再在控制台执行 `kubejs reload server-scripts`。玩家和规则采集文件分别为 `local/panel-player-network.json` 和 `local/panel-world-rules.json`，超过 15 秒自动回退到服务端提供的在线名单。
 

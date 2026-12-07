@@ -2,7 +2,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const {existsSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
@@ -10,13 +9,9 @@ const {execFile, spawn} = require('node:child_process');
 const exec = require('node:util').promisify(execFile);
 const delay = require('node:timers/promises').setTimeout;
 
-const platform = {darwin:'macOS', linux:'Linux', win32:'Windows'}[process.platform];
-const arch = process.arch === 'x64' ? 'amd64' : process.arch;
-const archive = process.env.MC_PANEL_TEST_ARCHIVE || path.join(__dirname, '..', 'dist', 'MC-Server-Panel-' + platform + '-' + arch + '.zip');
-
-async function freePort() {
+async function freePort(preferred = 0) {
   const server = net.createServer();
-  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve, reject) => server.once('error', reject).listen(preferred, '127.0.0.1', resolve));
   const port = server.address().port;
   await new Promise(resolve => server.close(resolve));
   return port;
@@ -31,16 +26,36 @@ async function waitFor(check, message) {
   assert.fail(message);
 }
 
-test('分发包首次接入、同窗口换服、退出后重开，保留各服数据', {
-  skip: !existsSync(archive) ? '请先构建本机架构的发行包' : false
-}, async t => {
+test('分发包首次接入、同窗口换服、退出后重开，按自定义和系统默认目录保存各服数据', async t => {
   const tmp = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'mc-panel-release-')));
   const dir = path.join(tmp, 'MC-Server-Panel');
-  const port = Number(process.env.MC_PANEL_TEST_PORT) || await freePort();
+  let child, running = false;
+  t.after(async () => {
+    try { await stop(); }
+    finally { await fs.rm(tmp, {recursive:true, force:true}); }
+  });
+
+  const mac = process.platform === 'darwin', windows = process.platform === 'win32';
+  let archive = process.env.MC_PANEL_TEST_ARCHIVE;
+  if (!archive) {
+    const script = mac ? 'scripts/package-macos.sh' : 'scripts/package.sh';
+    const {stdout} = await exec('bash', [script, tmp.split(path.sep).join('/')], {cwd:path.join(__dirname, '..')});
+    archive = path.join(tmp, path.basename(stdout.trim()));
+  }
+  if (mac) await exec('/usr/bin/ditto', ['-x', '-k', archive, tmp]);
+  else if (windows) await exec(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', tmp]);
+  else await exec('unzip', ['-q', archive, '-d', tmp]);
+
+  const port = await freePort(Number(process.env.MC_PANEL_TEST_PORT) || 0);
   const url = 'http://127.0.0.1:' + port;
-  const env = {...process.env, MC_PANEL_HOME:path.join(tmp, '设置'), MC_PANEL_PORT:String(port),
+  const home = path.join(tmp, '用户'), customHome = path.join(tmp, '设置');
+  const inherited = windows ? Object.fromEntries(Object.entries(process.env).map(([key, value]) => [key.toUpperCase(), value])) : process.env;
+  const env = {...inherited, HOME:home, USERPROFILE:home, XDG_CONFIG_HOME:path.join(home, 'xdg'),
+    APPDATA:path.join(home, 'Roaming'), LOCALAPPDATA:path.join(home, 'Local'),
+    MC_PANEL_HOME:customHome, MC_PANEL_PORT:String(port),
     MC_PANEL_NO_OPEN:'1', SCREENDIR:path.join(tmp, 'screens')};
   delete env.MC_PANEL_BINARY;
+  await fs.mkdir(home, {mode:0o700});
   await fs.mkdir(env.SCREENDIR, {mode:0o700});
   const get = async route => {
     const response = await fetch(url + route, {signal:AbortSignal.timeout(3000)});
@@ -57,10 +72,8 @@ test('分发包首次接入、同窗口换服、退出后重开，保留各服�
     return data;
   };
 
-  const mac = process.platform === 'darwin', windows = process.platform === 'win32';
   const launcher = windows ? 'powershell.exe' : path.join(dir, mac ? '启动面板.command' : 'start-panel.sh');
   const launchArgs = windows ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'start-panel.ps1')] : [];
-  let child, running = false;
   async function start() {
     if (mac) await exec(launcher, [], {env});
     else {
@@ -100,14 +113,6 @@ test('分发包首次接入、同窗口换服、退出后重开，保留各服�
     assert.equal(result.searchParams.get('setup'), '1');
     assert.equal(result.searchParams.get('dir'), game);
   }
-  t.after(async () => {
-    try { await stop(); }
-    finally { await fs.rm(tmp, {recursive:true, force:true}); }
-  });
-  if (mac) await exec('/usr/bin/ditto', ['-x', '-k', archive, tmp]);
-  else if (windows) await exec('tar.exe', ['-xf', archive, '-C', tmp]);
-  else await exec('unzip', ['-q', archive, '-d', tmp]);
-
   const first = path.join(tmp, '第一份 # 服务端'), second = path.join(tmp, '第二份 服务端');
   const entry = windows ? 'start.cmd' : 'start.sh';
   for (const game of [first, second]) {
@@ -117,7 +122,7 @@ test('分发包首次接入、同窗口换服、退出后重开，保留各服�
     await fs.writeFile(path.join(game, 'server.properties'),
       'level-name=world\nserver-port=' + await freePort() + '\n');
   }
-  async function confirm(game, name, active) {
+  async function confirm(game, name, active, panelHome = customHome) {
     const profile = await request('/api/instances/inspect', {dir:game}, active);
     assert.equal(profile.confirmed, false);
     assert.equal(profile.entry, entry);
@@ -126,7 +131,9 @@ test('分发包首次接入、同窗口换服、退出后重开，保留各服�
     assert.equal(selected.active, game);
     const binding = await get('/api/binding');
     assert.equal(binding.game, game);
-    assert.equal(path.dirname(path.dirname(binding.database)), path.join(env.MC_PANEL_HOME, 'history'));
+    assert.equal(path.dirname(path.dirname(binding.database)), path.join(panelHome, 'history'));
+    assert.equal(path.basename(binding.database), 'performance.sqlite3');
+    assert.ok((await fs.stat(binding.database)).isFile());
     assert.equal(binding.backups, path.join(game, '.mc-panel', '存档恢复点'));
   }
 
@@ -185,4 +192,14 @@ test('分发包首次接入、同窗口换服、退出后重开，保留各服�
   assert.deepEqual((await get('/api/instances')).recent,[]);
   assert.equal((await request('/api/instances/inspect',{dir:first},'')).confirmed,false);
 
+  await stop();
+  delete env.MC_PANEL_HOME;
+  const defaultHome = {
+    darwin:path.join(home, 'Library', 'Application Support', 'MC Server Panel'),
+    linux:path.join(env.XDG_CONFIG_HOME, 'mc-panel'),
+    win32:path.join(env.LOCALAPPDATA, 'MC Server Panel')
+  }[process.platform];
+  await start();
+  assert.equal((await get('/api/binding')).game, '');
+  await confirm(first, '系统默认目录', '', defaultHome);
 });
