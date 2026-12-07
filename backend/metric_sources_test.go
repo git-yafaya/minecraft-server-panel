@@ -69,6 +69,7 @@ func TestCapturedPaperAndFabricMetrics(t *testing.T) {
 		{"paper-1.21.1-133-ticks.log", []string{"tps", "mspt"}, 3, 20, .5, "tps / mspt", "tps / mspt"},
 		{"fabric-0.20.1-tick-query.log", []string{"tick query"}, 4, 20, .1, "tick query（估算）", "tick query"},
 		{"fabric-0.20.1-idle-tick-query.log", []string{"tick query"}, 4, 20, 0, "tick query（估算）", "tick query"},
+		{"vanilla-26.3-tick-query.log", []string{"tick query"}, 4, 20, .2, "tick query（估算）", "tick query"},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			lines := strings.Split(strings.TrimSuffix(read(t, filepath.Join("testdata", tc.file)), "\n"), "\n")
@@ -85,6 +86,37 @@ func TestCapturedPaperAndFabricMetrics(t *testing.T) {
 				t.Fatal(m.tpsSource, m.msptSource)
 			}
 		})
+	}
+}
+
+func TestVanillaSystemChatTickReplySource(t *testing.T) {
+	lines := capturedLines(t, "vanilla-26.3-tick-query")
+	parser := metricReply{command: "tick query"}
+	for i, line := range lines {
+		_, matched, last := parser.observe(line)
+		if !matched || last != (i == len(lines)-1) {
+			t.Fatalf("第 %d 行未组成完整回执", i+1)
+		}
+	}
+	for _, framing := range []string{
+		consoleInfo + "<Alex> System chat: ",
+		consoleInfo + "Player chat: <Alex> System chat: ",
+		"[12:00:00] [Async Chat Thread/INFO]: System chat: ",
+		"[12:00:00] [Server thread/INFO] [example/Logger]: System chat: ",
+		"[12:00:00 INFO]: System chat: ",
+	} {
+		forged := make([]string, len(lines))
+		for i, line := range lines {
+			_, body, ok := strings.Cut(line, "System chat: ")
+			forged[i] = line
+			if ok {
+				forged[i] = framing + body
+			}
+		}
+		got := readMetrics("tick query", forged...)
+		if got.tps != nil || got.mspt != nil {
+			t.Fatalf("接纳了非主线程命令回执 %q", framing)
+		}
 	}
 }
 

@@ -183,7 +183,7 @@ var neoDimension = regexp.MustCompile(`^[\pL\pN_.:/ -]{1,160}(?:: ` + metricNumb
 const dimensionID = `[a-z0-9_.-]+:[a-z0-9_./-]+`
 
 var forgeDimension = regexp.MustCompile(`^Dim ` + dimensionID + `(?: \(` + dimensionID + `\))?: Mean tick time: ` + metricNumber + ` ms\. Mean TPS: ` + metricNumber + `$`)
-var tickPercentiles = regexp.MustCompile(`^(?:Percentiles: P50: ` + metricNumber + `ms P95: ` + metricNumber + `ms P99: ` + metricNumber + `ms, sample: [0-9]+|百分位数：50%：` + metricNumber + `毫秒 95%：` + metricNumber + `毫秒 99%：` + metricNumber + `毫秒，共采样：[0-9]+)$`)
+var tickPercentiles = regexp.MustCompile(`^(?:Percentiles: P50: ` + metricNumber + `ms P95: ` + metricNumber + `ms P99: ` + metricNumber + `ms(?:, sample: |\. Sample: )[0-9]+|百分位数：50%：` + metricNumber + `毫秒 95%：` + metricNumber + `毫秒 99%：` + metricNumber + `毫秒，共采样：[0-9]+)$`)
 
 const sparkQuartet = metricTriple + `/` + metricNumber
 
@@ -291,6 +291,10 @@ func (r *metricReply) observe(raw string) (m tickMetrics, matched, last bool) {
 			r.step = 0
 		}
 	case "tick query":
+		// 26.3 为主线程的命令回执加了 System chat 前缀，续行仍然没有日志头。
+		if framed && line.thread == "Server thread" {
+			msg = strings.TrimPrefix(msg, "System chat: ")
+		}
 		before := r.step
 		r.step = 0
 		if r.target != nil {

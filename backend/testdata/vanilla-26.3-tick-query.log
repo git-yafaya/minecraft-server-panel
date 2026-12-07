@@ -1,0 +1,4 @@
+[18:59:07] [Server thread/INFO]: System chat: The game is running normally
+[18:59:07] [Server thread/INFO]: System chat: Target tick rate: 20.0 per second.
+Average time per tick: 0.2ms (Target: 50.0ms)
+[18:59:07] [Server thread/INFO]: System chat: Percentiles: P50: 0.1ms P95: 0.4ms P99: 0.9ms. Sample: 100
