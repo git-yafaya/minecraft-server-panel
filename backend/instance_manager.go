@@ -60,6 +60,7 @@ func (s *managedPanel) hasWork() bool {
 }
 
 type instanceManager struct {
+	provision                                         *provisionJob
 	mu                                                sync.RWMutex
 	ctx                                               context.Context
 	port                                              int
@@ -184,8 +185,8 @@ func (m *instanceManager) activate(profile instanceProfile, edited bool) error {
 		return err
 	}
 	if changedEntry {
-		g.panelHome = m.store.home
 		s.stopCollection()
+		g.panelHome = m.store.home
 		s.control = g
 		s.observed = observedGame{}
 		_, s.gamePort, _ = net.SplitHostPort(g.address)
@@ -338,7 +339,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 				recent[i].Identity = m.menuIdentity(record)
 			}
 		}
-		data := object{"active": m.active, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "canReveal": runtime.GOOS == "darwin", "states": states, "version": panelVersion}
+		data := object{"active": m.active, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "canProvision": canProvision, "canReveal": runtime.GOOS == "darwin", "states": states, "version": panelVersion}
 		if session := m.sessions[m.active]; session != nil {
 			data["database"] = session.database
 		}
@@ -447,6 +448,14 @@ func (m *instanceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !panelRequest(w, r, m.port) {
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/provision/") {
+		if !canProvision {
+			panelError(w, 400, "新建服务端和 Java 管理支持 Apple Silicon Mac")
+			return
+		}
+		m.provisionRequest(w, r)
+		return
+	}
 	if r.URL.Path == "/api/instances" || strings.HasPrefix(r.URL.Path, "/api/instances/") {
 		m.instanceRequest(w, r)
 		return
@@ -455,7 +464,7 @@ func (m *instanceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer m.mu.RUnlock()
 	s := m.sessions[m.active]
 	if r.Method == http.MethodGet && r.URL.Path == "/api/binding" {
-		ok := true
+		ok := m.provision == nil || m.provision.snapshot().Status != "running"
 		for _, session := range m.sessions {
 			if session.hasWork() {
 				ok = false
@@ -519,6 +528,9 @@ func serveInstances(port int, initial, db, backups, config string, openPage bool
 		initial = real
 	}
 	m := &instanceManager{ctx: ctx, port: port, initial: initial, initialDB: db, initialBackups: backups, initialConfig: config, store: store, sessions: map[string]*managedPanel{}, picker: pickerCommand(), picking: make(chan struct{}, 1)}
+	if err := m.recoverStage(); err != nil {
+		log.Printf("上次创建的暂存目录未能清理：%v", err)
+	}
 	if remembered != "" {
 		if profile, e := m.inspectDir(remembered); e == nil && profile.Confirmed {
 			if e = m.activate(profile, false); e != nil {
@@ -546,6 +558,9 @@ func serveInstances(port int, initial, db, backups, config string, openPage bool
 	err = servePanelHTTP(ctx, stop, listener, m, openPage, suffix)
 	stop()
 	<-cleanupDone
+	if j := m.provision; j != nil {
+		<-j.done
+	}
 	for _, s := range m.sessions {
 		s.close()
 	}
