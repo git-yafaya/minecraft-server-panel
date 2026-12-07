@@ -164,6 +164,7 @@ async function loadDisconnectChart(box, at, name) {
 
 const networkChart = byId('networkChart'), networkStatus = byId('networkStatus'), networkRefresh = byId('networkRefresh');
 let networkUrl = '', networkChartKey, paintNetworkChart, networkTimer, networkRequest, networkPaused = false;
+let animateNetworkWindow = false;
 
 async function updatePlayerHistory() {
   clearTimeout(networkTimer);
@@ -176,7 +177,8 @@ async function updatePlayerHistory() {
   const url = '/api/player-history?' + new URLSearchParams({name, minutes});
   if (url !== networkUrl) {
     const title = byId('networkTitle');
-    if (networkUrl === '' || title.dataset.player !== name) title.focus({preventScroll:true});
+    animateNetworkWindow = networkUrl !== '' && title.dataset.player === name;
+    if (!animateNetworkWindow) title.focus({preventScroll:true});
     title.dataset.player = name;
     networkUrl = url;
     networkChartKey = null;
@@ -201,6 +203,10 @@ async function updatePlayerHistory() {
       networkChartKey = key;
     }
     networkChart.hidden = false;
+    if (animateNetworkWindow) {
+      animateNetworkWindow = false;
+      enterSegment(networkChart);
+    }
     const last = data.player.at(-1);
     if (data.closedAt !== null) {
       putMonitorText(networkStatus, '已断开，重连后更新');

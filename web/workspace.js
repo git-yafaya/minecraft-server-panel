@@ -112,6 +112,33 @@ window.addEventListener('storage', event => {
 paintTheme();
 
 const groups = [...document.querySelectorAll('.segments,.view-nav')];
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const segmentTimers = new Map();
+function clearSegment(pane) {
+  clearTimeout(segmentTimers.get(pane));
+  segmentTimers.delete(pane);
+  delete pane.dataset.segmentEnter;
+}
+function enterSegment(pane) {
+  clearSegment(pane);
+  if (!root.hasAttribute('data-motion') || reducedMotion.matches || !pane.getClientRects().length) return;
+  pane.dataset.segmentEnter = '';
+  const animation = pane.getAnimations().find(a => a.animationName === 'segment-in');
+  const timing = animation?.effect?.getComputedTiming();
+  if (!timing?.activeDuration || !Number.isFinite(timing.endTime) || timing.endTime <= 0) {
+    delete pane.dataset.segmentEnter;
+    return;
+  }
+  animation.currentTime = 0;
+  // 标记只影响绘制。结束事件可能缺失或属于上一次切换。
+  const timer = setTimeout(() => {
+    if (segmentTimers.get(pane) === timer) clearSegment(pane);
+  }, timing.endTime + 50);
+  segmentTimers.set(pane,timer);
+}
+reducedMotion.addEventListener('change',() => {
+  if (reducedMotion.matches) for (const pane of segmentTimers.keys()) clearSegment(pane);
+});
 function slide(group) {
   const selected = group.querySelector('[aria-current=page],[aria-pressed=true],label:has(:checked)');
   if (!selected || !selected.getClientRects().length) { group.removeAttribute('data-slide'); return; }
@@ -128,28 +155,11 @@ for (const g of groups) {
     const next = g.querySelector('[aria-pressed=true]');
     if (selected === next) return;
     selected = next;
-    if (!g.hasAttribute('aria-controls') || !root.hasAttribute('data-motion') || !g.getClientRects().length) return;
-    const targets = g.getAttribute('aria-controls').split(' ');
-    for (const id of targets) {
-      const pane = byId(id);
-      if (!pane.getClientRects().length) {
-        // 独立图表取回该时段的数据才显示；其他分区只淡入当前可见项。
-        if (targets.length === 1 && pane.hidden) pane.dataset.segmentEnter = '';
-        continue;
-      }
-      pane.dataset.segmentEnter = '';
-      // 连续切换时从这一项的首帧开始；轮询保留同一选项，不会触发。
-      const animation = pane.getAnimations().find(a => a.animationName === 'segment-in');
-      if (animation) animation.currentTime = 0;
-      else delete pane.dataset.segmentEnter;
-    }
+    if (!g.hasAttribute('aria-controls') || !g.getClientRects().length) return;
+    for (const id of g.getAttribute('aria-controls').split(' ')) enterSegment(byId(id));
   }).observe(g,{subtree:true,attributes:true,attributeFilter:['aria-current','aria-pressed','hidden','data-unavailable']});
   g.addEventListener('change', () => slide(g));
 }
-
-for (const type of ['animationend','animationcancel']) document.addEventListener(type,event => {
-  if (event.animationName === 'segment-in') delete event.target.dataset.segmentEnter;
-});
 
 function showView(focus = false) {
   const [hash,query] = location.hash.slice(1).split('?');

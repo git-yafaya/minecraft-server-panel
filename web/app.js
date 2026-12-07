@@ -47,6 +47,8 @@ function notice(text, error = false) {
 function confirmAction(title, message, action, {danger = false, match = '', matchLabel = '当前存档名', items = []} = {}) {
   const dialog = byId('confirmDialog'), field = byId('confirmMatch'), accept = byId('confirmAccept');
   if (dialog.open) return Promise.resolve(false);
+  // 原生 close 事件尚未派发时，先结算上一次已关闭的确认。
+  dialog.onclose?.();
   byId('confirmTitle').textContent = title;
   byId('confirmMessage').textContent = message;
   const list = byId('confirmItems');
@@ -62,8 +64,12 @@ function confirmAction(title, message, action, {danger = false, match = '', matc
   accept.disabled = Boolean(match);
   field.oninput = () => { accept.disabled = field.value !== match; };
   return new Promise(resolve => {
-    // close 事件会排到下一帧。在本次操作内结算，连续两次确认不会串用回执。
-    const finish = confirmed => { dialog.close(); resolve(confirmed); };
+    const finish = confirmed => {
+      dialog.onclose = null;
+      if (dialog.open) dialog.close();
+      resolve(confirmed);
+    };
+    dialog.onclose = () => { if (!dialog.open) finish(false); };
     byId('confirmCancel').onclick = () => finish(false);
     dialog.oncancel = event => { event.preventDefault(); finish(false); };
     byId('confirmForm').onsubmit = event => {

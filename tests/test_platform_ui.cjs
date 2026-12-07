@@ -570,6 +570,43 @@ test('从面板移除需要停服并输入完整服名', async () => {
   assert.equal(reloads,1);
 });
 
+test('确认框直接关闭也会取消，上一轮排队的 close 不影响刚打开的确认', async () => {
+  const {ctx,load,byId,make} = page('paper');
+  load('console_tools','app');
+  const dialog = byId('confirmDialog'), queued = [];
+  byId('confirmMatchLabel').append(make('span'));
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => {
+    dialog.open = false;
+    queued.push(() => dialog.onclose?.());
+  };
+  function open() {
+    const call = {};
+    ctx.confirmAction('确认备份？','','备份').then(result => { call.result = result; });
+    return call;
+  }
+  const first = open();
+  dialog.close();
+  const second = open();
+  queued.shift()();
+  await Promise.resolve();
+  assert.equal(first.result,false);
+  assert.equal(second.result,undefined);
+  byId('confirmForm').onsubmit({preventDefault() {}});
+  const third = open();
+  queued.shift()();
+  await Promise.resolve();
+  assert.equal(second.result,true);
+  assert.equal(third.result,undefined);
+  dialog.close(); queued.shift()();
+  await Promise.resolve();
+  assert.equal(third.result,false);
+  const fourth = open();
+  dialog.oncancel({preventDefault() {}});
+  await Promise.resolve();
+  assert.equal(dialog.open,false);
+  assert.equal(fourth.result,false);
+});
 
 test('首屏绘制后才启用动效，菜单按视口两侧剩余空间选择方向并对齐触发按钮', () => {
   const {ctx,byId,load} = page('paper'), frames = [];
@@ -589,6 +626,95 @@ test('首屏绘制后才启用动效，菜单按视口两侧剩余空间选择�
   button.getBoundingClientRect = () => ({left:780,right:880,top:530,bottom:562});
   ctx.positionPanelMenu(menu,button);
   assert.deepEqual([menu.dataset.side,menu.style.top,menu.style.left],['top','426px','740px']);
+});
+
+test('分段切换丢失结束事件仍会收尾，旧定时、隐藏面板和减弱动效不会留下入场标记', () => {
+  const {ctx,byId,load} = page('paper');
+  const group = byId('levelButtons'), pane = byId('lines'), timers = new Set();
+  const reduced = {matches:false,addEventListener(type,fn) { this.change = fn; }};
+  ctx.matchMedia = query => query.includes('prefers-reduced-motion') ? reduced : {addEventListener() {}};
+  const queryAll = ctx.document.querySelectorAll;
+  ctx.document.querySelectorAll = selector => selector === '.segments,.view-nav' ? [group] : queryAll(selector);
+  let update, selected;
+  ctx.MutationObserver = class { constructor(fn) { update = fn; } observe() {} };
+  group.setAttribute('aria-controls','lines');
+  group.querySelector = () => selected;
+  group.getClientRects = () => [1];
+  pane.getClientRects = () => pane.hidden ? [] : [1];
+  const timing = {activeDuration:240,endTime:305};
+  const animation = {animationName:'segment-in',effect:{getComputedTiming:() => timing},
+    get finished() { throw Error('不应等动画的 finished 回执'); }};
+  let animations = [animation];
+  pane.getAnimations = () => animations;
+  ctx.setTimeout = (fn,delay) => { const timer = {fn,delay}; timers.add(timer); return timer; };
+  ctx.clearTimeout = timer => timers.delete(timer);
+  load('workspace');
+  function switchSegment() { selected = {getClientRects:() => [1]}; update(); }
+  const hasMarker = () => Object.hasOwn(pane.dataset,'segmentEnter');
+  switchSegment();
+  assert.equal(hasMarker(),false);
+  byId('html').setAttribute('data-motion','');
+  switchSegment();
+  assert.equal(hasMarker(),true);
+  const [old] = timers;
+  assert.ok(old,'入场动效应有独立的收尾定时器');
+  assert.ok(old.delay > timing.endTime && old.delay <= timing.endTime + 100);
+  update();
+  assert.deepEqual([...timers],[old]);
+  animation.currentTime = 80;
+  switchSegment();
+  assert.equal(animation.currentTime,0);
+  const [current] = timers;
+  assert.equal(timers.size,1); assert.notEqual(current,old);
+  old.fn(); assert.equal(hasMarker(),true);
+  current.fn(); assert.equal(hasMarker(),false); assert.equal(timers.size,0);
+  switchSegment();
+  reduced.matches = true; reduced.change();
+  assert.equal(hasMarker(),false); assert.equal(timers.size,0);
+  switchSegment(); assert.equal(hasMarker(),false);
+  reduced.matches = false;
+  pane.hidden = true; switchSegment(); assert.equal(hasMarker(),false);
+  pane.hidden = false;
+  for (const [activeDuration,endTime] of [[0,100],[240,0],[Infinity,Infinity]]) {
+    Object.assign(timing,{activeDuration,endTime}); switchSegment(); assert.equal(hasMarker(),false);
+  }
+  for (const inactive of [[{animationName:'segment-in',effect:null}],[]]) {
+    animations = inactive;
+    switchSegment(); assert.equal(hasMarker(),false); assert.equal(timers.size,0);
+  }
+});
+
+test('网络图深链首屏和刷新保持静态，切换时段只在最新响应已显示时淡入', async () => {
+  const {ctx,byId,load} = page('paper');
+  const chart = byId('networkChart'), shown = [];
+  let minutes = '60', deliver;
+  byId('networkHistory').hidden = true;
+  ctx.profile = {edition:'java'};
+  ctx.hasPlayerNetwork = () => true;
+  ctx.location.hash = '#players?player=Alex&minutes=60';
+  ctx.monitorSegmentValue = () => minutes;
+  ctx.enterSegment = pane => shown.push(pane === chart && !pane.hidden);
+  ctx.panelRequest = () => new Promise(resolve => { deliver = resolve; });
+  load('monitor');
+  byId('networkHistory').hidden = false;
+  function startRead(value) {
+    minutes = value;
+    const done = ctx.updatePlayerHistory(), send = deliver;
+    return async (ok = true) => {
+      send({ok,json:async () => ({start:0,end:60000,interval:15,closedAt:null,player:[],server:[]})});
+      await done;
+    };
+  }
+  const first = startRead('60');
+  assert.equal(chart.hidden,true); await first();
+  const refresh = startRead('60'); await refresh();
+  assert.equal(chart.hidden,false); assert.deepEqual(shown,[]);
+  const old = startRead('15'), latest = startRead('60');
+  await old(); assert.equal(chart.hidden,true); assert.deepEqual(shown,[]);
+  await latest(false); assert.equal(chart.hidden,true); assert.deepEqual(shown,[]);
+  const retry = startRead('60'); await retry();
+  const poll = startRead('60'); await poll();
+  assert.deepEqual(shown,[true]);
 });
 
 test('倒计时和任务状态变化后保留计划行、开关及行菜单按钮', async () => {
