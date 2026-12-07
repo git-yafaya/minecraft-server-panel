@@ -78,7 +78,9 @@ func jarBuild(name string) serverBuild {
 	if suffix != "" && (suffix[0] < '0' || suffix[0] > '9') {
 		launcher := (b.loader == "Fabric" || b.loader == "Quilt") && strings.HasPrefix(suffix, "server")
 		hybrid := b.hybrid && (strings.HasPrefix(suffix, "forge-") || strings.HasPrefix(suffix, "neoforge-") || strings.HasPrefix(suffix, "fabric-"))
-		if !launcher && !hybrid { return serverBuild{} }
+		if !launcher && !hybrid {
+			return serverBuild{}
+		}
 	}
 	// fabric-server-mc.1.21.1-loader.0.16.0-launcher… 明确把游戏与加载器版本分开。
 	if m[1] == "neoforge" {

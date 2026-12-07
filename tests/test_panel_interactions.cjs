@@ -271,7 +271,136 @@ async function checkInstances() {
   } catch(error) { document.body.dataset.testResult = [...window.fixture.errors,error.message].join(' / '); }
 }
 
-async function runBrowserTest(t, manager = false) {
+function fakeAddons() {
+  const {state} = window.fixture;
+  state.identity.platform = 'hybrid';
+  state.game.online = state.game.processActive = false;
+  const handlers = window.fetch;
+  const calls = window.addonCalls = [];
+  let enabled = true;
+  window.fetch = async (url, options) => {
+    if (!url.startsWith('/api/addons')) return handlers(url, options);
+    const body = typeof options?.body === 'string' ? JSON.parse(options.body) : {};
+    calls.push([url, body]);
+    const demo = {name:'Example',id:'example',file:enabled ? 'fixture.jar' : 'fixture.jar.disabled',enabled,
+      size:2048,environment:'server',authors:['Ada'],dependencies:['Minecraft'],homepage:'javascript:alert(1)',version:'1.0'};
+    if (url.startsWith('/api/addons?')) return Response.json({items:url.endsWith('plugins') ? [] : [demo]});
+    if (url.endsWith('/check')) return Response.json({results:[{file:demo.file,state:'available',version:'1.1'}]});
+    if (url.endsWith('/toggle')) enabled = body.enabled;
+    if (url.includes('/upload')) return Response.json({code:'exists',error:'同名文件已存在'},{status:409});
+    return Response.json({message:'成功'});
+  };
+}
+
+async function checkAddons() {
+  const get = id => document.getElementById(id);
+  const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+  const require = (ok, message) => { if (!ok) throw Error(message); };
+  try {
+    await wait(100);
+    require(get('addonsNav').textContent === '模组与插件','混合端导航');
+    get('addonsNav').click(); await wait(100);
+    const rows = get('addonRows');
+    require(get('addonCount').textContent === '1 个 · 已禁用 0','文件计数');
+    get('addonSearch').value = 'absent'; get('addonSearch').dispatchEvent(new Event('input'));
+    require(rows.textContent.includes('没有匹配'),'搜索空态');
+    get('addonSearch').value = 'fixture'; get('addonSearch').dispatchEvent(new Event('input'));
+    rows.querySelector('button[aria-haspopup]').click(); get('addonDetails').click();
+    require(get('addonDetail').open && get('addonInfo').textContent.includes('Ada') && !get('addonInfo').querySelector('a'),'详情与链接协议校验');
+    get('addonClose').click(); get('addonCheck').click(); await wait(50);
+    require(rows.textContent.includes('可更新 1.1') && !get('addonUpdateAll').hidden,'显示更新');
+    rows.querySelector('input').click(); await wait(40);
+    require(get('addonCount').textContent.includes('已禁用 1') && rows.textContent.includes('.disabled'),'禁用后核对文件名');
+    const transfer = new DataTransfer(); transfer.items.add(new File(['PK'],'fixture.jar'));
+    get('addonDrop').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer})); await wait(40);
+    require(get('confirmDialog').open && get('confirmTitle').textContent.includes('替换'),'上传冲突应二次确认');
+    get('confirmCancel').click(); await wait(40);
+    require(get('addonResults').textContent.includes('已跳过') && window.addonCalls.filter(([url]) => url.includes('upload')).length === 1,'取消替换未重传');
+    get('addonKinds').querySelector('[value=plugins]').click(); await wait(80);
+    require(rows.textContent.includes('目录中还没有文件'),'切换插件目录');
+    get('addonKinds').querySelector('[value=mods]').click(); await wait(80);
+    window.fixture.state.game.online = window.fixture.state.game.processActive = true;
+    await wait(1700);
+    require(rows.querySelector('input').disabled && get('addonUpload').title === '停服后可改','运行中禁止写入');
+    require(!window.fixture.errors.length,window.fixture.errors.join('/'));
+    document.body.dataset.testResult = 'passed';
+  } catch (e) { document.body.dataset.testResult = e.message; }
+}
+
+function fakeConfig() {
+  const {state} = window.fixture;
+  state.compatibility.capabilities.properties = true;
+  state.world.rules.allowFlight = true;
+  let version = 1;
+  const values = {motd:'朋友服', 'max-players':'20',gamemode:'survival',difficulty:'hard','allow-flight':'true',
+    'view-distance':'16','simulation-distance':'12', 'level-name':'test_world','level-seed':'','online-mode':'true','unlisted.key':'保留'};
+  const lists = Object.fromEntries(['whitelist','ops','banned-players','banned-ips'].map(list => [list,{entries:[],revision:'v1'}]));
+  lists.ops.entries.push({name:'Alex',level:3});
+  const previous = window.fetch;
+  window.configWrites = [];
+  window.fetch = async(url,options) => {
+    if (!url.startsWith('/api/config/')) return previous(url,options);
+    const body = options?.body && JSON.parse(options.body);
+    if (body) window.configWrites.push(body);
+    if (url.endsWith('/properties')) {
+      if (body) {
+        if (body.revision !== String(version)) return Response.json({error:'版本冲突'},{status:409});
+        Object.assign(values,body.changes); version++;
+      }
+      return Response.json({revision:String(version),values,writeOnly:['rcon.password']});
+    }
+    if (body) {
+      const list = lists[body.list];
+      if (body.action === 'add') list.entries.push(body.list === 'banned-ips' ? {ip:body.target,reason:body.reason,expires:'forever'} : {name:body.target,level:body.level});
+      else list.entries = list.entries.filter(row => (row.name || row.ip) !== body.target);
+      list.revision += 'x'; return Response.json({...list,message:'名单已保存'});
+    }
+    return Response.json(lists);
+  };
+}
+
+async function checkConfig() {
+  const get = id => document.getElementById(id), wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+  const visible = element => Boolean(element?.getClientRects().length);
+  const check = (ok,message) => { if (!ok) throw Error(message); };
+  const prop = key => document.querySelector('[data-property="'+key+'"]');
+  try {
+    const {state} = window.fixture;
+    await wait(70); location.hash='world'; await wait(100);
+    check(visible(get('propertyPanel')) && !visible(get('worldDistanceCard')),'区块距离只能有一个可编辑入口');
+    check(!visible(prop('difficulty')) && visible(get('ruleDifficulty')) && !visible(prop('allow-flight')),'实时规则和服务器属性重复显示');
+    check(prop('level-name').readOnly && prop('level-seed').readOnly && prop('rcon.password').type === 'password','只读和口令字段');
+    get('propertyOther').open = true; check(visible(prop('unlisted.key')),'折叠的未知属性可编辑');
+    prop('motd').value='新的公告'; prop('motd').dispatchEvent(new Event('input',{bubbles:true}));
+    await wait(1550);
+    check(prop('motd').value==='新的公告' && !get('propertySave').disabled,'轮询应保留属性草稿');
+    get('propertySave').click(); await wait(80);
+    check(Object.keys(window.configWrites[0].changes).join() === 'motd' && window.configWrites[0].revision === '1','只提交发生变化的字段和原版本');
+    check(visible(get('propertyRestart')) && get('propertyFeedback').textContent.includes('重启后生效'),'已保存设置提供重启');
+    location.hash='players?tab=lists&list=ops'; await wait(80);
+    check(get('listRows').textContent.includes('Alex') && get('listRows').textContent.includes('3') && !visible(get('listLevelRow')),'在线 OP 名单和等级');
+    get('listKinds').querySelector('[value="whitelist"]').click(); await wait(70);
+    get('listTarget').value='Steve'; get('listAdd').click(); await wait(90);
+    check(get('listRows').textContent.includes('Steve') && window.configWrites.at(-1).running===true,'在线名单回执后刷新');
+    get('listRows').querySelector('button').click(); await wait(15);
+    check(get('confirmDialog').open,'移除名单需确认'); get('confirmCancel').click();
+    state.game.online = state.game.processActive = state.game.managed = false;
+    await poll(); get('listKinds').querySelector('[value="banned-ips"]').click(); await wait(70);
+    check(visible(get('listExpiryRow')),'停服时可以设置封禁期限');
+    get('listTarget').value='192.0.2.9'; get('listReason').value='测试原因'; get('listAdd').click(); await wait(15);
+    get('confirmAccept').click(); await wait(70);
+    check(get('listRows').textContent.includes('测试原因') && get('listRows').textContent.includes('永久') && window.configWrites.at(-1).running===false,'离线封禁展示原因期限');
+    location.hash='world'; await wait(70);
+    check(visible(prop('difficulty')) && visible(prop('allow-flight')) && !visible(get('propertyRestart')),'离线可以编辑同一个配置项');
+    state.compatibility.edition='bedrock'; state.compatibility.capabilities={players:true}; await poll();
+    location.hash='players?tab=lists'; await wait(70);
+    check(!visible(get('listPanel')) && !visible(get('playerTabs').querySelector('[value=lists]')),'基岩版隐藏 Java 名单');
+    check(!window.fixture.errors.length,window.fixture.errors.join('/'));
+    document.body.dataset.testResult='passed';
+  } catch(e) { document.body.dataset.testResult=[...window.fixture.errors,e.message].join(' / '); }
+}
+
+async function runBrowserTest(t, manager = false, addons = false, config = false) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(),'mc-panel-ui-test-'));
   t.after(()=>fs.rmSync(profile,{recursive:true,force:true}));
   const server = http.createServer((req,res) => {
@@ -285,8 +414,8 @@ async function runBrowserTest(t, manager = false) {
     if (!/^\/[\w.]+$/.test(url)) { res.writeHead(404); return res.end(); }
     if (url === '/favicon.png') { res.setHeader('Content-Type','image/png'); return res.end(fs.readFileSync(path.join(webDir,'favicon.png'))); }
     res.setHeader('Content-Type',url.endsWith('.css')?'text/css':'application/javascript');
-    if (url === '/fixture.js') return res.end('('+fakeServer+')();' + (manager ? '('+fakeManager+')();' : ''));
-    if (url === '/check.js') return res.end('('+(manager ? checkInstances : checkInteractions)+')()');
+    if (url === '/fixture.js') return res.end('('+fakeServer+')();' + (manager ? '('+fakeManager+')();' : addons ? '('+fakeAddons+')();' : config ? '('+fakeConfig+')();' : ''));
+    if (url === '/check.js') return res.end('('+(manager ? checkInstances : addons ? checkAddons : config ? checkConfig : checkInteractions)+')()');
     const file = path.join(webDir,url.slice(1));
     if (['.js','.css'].includes(path.extname(file)) && fs.existsSync(file)) return res.end(fs.readFileSync(file));
     res.writeHead(404); res.end();
@@ -299,6 +428,10 @@ async function runBrowserTest(t, manager = false) {
     {timeout:25000,maxBuffer:4*1024*1024});
   assert.equal(stdout.match(/data-test-result="([^"]*)"/)?.[1],'passed');
 }
-const browserOptions = {skip:!chrome && '未安装 Chromium，可用 CHROME_BIN 指定'};
+const browserOptions = {skip: process.env.MC_PANEL_SKIP_BROWSER_TESTS === '1'
+  ? 'MC_PANEL_SKIP_BROWSER_TESTS=1，真实浏览器交互由沙箱外验收'
+  : !chrome && '未安装 Chromium，可用 CHROME_BIN 指定'};
 test('Chromium 通过概览、接入能力、控制台与备份流程并保护草稿', browserOptions, t => runBrowserTest(t));
 test('首次明确确认、最近服务端切换和旧页隔离均通过真实浏览器重载', browserOptions, t => runBrowserTest(t, true));
+test('混合端文件筛选、详情、切换、上传冲突与更新提示', browserOptions, t => runBrowserTest(t, false, true));
+test('服务器属性草稿和在线规则合并，停服与在线的 Java 名单交互', browserOptions, t => runBrowserTest(t, false, false, true));

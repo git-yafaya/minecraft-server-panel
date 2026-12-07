@@ -212,3 +212,28 @@ func TestMetricCommandAvailability(t *testing.T) {
 		must(t, os.Remove(file))
 	}
 }
+
+func TestUnrecognizedCommandReplyFallsThrough(t *testing.T) {
+	p, g := testPanel(t)
+	g.online = true
+	put(t, filepath.Join(p.game, "run.sh"), "java @libraries/net/neoforged/neoforge/21.1.265/unix_args.txt\n")
+	started := make(chan struct{})
+	g.onSend = func(cmd string) error {
+		if cmd == "neoforge tps" {
+			close(started)
+			return addLine(p.logPath(), consoleInfo+"<Alex> Overall: 2.000 TPS (500.000 ms/tick)")
+		}
+		return addLine(p.logPath(), consoleInfo+"The game is running normally\n"+consoleInfo+"Target tick rate: 20.0 per second.\nAverage time per tick: 7.3ms (Target: 50.0ms)")
+	}
+	done := make(chan tickMetrics, 1)
+	go func() { done <- p.sampleMetrics("world", g.Status(), worldReading{}) }()
+	<-started
+	if snapshot := p.currentMetrics("world", g.Status(), worldReading{}); snapshot.tps != nil {
+		t.Fatal("等待期误接纳了聊天中的数值", snapshot)
+	}
+	result := <-done
+	if !slices.Equal(g.sent, []string{"neoforge tps", "tick query"}) || result.msptSource != "tick query" {
+		t.Fatal(result, g.sent)
+	}
+	checkMetric(t, result.mspt, 7.3)
+}
