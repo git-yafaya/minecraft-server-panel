@@ -79,7 +79,7 @@ func checkCreateDestination(dir string) (os.FileInfo, error) {
 	}
 	defer f.Close()
 	if _, err = f.Readdirnames(1); err == io.EOF {
-		return info, nil
+		return f.Stat()
 	}
 	if err != nil {
 		return nil, err
@@ -249,7 +249,13 @@ func (c createServer) stage(build func(string) error, publish func(string) error
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(dir)
+	// Windows 的路径 Stat 可能在 SameFile 时才取文件 ID，必须在暂存目录改名前通过句柄取得。
+	stage, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	info, err := stage.Stat()
+	err = errors.Join(err, stage.Close())
 	if err != nil {
 		return err
 	}

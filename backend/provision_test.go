@@ -194,6 +194,9 @@ func TestDefaultCreateParentOnlyCreatedWhenBuilding(t *testing.T) {
 }
 
 func TestDetectedJava8EnablesLegacyCreation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 未开放新建服务端和 Java 管理，此夹具使用 POSIX 可执行的 bin/java")
+	}
 	store, err := openInstanceStore(t.TempDir(), 8766)
 	must(t, err)
 	defer store.close()
