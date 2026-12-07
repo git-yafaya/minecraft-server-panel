@@ -85,6 +85,7 @@ func (m *instanceManager) panelPaths(dir string) (dbPath, backups string) {
 }
 
 func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedPanel, error) {
+	g.panelHome = m.store.home
 	dbPath, backups := m.panelPaths(profile.Dir)
 	lock, err := lockPanelDirectory(profile.Dir)
 	if err != nil {
@@ -183,6 +184,7 @@ func (m *instanceManager) activate(profile instanceProfile, edited bool) error {
 		return err
 	}
 	if changedEntry {
+		g.panelHome = m.store.home
 		s.stopCollection()
 		s.control = g
 		s.observed = observedGame{}

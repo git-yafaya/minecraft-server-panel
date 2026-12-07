@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
@@ -76,6 +77,8 @@ type localGame struct {
 	root, address, configPath, edition, entry, stopCommand, software string
 	args                                                             []string
 	query                                                            bool
+	panelHome                                                        string
+	launchOverride                                                   bool
 }
 type statusReply struct {
 	Players *struct {
@@ -435,6 +438,9 @@ func (g *localGame) launch(game string) (string, error) {
 		return "", err
 	}
 	if err = g.checkBeforeLaunch(); err != nil {
+		return "", err
+	}
+	if _, err = g.preflightJava(context.Background()); err != nil {
 		return "", err
 	}
 	return g.launchSupervisor()

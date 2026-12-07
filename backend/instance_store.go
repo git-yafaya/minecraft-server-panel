@@ -27,7 +27,7 @@ type instanceStore struct {
 	db   *sql.DB
 }
 
-func openInstanceStore(home string, port int) (*instanceStore, error) {
+func panelDataHome(home string) (string, error) {
 	if home == "" {
 		home = os.Getenv("MC_PANEL_HOME")
 	}
@@ -40,7 +40,7 @@ func openInstanceStore(home string, port int) (*instanceStore, error) {
 			base, err = os.UserConfigDir()
 		}
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		app := "MC Server Panel"
 		if runtime.GOOS == "linux" {
@@ -48,7 +48,11 @@ func openInstanceStore(home string, port int) (*instanceStore, error) {
 		}
 		home = filepath.Join(base, app)
 	}
-	home, err := filepath.Abs(home)
+	return filepath.Abs(home)
+}
+
+func openInstanceStore(home string, port int) (*instanceStore, error) {
+	home, err := panelDataHome(home)
 	if err != nil {
 		return nil, err
 	}

@@ -150,7 +150,7 @@ func bindSelected(root, override, selected string) (*localGame, error) {
 		}
 	}
 	proxy := engine == "Velocity" || engine == "BungeeCord"
-	g := &localGame{software: engine, root: root, configPath: override, args: args}
+	g := &localGame{software: engine, root: root, configPath: override, args: args, launchOverride: c.Command != nil}
 	javaFiles := (c.Edition == "" || c.Edition == "java") && g.hasJavaServerFiles()
 	if c.Edition == "" {
 		switch {

@@ -103,11 +103,16 @@ func TestRemoveInstanceAndRebind(t *testing.T) {
 		CREATE TABLE unrelated(x); INSERT INTO unrelated VALUES(1);`)
 	must(t, err)
 	before := instanceFiles(t, old.Dir)
+	pickedJava := filepath.Join(home, "java-selection", instanceDigest(old.Dir)+".json")
+	put(t, pickedJava, `"/test/bin/java"`)
 	_, err = s.db.Exec("CREATE TRIGGER fail_remove BEFORE DELETE ON scheduled_tasks BEGIN SELECT RAISE(ABORT,'test rollback'); END")
 	must(t, err)
 	remove(old.Name, old.Dir, 503)
 	if m.active != old.Dir || store.current() != old.Dir {
 		t.Fatal("事务失败丢失实例")
+	}
+	if !exists(pickedJava) {
+		t.Fatal("移除失败丢失 Java 选择")
 	}
 	must(t, s.db.QueryRow("SELECT COUNT(*) FROM player_joins WHERE name='x'").Scan(&count))
 	if count != 1 {
@@ -116,6 +121,9 @@ func TestRemoveInstanceAndRebind(t *testing.T) {
 	_, err = s.db.Exec("DROP TRIGGER fail_remove")
 	must(t, err)
 	remove(old.Name, old.Dir, 200)
+	if exists(pickedJava) {
+		t.Fatal("移除后仍保留 Java 选择")
+	}
 	if m.active != first.Dir || store.current() != first.Dir || len(store.recent()) != 1 {
 		t.Fatal("没有切到下一台")
 	}

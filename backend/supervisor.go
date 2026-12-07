@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -189,6 +190,9 @@ func (g *localGame) launchSupervisor() (string, error) {
 		}
 		cmd.Env = append(os.Environ(), "MC_PANEL_HOME="+dir)
 	}
+	if g.panelHome != "" {
+		cmd.Env = append(cmd.Environ(), "MC_PANEL_JAVA_STORE_DIR="+g.panelHome)
+	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	detachSupervisor(cmd)
 	if err = cmd.Start(); err != nil {
@@ -223,6 +227,7 @@ func supervise(root, configPath, id string) error {
 	if err != nil {
 		return err
 	}
+	g.panelHome = os.Getenv("MC_PANEL_JAVA_STORE_DIR")
 	dir := filepath.Join(root, ".mc-panel")
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -263,7 +268,11 @@ func supervise(root, configPath, id string) error {
 		return err
 	}
 	defer output.Close()
-	cmd, err := serverCommand(g.args)
+	java, err := g.preflightJava(context.Background())
+	if err != nil {
+		return err
+	}
+	cmd, err := g.javaServerCommand(java)
 	if err != nil {
 		return err
 	}

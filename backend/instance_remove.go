@@ -128,6 +128,7 @@ func (m *instanceManager) remove(name string) error {
 		return fmt.Errorf("移除服务端：%w", err)
 	}
 	removed = true
+	clearJavaErr := saveJavaSelection(m.ctx, m.store.home, m.active, "")
 	delete(m.sessions, m.active)
 	if m.initial == m.active {
 		m.initial, m.initialDB, m.initialBackups, m.initialConfig = "", "", "", ""
@@ -147,6 +148,9 @@ func (m *instanceManager) remove(name string) error {
 		if err != nil {
 			log.Printf("切换到 %s：%v", next.Name, err)
 		}
+	}
+	if clearJavaErr != nil {
+		return fmt.Errorf("已移除服务端，清理 Java 选择失败：%w", clearJavaErr)
 	}
 	return nil
 }

@@ -268,6 +268,11 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 		}
 		return 200, "已保存自动重启设置", p.setCrashRestart(enabled)
 	case "start-server", "stop-server", "restart-server":
+		if g, ok := p.control.(*localGame); ok && action != "stop-server" {
+			if _, err := g.preflightJava(ctx); err != nil {
+				return 0, "", err
+			}
+		}
 		return queue("服务端操作已受理", func() error { return p.power(name, action) })
 	case "schedule-empty-restart":
 		return 202, "已安排一次空服维护", p.schedule(ctx, name, &p.plan)
