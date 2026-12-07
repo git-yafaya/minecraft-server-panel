@@ -21,6 +21,15 @@ func instanceFiles(t *testing.T, dir string) map[string][32]byte {
 		if err != nil || entry.IsDir() {
 			return err
 		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		// Windows 禁止用第二个句柄读取 panel.lock 的锁区；空文件的摘要由长度即可确定。
+		if info.Size() == 0 {
+			files[path] = sha256.Sum256(nil)
+			return nil
+		}
 		b, err := os.ReadFile(path)
 		files[path] = sha256.Sum256(b)
 		return err

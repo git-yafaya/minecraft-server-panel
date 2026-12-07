@@ -185,8 +185,8 @@ func TestConsoleLogRotation(t *testing.T) {
 	c, err := openConsoleLog(dir)
 	must(t, err)
 	defer c.Close()
-	must(t, c.file.Truncate(8<<20))
-	c.size = 8 << 20
+	_, err = c.Write(make([]byte, 8<<20))
+	must(t, err)
 	_, err = c.Write([]byte("new"))
 	must(t, err)
 	if st, err := os.Stat(filepath.Join(dir, "console.log.1")); err != nil || st.Size() != 8<<20 {
