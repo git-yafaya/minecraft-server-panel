@@ -60,6 +60,7 @@ func (s *managedPanel) hasWork() bool {
 }
 
 type instanceManager struct {
+	catalog                                           catalogCache
 	provision                                         *provisionJob
 	mu                                                sync.RWMutex
 	ctx                                               context.Context
@@ -339,7 +340,7 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 				recent[i].Identity = m.menuIdentity(record)
 			}
 		}
-		data := object{"active": m.active, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "canProvision": canProvision, "canReveal": runtime.GOOS == "darwin", "states": states, "version": panelVersion}
+		data := object{"active": m.active, "dataDirectory": m.store.home, "initialDir": m.initial, "recent": recent, "canBrowse": len(m.picker) > 0, "canProvision": canProvision, "canReveal": runtime.GOOS == "darwin", "states": states, "version": panelVersion}
 		if session := m.sessions[m.active]; session != nil {
 			data["database"] = session.database
 		}

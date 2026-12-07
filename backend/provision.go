@@ -87,7 +87,35 @@ func checkCreateDestination(dir string) (os.FileInfo, error) {
 	return nil, invalid("服务端目录已存在且非空，请更换服名或存放位置")
 }
 
-func (m *instanceManager) checkCreate(b object, consent bool) (createServer, error) {
+func defaultCreateParent() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "Minecraft 服务端"), nil
+}
+
+func createParent(parent string) (string, error) {
+	if !filepath.IsAbs(parent) {
+		return "", invalid("请填写存放位置的绝对路径")
+	}
+	parent = filepath.Clean(parent)
+	if _, err := os.Lstat(parent); os.IsNotExist(err) {
+		if suggested, e := defaultCreateParent(); e == nil && parent == suggested {
+			return parent, nil
+		}
+	}
+	return instanceDirectory(parent)
+}
+
+func (m *instanceManager) hasJava8(ctx context.Context) (bool, error) {
+	rows, err := javaInventory(ctx, m.store.home, "")
+	return matchingJava(rows, "", 8) != nil, err
+}
+
+const java8Unavailable = "需要 Java 8，当前系统无法自动安装"
+
+func (m *instanceManager) checkCreate(ctx context.Context, b object, consent bool) (createServer, error) {
 	var c createServer
 	c.Type, c.Version, c.Loader = str(b["type"]), str(b["version"]), str(b["loader"])
 	c.Port, _ = integer(b["port"])
@@ -109,12 +137,17 @@ func (m *instanceManager) checkCreate(b object, consent bool) (createServer, err
 	if err != nil || len(c.Name) > 255 || strings.HasPrefix(c.Name, ".") || strings.ContainsAny(c.Name, `/\:`) {
 		return c, invalid("服名需为可用的文件夹名，不能以点开头或包含路径分隔符")
 	}
-	parent := str(b["parent"])
-	if !filepath.IsAbs(parent) {
-		return c, invalid("请填写存放位置的绝对路径")
-	}
-	if c.Parent, err = instanceDirectory(parent); err != nil {
+	if c.Parent, err = createParent(str(b["parent"])); err != nil {
 		return c, err
+	}
+	if requiredJava(c.Version) == 8 {
+		available, err := m.hasJava8(ctx)
+		if err != nil {
+			return c, err
+		}
+		if !available {
+			return c, invalid(java8Unavailable)
+		}
 	}
 	if _, err = checkCreateDestination(filepath.Join(c.Parent, c.Name)); err != nil {
 		return c, err
@@ -176,6 +209,16 @@ func (c createServer) writeConfig(dir, java string, args []string) error {
 }
 
 func (c createServer) stage(build func(string) error, publish func(string) error) (result error) {
+	if suggested, err := defaultCreateParent(); err == nil && c.Parent == suggested {
+		if err = os.Mkdir(c.Parent, 0755); err != nil && !os.IsExist(err) {
+			return err
+		}
+	}
+	parent, err := instanceDirectory(c.Parent)
+	if err != nil {
+		return err
+	}
+	c.Parent = parent
 	dest := filepath.Join(c.Parent, c.Name)
 	previous, err := checkCreateDestination(dest)
 	if err != nil {
@@ -242,7 +285,7 @@ func (m *instanceManager) create(ctx context.Context, c createServer, j *provisi
 			return err
 		}
 		recorded = true
-		release, err := resolveServerRelease(ctx, c.Type, c.Version, c.Loader)
+		release, err := m.resolveServerRelease(ctx, c.Type, c.Version, c.Loader)
 		if err != nil {
 			return err
 		}

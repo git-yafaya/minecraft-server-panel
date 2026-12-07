@@ -49,6 +49,7 @@ func TestOfficialServerCatalogAndDownloads(t *testing.T) {
 	officialClient = &http.Client{Transport: files}
 	t.Cleanup(func() { officialClient = old })
 	ctx := context.Background()
+	manager := instanceManager{ctx: ctx}
 	vanillaJar := []byte("official vanilla jar")
 	vanillaURL := mojangFiles + "/v1/objects/vanilla/server.jar"
 	files[vanillaURL] = vanillaJar
@@ -100,7 +101,7 @@ func TestOfficialServerCatalogAndDownloads(t *testing.T) {
 		{"neoforge", "1.21.1", "1.21.1", "21.1.265", "libraries/net/minecraft/server/1.21.1/server-1.21.1.jar", 21},
 	} {
 		t.Run(tc.engine, func(t *testing.T) {
-			r, err := resolveServerRelease(ctx, tc.engine, tc.requested, "")
+			r, err := manager.resolveServerRelease(ctx, tc.engine, tc.requested, "")
 			must(t, err)
 			if r.Game != tc.wantGame || r.Loader != tc.wantLoader || r.JavaMajor != tc.java {
 				t.Fatal(r)
@@ -144,7 +145,7 @@ func TestOfficialServerCatalogAndDownloads(t *testing.T) {
 		{"vanilla", "26.4-rc-1", ""}, {"vanilla", "1.0", ""}, {"paper", "1.21.1", ""},
 		{"fabric", "26.3", "0.11.0"}, {"neoforge", "1.21.1", "26.3.0.119"},
 	} {
-		if _, err := resolveServerRelease(ctx, tc.engine, tc.game, tc.loader); err == nil {
+		if _, err := manager.resolveServerRelease(ctx, tc.engine, tc.game, tc.loader); err == nil {
 			t.Error("accepted unsupported selection", tc)
 		}
 	}
@@ -153,11 +154,11 @@ func TestOfficialServerCatalogAndDownloads(t *testing.T) {
 	if !slices.Equal(neo.Loaders, []string{"21.1.265", "21.1.99", "21.1.300-beta"}) {
 		t.Fatal(neo.Loaders)
 	}
-	if _, err := resolveServerRelease(ctx, "fabric", "26.3", "0.21.0"); err != nil {
+	if _, err := manager.resolveServerRelease(ctx, "fabric", "26.3", "0.21.0"); err != nil {
 		t.Fatal("cannot override loader", err)
 	}
 	files[mojangCatalog+"/26.3.json"] = append(files[mojangCatalog+"/26.3.json"], ' ')
-	if _, err := resolveServerRelease(ctx, "vanilla", "26.3", ""); err == nil || !strings.Contains(err.Error(), "SHA-1") {
+	if _, err := manager.resolveServerRelease(ctx, "vanilla", "26.3", ""); err == nil || !strings.Contains(err.Error(), "SHA-1") {
 		t.Fatal("accepted changed version metadata", err)
 	}
 }

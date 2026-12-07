@@ -21,7 +21,7 @@ func TestCreateServerValidation(t *testing.T) {
 	m := instanceManager{store: store, port: 8766}
 	port := suggestGamePort(m.usedGamePorts(), 25565)
 	b := object{"parent": parent, "name": "我的服务器", "type": "paper", "version": "1.21.1", "eula": true, "port": json.Number(strconv.Itoa(port)), "memoryGiB": json.Number("1")}
-	_, err = m.checkCreate(b, true)
+	_, err = m.checkCreate(t.Context(), b, true)
 	must(t, err)
 	for _, tc := range []struct {
 		key   string
@@ -31,19 +31,19 @@ func TestCreateServerValidation(t *testing.T) {
 	} {
 		orig := b[tc.key]
 		b[tc.key] = tc.value
-		if _, err = m.checkCreate(b, true); err == nil {
+		if _, err = m.checkCreate(t.Context(), b, true); err == nil {
 			t.Errorf("接受了非法字段 %s=%v", tc.key, tc.value)
 		}
 		b[tc.key] = orig
 	}
 	put(t, filepath.Join(parent, "我的服务器", "existing"), "保留")
-	if _, err = m.checkCreate(b, true); err == nil {
+	if _, err = m.checkCreate(t.Context(), b, true); err == nil {
 		t.Fatal("接受非空目标")
 	}
 	b["name"] = "第二台"
 	put(t, filepath.Join(parent, "我的服务器", "server.properties"), "server-port="+strconv.Itoa(port))
 	must(t, store.remember(filepath.Join(parent, "我的服务器"), "第一台", store.historyPath(parent), home))
-	if _, err = m.checkCreate(b, true); err == nil || !strings.Contains(err.Error(), "可改用") {
+	if _, err = m.checkCreate(t.Context(), b, true); err == nil || !strings.Contains(err.Error(), "可改用") {
 		t.Fatal("已登记的离线端口仍被允许", err)
 	}
 }
@@ -167,4 +167,46 @@ func TestRecoverOnlyOwnedCreateStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	must(t, m.recoverStage())
+}
+
+func TestDefaultCreateParentOnlyCreatedWhenBuilding(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	parent, err := defaultCreateParent()
+	must(t, err)
+	if parent != filepath.Join(home, "Minecraft 服务端") {
+		t.Fatal(parent)
+	}
+	checked, err := createParent(parent)
+	must(t, err)
+	if _, err = os.Stat(checked); !os.IsNotExist(err) {
+		t.Fatal("验证时提前建立了目录", err)
+	}
+	if _, err = createParent(filepath.Join(home, "拼错的位置")); err == nil {
+		t.Fatal("验证接受不存在的自定义位置")
+	}
+	c := createServer{Parent: checked, Name: "第一台"}
+	must(t, c.stage(func(dir string) error { return os.WriteFile(filepath.Join(dir, "ok"), []byte("ok"), 0600) }, func(string) error { return nil }))
+	if _, err = os.Stat(filepath.Join(parent, c.Name, "ok")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDetectedJava8EnablesLegacyCreation(t *testing.T) {
+	store, err := openInstanceStore(t.TempDir(), 8766)
+	must(t, err)
+	defer store.close()
+	vm := filepath.Join(t.TempDir(), "legacy", "Contents", "Home")
+	fixtureJRE(t, vm, "1.8.0_442", "aarch64", "#!/bin/sh\nexit 0\n")
+	t.Setenv("JAVA_HOME", vm)
+	m := instanceManager{store: store, port: 8766}
+	has, err := m.hasJava8(t.Context())
+	must(t, err)
+	if !has {
+		t.Fatal("已安装的 Java 8 未识别")
+	}
+	b := object{"parent": t.TempDir(), "name": "旧版", "type": "vanilla", "version": "1.16.5", "port": json.Number(strconv.Itoa(suggestGamePort(m.usedGamePorts(), 25565))), "memoryGiB": json.Number("1"), "eula": true}
+	_, err = m.checkCreate(t.Context(), b, true)
+	must(t, err)
 }

@@ -353,8 +353,8 @@ func (g mojangGame) serverFile(ctx context.Context) (officialFile, int, error) {
 	return f, meta.JavaVersion.MajorVersion, nil
 }
 
-func resolveServerRelease(ctx context.Context, engine, game, loader string) (serverRelease, error) {
-	c, err := listServerCatalog(ctx, engine, game)
+func (m *instanceManager) resolveServerRelease(ctx context.Context, engine, game, loader string) (serverRelease, error) {
+	c, err := m.cachedCatalog(ctx, engine, game)
 	if err != nil {
 		return serverRelease{}, err
 	}

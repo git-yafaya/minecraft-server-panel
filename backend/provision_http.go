@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -140,21 +138,40 @@ func (m *instanceManager) provisionRequest(w http.ResponseWriter, r *http.Reques
 			m.jobRead(w, r, endpoint == "events")
 			return
 		case "defaults":
-			parent, _ := os.UserHomeDir()
-			if last := m.store.current(); last != "" {
-				parent = filepath.Dir(last)
+			parent, err := defaultCreateParent()
+			if err != nil {
+				panelError(w, 500, "无法取得主目录："+err.Error())
+				return
 			}
 			memory, limit := provisionMemory()
 			port := suggestGamePort(m.usedGamePorts(), 25565)
 			panelJSON(w, 200, object{"parent": parent, "port": port, "memoryGiB": memory, "maxMemoryGiB": limit})
 			return
 		case "versions", "loaders":
-			v, err := listServerCatalog(r.Context(), q.Get("type"), q.Get("version"))
+			v, err := m.cachedCatalog(r.Context(), q.Get("type"), q.Get("version"))
 			if err != nil {
 				panelError(w, checkInput(err), "读取官方版本列表失败，请检查网络后重试："+err.Error())
 				return
 			}
-			panelJSON(w, 200, v)
+			disabled := []string{}
+			if endpoint == "versions" {
+				for _, version := range v.Versions {
+					if requiredJava(version) == 8 {
+						disabled = append(disabled, version)
+					}
+				}
+				if len(disabled) > 0 {
+					has, err := m.hasJava8(r.Context())
+					if err != nil {
+						panelError(w, 500, "无法识别本机 Java："+err.Error())
+						return
+					}
+					if has {
+						disabled = disabled[:0]
+					}
+				}
+			}
+			panelJSON(w, 200, object{"versions": v.Versions, "loaders": v.Loaders, "disabledVersions": disabled})
 			return
 		case "java":
 			m.mu.RLock()
@@ -199,7 +216,7 @@ func (m *instanceManager) provisionRequest(w http.ResponseWriter, r *http.Reques
 	switch endpoint {
 	case "create", "validate":
 		var c createServer
-		c, err = m.checkCreate(b, endpoint == "create")
+		c, err = m.checkCreate(r.Context(), b, endpoint == "create")
 		if err == nil && endpoint == "create" {
 			job, err = m.beginJob("server", func(ctx context.Context, j *provisionJob) error { return m.create(ctx, c, j) })
 		}
