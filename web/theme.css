@@ -15,7 +15,7 @@
   --terminal:#0E1210; --terminal-ink:#E4E7E2;
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",system-ui,sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-  --sidebar:232px;
+  --sidebar:232px; --ease:cubic-bezier(.2,.7,.2,1);
   font:400 14px/1.5 var(--sans); color:var(--ink); background:var(--bg);
   font-variant-numeric:tabular-nums;
 }

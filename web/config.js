@@ -205,29 +205,38 @@ function drawGameList() {
   const empty = {whitelist:'白名单暂无玩家',ops:'暂无 OP','banned-players':'暂无玩家封禁记录','banned-ips':'暂无 IP 封禁记录'};
   setText('listStatus',snapshot?.error || (!rows ? '正在读取名单……' : rows.length ? rows.length + ' 条记录' : empty[listKind]));
   if (!rows?.length) return;
-  const head = make('tr');
-  for (const [,label] of cols) {
-    const cell = make('th',label); cell.scope = 'col'; head.append(cell);
-  }
-  const actionHead = make('th'); actionHead.scope = 'col'; actionHead.setAttribute('aria-label','名单操作'); head.append(actionHead);
-  byId('listHead').replaceChildren(head);
-  byId('listRows').replaceChildren(...rows.map(entry => {
-    const row = make('tr'), target = entry.name || entry.ip;
-    for (const [key,label] of cols) {
-      const text = entry[key] === 'forever' ? '永久' : entry[key] ?? '—';
-      const cell = make('td');
-      if (key === 'name') cell.append(playerIdentity(text));
-      else {
-        cell.textContent = String(text);
-        if (key !== 'ip') cell.dataset.label = label;
-      }
-      row.append(cell);
+  const headers = byId('listHead'), list = byId('listRows');
+  if (headers.dataset.kind !== listKind) {
+    const head = make('tr');
+    for (const [,label] of cols) {
+      const cell = make('th',label); cell.scope = 'col'; head.append(cell);
     }
-    const cell = make('td'), remove = make('button',listRemoveLabel(listKind),'ghost');
-    remove.type = 'button'; remove.setAttribute('aria-label',listRemoveLabel(listKind, target));
-    remove.onclick = () => changeGameList('remove',target,remove);
-    cell.append(remove); row.append(cell); return row;
-  }));
+    const actionHead = make('th'); actionHead.scope = 'col'; actionHead.setAttribute('aria-label','名单操作'); head.append(actionHead);
+    headers.replaceChildren(head); headers.dataset.kind = listKind;
+  }
+  const existing = new Map(Array.from(list.children,row => [row.dataset.key,row]));
+  const items = rows.map(entry => {
+    const target = entry.name || entry.ip, rowKey = listKind + ':' + target;
+    let row = existing.get(rowKey);
+    if (!row) {
+      row = make('tr'); row.dataset.key = rowKey;
+      for (const [key,label] of cols) {
+        const cell = make('td');
+        if (key === 'name') cell.append(playerIdentity(target));
+        else if (key !== 'ip') cell.dataset.label = label;
+        row.append(cell);
+      }
+      const cell = make('td'), remove = make('button',listRemoveLabel(listKind),'ghost');
+      remove.type = 'button'; remove.setAttribute('aria-label',listRemoveLabel(listKind, target));
+      remove.onclick = () => changeGameList('remove',target,remove);
+      cell.append(remove); row.append(cell);
+    }
+    cols.forEach(([key],i) => {
+      if (key !== 'name') putMonitorText(row.cells[i],entry[key] === 'forever' ? '永久' : String(entry[key] ?? '—'));
+    });
+    return row;
+  });
+  syncMonitorRows(list,items);
 }
 
 function listRemoveLabel(kind, target) {

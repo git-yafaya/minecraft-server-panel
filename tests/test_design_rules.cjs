@@ -161,7 +161,7 @@ function scan(files) {
       if (property === 'css-text' || property === 'style' || /^[\w-]+\s*:(?!\/\/)/.test(value)) {
         css(file, value, at, '<inline>');
       } else if (/[^$]\{[^}]*:[^}]*\}/.test(value)) css(file, value, at);
-      else if (/^(?:font|font-size|font-weight|outline|fill-style|stroke-style)$/.test(property) || colorProperty.test(property)) {
+      else if (/^(?:font|font-size|font-weight|outline|fill-style|stroke-style)$/.test(property) || /^(?:animation|transition)(?:-|$)/.test(property) || colorProperty.test(property)) {
         declare(file, at, property.replace(/^(fill|stroke)-style$/, '$1'), value);
       } else colors(file, at, value, false);
     }
@@ -179,6 +179,46 @@ function scan(files) {
     if (token[2]) values.push(token[2].trim());
     return values.length ? values.flatMap(v => tokenValues(v, [...seen, token[1]])) : [value];
   }
+  const motionProperty = /^(?:transition|animation)(?:-|$)/;
+  const gated = selector => /^(?:html|:root)?\[data-motion\](?=$|[\s>:.#\[])/i.test(selector);
+  function motionMedia(scope, preference) {
+    return scope.split('{').some(rule => /^@media\b/i.test(rule) && selectors(rule.slice(6)).every(query => !/\bor\b/i.test(query) &&
+      new RegExp('(?:^|\\band\\s*)\\(\\s*prefers-reduced-motion\\s*:\\s*' + preference + '\\s*\\)','i').test(query)));
+  }
+  const reduced = declarations.filter(d => motionMedia(d.scope,'reduce') && d.value === 'none' &&
+    selectors(d.selector).some(s => /^\[data-motion\]\s+\*$/.test(s)));
+  const reducedOff = ['animation','transition'].every(prop => reduced.some(d => d.property === prop));
+  // 逐个展开动效令牌，时长换算后用同一上限检查，兼顾逗号分隔的多个过渡。
+  function motionValues(value, seen = []) {
+    const ref = /var\(\s*(--[\w-]+)(?:\s*,\s*([^()]*))?\s*\)/.exec(value);
+    if (!ref) return [value];
+    const values = seen.includes(ref[1]) ? [] : [...(tokens.get(ref[1]) || [])];
+    if (ref[2]) values.push(ref[2]);
+    return (values.length ? values : ['?']).flatMap(replacement =>
+      motionValues(value.replaceAll(ref[0],replacement), [...seen,ref[1]]));
+  }
+  function checkMotion(d, prop, value) {
+    const {file, at, selector, scope} = d;
+    if (!selectors(selector).every(gated)) fail(file,at,'动效开关',`${selector} 的 ${prop} 须受 [data-motion] 控制`);
+    if (value === 'none') return;
+    if (!motionMedia(scope,'no-preference') || !reducedOff) fail(file,at,'减弱动态效果','须限定 no-preference 并在 reduce 下关闭过渡和动画');
+    for (const resolved of motionValues(value)) for (const item of selectors(resolved)) {
+      if (/^transition(?:-property)?$/.test(prop)) {
+        const words = item.replace(/[\w-]+\([^()]*\)/g,'').toLowerCase().split(/\s+/);
+        const property = words.some(word => /^[a-z-][\w-]*$/.test(word) && !/^(?:ease(?:-in|-out|-in-out)?|linear|step-start|step-end|allow-discrete|normal)$/.test(word));
+        if (words.includes('all') || prop === 'transition' && !property) fail(file,at,'过渡属性','逐项指定需要过渡的属性');
+      }
+      if (!/^(?:animation|transition)(?:-duration)?$/.test(prop)) continue;
+      if (/\?|\b(?:calc|min|max|clamp)\(/i.test(item)) fail(file,at,'动效时长','请指定可核对的时长或时长令牌');
+      const time = /(?:^|\s)(-?(?:\d*\.)?\d+)(ms|s)(?=\s|$)/i.exec(item);
+      const duration = time && Number(time[1]) * (time[2].toLowerCase() === 's' ? 1000 : 1);
+      if (duration <= 300) continue;
+      const breathName = prop === 'animation' && /\bstatus-breathe\b/.test(item) || prop === 'animation-duration' && declarations.some(other =>
+        other.file === file && other.selector === selector && other.scope === scope && other.property === 'animation-name' && other.value === 'status-breathe');
+      const breathing = duration === 1600 && breathName && selectors(selector).every(s => /(?:\.status|\.dot)\b/.test(s) && /\[data-state=(?:starting|restart-pending)\]/.test(s));
+      if (!breathing) fail(file,at,'动效时长',`${duration}ms 超过 300ms`);
+    }
+  }
   const noOutline = /(?:^|\s)(?:none|hidden|transparent|0(?:\.0+)?(?:px)?)(?:\s|$)/i;
   const focusTarget = s => s.replace(/:not\(:focus-visible\)|:focus(?:-visible)?\b/g, '').replace(/\s+/g,' ').trim();
   function focusAlternative(d, target) {
@@ -193,6 +233,8 @@ function scan(files) {
   }
   for (const d of declarations) {
     const {file, at, selector} = d, prop = d.property.toLowerCase(), value = d.value.trim();
+    const motion = prop.replace(/^-(?:webkit|moz|ms|o)-/,'');
+    if (motionProperty.test(motion)) checkMotion(d, motion, value);
     colors(file, at, value, colorProperty.test(prop));
     const important = /!\s*important\b/i.exec(value.replace(cssStrings, blank));
     if (important && !(file.name === 'web/app.css' && !d.scope && selectors(selector).join(',') === hiddenRule &&
@@ -263,6 +305,18 @@ test('守卫允许主题种子、继承、终端字号、片段引用和空播�
   assert.deepEqual(issues, []);
 });
 
+test('动效守卫识别毫秒、秒和令牌，允许受状态限制的呼吸周期', () => {
+  const rules = `
+    :root { --time:.12s; --ease:cubic-bezier(.2,.7,.2,1); }
+    @media (prefers-reduced-motion:no-preference) {
+      [data-motion] button,[data-motion] mc-select::part(trigger) { transition:opacity var(--time) var(--ease),color 300ms var(--ease); }
+      [data-motion] .dot[data-state=starting] { animation-name:status-breathe; animation-duration:1.6s; }
+    }
+    @media (prefers-reduced-motion:reduce) { [data-motion] * { transition:none; animation:none; } }`;
+  assert.deepEqual(scan([{name:'web/motion.css',text:rules}]),[]);
+  assert.ok(scan([{name:'web/motion.css',text:rules.replace('no-preference)','no-preference) or (color)')}]).some(m => m.includes('[减弱动态效果]')));
+});
+
 test('每条设计规则定位到违规文件和行，包含内联样式和脚本生成的控件', () => {
   const samples = [
     ...['#abc','#abcd','#abcdef','#12345678','rgb(0 0 0)','hsla(0 10% 10% / .2)','oklch(.4 0 0)','red']
@@ -287,6 +341,18 @@ test('每条设计规则定位到违规文件和行，包含内联样式和脚�
     ['x.html', '<button onclick="field.type=\'color\'">设置</button>', '原生控件'],
     ['x.html', "<script>input.type='time';</script>", '原生控件'],
     ['x.js', String.raw`host.innerHTML = "<input type=\"date\">";`, '原生控件'],
+    ['x.css', '[data-motion] a {transition:opacity .2s, all 120ms}', '过渡属性'],
+    ['x.css', '[data-motion] a {transition:120ms ease-out}', '过渡属性'],
+    ['x.css', '[data-motion] a {-webkit-transition:all .12s}', '过渡属性'],
+    ['x.css', '[data-motion] a {transition:opacity calc(200ms * 3)}', '动效时长'],
+    ['x.css', 'button,[data-motion] a {transition:opacity 160ms}', '动效开关'],
+    ['x.css', ':not([data-motion]) button {animation:fade .1s}', '动效开关'],
+    ['x.html', '<style>.row {transition-property:opacity}</style>', '动效开关'],
+    ['x.js', "el.style.transition = 'opacity .12s'", '动效开关'],
+    ['x.css', '[data-motion] a {animation:fade 1s}', '动效时长'],
+    ['x.css', '[data-motion] a {animation:status-breathe 1.6s infinite}', '动效时长'],
+    ['x.css', ':root {--slow:301ms} [data-motion] a {transition-duration:100ms,var(--slow)}', '动效时长'],
+    ['x.css', '@media (prefers-reduced-motion:no-preference) { [data-motion] a {transition:opacity .2s} }', '减弱动态效果'],
     ['x.css', 'a:focus,button:focus {outline:none} a:focus-visible {outline:2px solid var(--ink)}', '键盘焦点'],
     ['x.css', 'a:focus {outline:0} @media print {a:focus-visible {outline:2px solid var(--ink)}}', '键盘焦点'],
     ['x.css', 'a:focus {outline:0} a:not(:focus-visible) {outline:2px solid var(--ink)}', '键盘焦点'],

@@ -30,7 +30,7 @@ const managed = game => game.managed !== false;
 function dismissNotice() {
   clearTimeout(noticeTimer);
   byId('notice').hidden = true;
-  byId('noticeText').textContent = '';
+  byId('notice').inert = true;
 }
 byId('dismissNotice').onclick = dismissNotice;
 function notice(text, error = false) {
@@ -38,6 +38,7 @@ function notice(text, error = false) {
   clearTimeout(noticeTimer);
   box.classList.toggle('error', error);
   message.setAttribute('role', error ? 'alert' : 'status');
+  box.inert = false;
   box.hidden = false;
   message.textContent = text;
   noticeTimer = setTimeout(dismissNotice, error ? 9000 : 4500);

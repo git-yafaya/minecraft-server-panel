@@ -9,14 +9,23 @@ function page(platform) {
   const nodes = new Map(), gates = [];
   function make(tag, text = '', className = '') {
     return {
-      tag, textContent:text, className, value:'', dataset:{}, children:[], options:[], attrs:new Map(), events:{}, parentElement:{},
-      classList:{toggle() {}}, style:{}, get cells() { return this.children; },
+      tag, textContent:text, className, value:'', dataset:{}, children:[], options:[], attrs:new Map(), events:{}, parentElement:null,
+      classList:{toggle() {}}, style:{setProperty(k,v) { this[k] = v; }}, get cells() { return this.children; },
       get firstElementChild() { return this.children[0]; },
-      append(...items) { this.children.push(...items); },
-      replaceChildren(...items) { this.children = items; },
-      insertBefore(item,next) { this.children.splice(next ? this.children.indexOf(next) : this.children.length,0,item); },
-      querySelector(selector) { return byId(tag + selector); }, querySelectorAll() { return []; },
-      setAttribute(k,v) { this.attrs.set(k,v); }, getAttribute(k) { return this.attrs.get(k); },
+      append(...items) {
+        for (const item of items) {
+          if (item && typeof item === 'object') { item.remove(); item.parentElement = this; }
+          this.children.push(item);
+        }
+      },
+      appendChild(item) { this.append(item); return item; },
+      replaceChildren(...items) { this.children.splice(0).forEach(item => { if (item?.parentElement) item.parentElement = null; }); this.append(...items); },
+      insertBefore(item,next) {
+        item.remove(); this.children.splice(next ? this.children.indexOf(next) : this.children.length,0,item); item.parentElement = this;
+      },
+      remove() { if (this.parentElement) { this.parentElement.children.splice(this.parentElement.children.indexOf(this),1); this.parentElement = null; } },
+      querySelector(selector) { return byId(tag + selector); }, querySelectorAll(selector) { return selector === 'line' ? this.children.filter(el => el.tag === 'line') : []; },
+      setAttribute(k,v) { this.attrs.set(k,String(v)); }, getAttribute(k) { return this.attrs.get(k); },
       hasAttribute(k) { return this.attrs.has(k); }, removeAttribute(k) { this.attrs.delete(k); },
       toggleAttribute(k,on) { if (on) this.attrs.set(k,''); else this.attrs.delete(k); },
       addEventListener(type,fn) { this.events[type] = fn; },
@@ -29,13 +38,16 @@ function page(platform) {
     if (!nodes.has(id)) nodes.set(id,make(id));
     return nodes.get(id);
   }
+  for (const id of ['bindingName','bindingEdition','bindingSoftware','bindingEntry','bindingPack','bindingPackVersion']) {
+    make('div').append(byId(id));
+  }
   for (const [tag] of web('index.html').matchAll(/<[^<>]*\sdata-(?:capability|edition)="[^"]+"[^<>]*>/g)) {
     const attrs = Object.fromEntries(Array.from(tag.matchAll(/ ([\w-]+)="([^"]*)"/g), m => [m[1],m[2]]));
     const el = byId(attrs.id || attrs.value || attrs.href || attrs['data-capability'] || tag);
     el.dataset.capability = attrs['data-capability']; el.dataset.edition = attrs['data-edition'];
     gates.push(el);
   }
-  const document = {documentElement:byId('html'), getElementById:byId, createElement:make,
+  const document = {documentElement:byId('html'), getElementById:byId, createElement:make, createElementNS:(_,tag) => make(tag),
     querySelector:byId, querySelectorAll:key => key === '[data-capability],[data-edition]' ? gates : [],
     addEventListener() {}};
   const window = {localStorage:{length:0}, addEventListener() {}, removeEventListener() {}};
@@ -44,7 +56,7 @@ function page(platform) {
   const caps = {worlds:true,players:true,properties:true,restore:true,startup:true,
     rules:false,playerNetwork:false,ranks:false,chunky:false,joinCheck:false,profile:false};
   const ctx = vm.createContext({document,window,byId,make,URL,URLSearchParams,AbortController,TextEncoder,
-    Option:function(label,value) { this.value = value; }, ResizeObserver:class {},
+    Option:function(label,value) { return Object.assign(make('option',label),{value}); }, ResizeObserver:class { observe() {} }, HTMLElement:class {}, customElements:{define() {}},
     location:{hash:'',href:'http://panel.invalid/#overview'}, matchMedia:() => ({addEventListener() {}}),
     setTimeout() {}, clearTimeout() {}, innerWidth:900, innerHeight:600,
     connected:true,pendingWorld:'',panelData:data,managed:g => g.managed, hasCapability:key => caps[key],
@@ -52,7 +64,7 @@ function page(platform) {
     setupRankEditor() {}, closeInstanceMenu() {}, loadInstances() {}, guardEditor() {}, markMonitorSegment() {}});
   const run = code => vm.runInContext(code,ctx);
   const load = (...names) => names.forEach(name => run(web(name + '.js')));
-  load('format');
+  load('format','controls');
   return {byId,make,ctx,run,load,data,caps,gates};
 }
 
@@ -90,6 +102,7 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
   const cards = ['players','tps','mspt','rssMiB'].map(key => {
     const card = make(key);
     card.dataset.metric = key;
+    card.querySelector('.metric-trend').append(card.querySelector('.metric-trend span'));
     card.querySelector('.trend-line').ownerSVGElement = make('svg');
     return card;
   });
@@ -555,4 +568,70 @@ test('从面板移除需要停服并输入完整服名', async () => {
   await wait;
   assert.deepEqual(sent,[['remove','海岛服']]);
   assert.equal(reloads,1);
+});
+
+
+test('首屏绘制后才启用动效，菜单按视口两侧剩余空间选择方向并对齐触发按钮', () => {
+  const {ctx,byId,load} = page('paper'), frames = [];
+  ctx.requestAnimationFrame = fn => { frames.push(fn); };
+  load('workspace');
+  ctx.enableMotionAfterPaint();
+  assert.equal(byId('html').dataset.motion,undefined);
+  frames.shift()();
+  assert.equal(byId('html').dataset.motion,undefined);
+  frames.shift()();
+  assert.equal(byId('html').dataset.motion,'');
+  const menu = byId('instancePop'), button = byId('switchInstance');
+  Object.assign(menu,{offsetWidth:140,offsetHeight:100});
+  button.getBoundingClientRect = () => ({left:10,right:110,top:16,bottom:48});
+  ctx.positionPanelMenu(menu,button,true);
+  assert.deepEqual([menu.dataset.side,menu.style.top,menu.style.left],['bottom','52px','10px']);
+  button.getBoundingClientRect = () => ({left:780,right:880,top:530,bottom:562});
+  ctx.positionPanelMenu(menu,button);
+  assert.deepEqual([menu.dataset.side,menu.style.top,menu.style.left],['top','426px','740px']);
+});
+
+test('倒计时和任务状态变化后保留计划行、开关及行菜单按钮', async () => {
+  const {ctx,byId,load} = page('paper');
+  byId('workspace').dataset.view = 'schedules';
+  const task = {id:'task',name:'保存',action:'command',enabled:true,rule:{type:'daily',times:['08:00']},nextAt:'2026-12-07T09:00:20Z'};
+  const state = {now:'2026-12-07T09:00:00Z',timezone:'UTC',tasks:[task]};
+  ctx.panelRequest = async () => ({ok:true,json:async () => state});
+  load('world','schedules');
+  await ctx.window.updateScheduleView();
+  const list = byId('scheduleRows'), row = list.firstElementChild;
+  const checkbox = row.cells[0].firstElementChild, menu = row.cells[6].firstElementChild;
+  assert.equal(row.cells[4].textContent,'20 秒后');
+  state.now = '2026-12-07T09:00:05Z';
+  state.tasks = [{...task,id:'other',name:'另一任务'}, {...task,name:'新名称',enabled:false}];
+  await ctx.window.updateScheduleView();
+  assert.equal(list.children[1],row); assert.equal(row.cells[4].textContent,'15 秒后');
+  assert.equal(row.cells[0].firstElementChild,checkbox); assert.equal(checkbox.checked,false);
+  assert.equal(row.cells[6].firstElementChild,menu); assert.equal(menu.getAttribute('aria-label'),'新名称 的操作');
+  state.tasks.shift(); await ctx.window.updateScheduleView();
+  assert.equal(list.firstElementChild,row);
+});
+
+test('玩家网络图移动采样窗口时只更新读数和坐标，保留滑块和同一告警链接', () => {
+  const {ctx,byId,make,load} = page('paper');
+  ctx.profile = {edition:'java'}; ctx.entryLabel = name => name + '入口';
+  byId('workspace').dataset.view = 'overview'; byId('networkHistory').hidden = true;
+  load('monitor');
+  const box = make('div'), paint = ctx.makeNetworkChart(box);
+  const data = {start:0,end:90000,interval:15,closedAt:null,player:[{at:75000,ms:30,route:'测试'}],server:[{at:75000,tps:20}],
+    warnings:[{at:72000,behindMs:2000}]};
+  paint(data);
+  const [header,series,,,scrubber,,warnings] = box.children;
+  const plot = series.children[2].children[1], [path,,marks] = plot.children;
+  const [slider,warning,mark] = [scrubber.children[1],warnings.children[1],marks.firstElementChild];
+  const before = path.getAttribute('d'), position = mark.children[1].getAttribute('x1');
+  Object.assign(data,{start:15000,end:105000}); data.player.push({at:90000,ms:60});
+  paint(data);
+  assert.equal(box.firstElementChild,header); assert.equal(box.children[4].children[1],slider);
+  assert.equal(plot.firstElementChild,path); assert.notEqual(path.getAttribute('d'),before);
+  assert.equal(marks.firstElementChild,mark); assert.notEqual(mark.children[1].getAttribute('x1'),position);
+  assert.equal(warnings.children[1],warning); assert.match(slider.getAttribute('aria-valuetext'),/60 ms/);
+  data.player = []; data.server = []; data.warnings = []; paint(data);
+  assert.equal(scrubber.hidden,true); assert.equal(warnings.children.length,1);
+  assert.equal(series.children[1].hidden,false); assert.equal(series.children[2].hidden,true);
 });

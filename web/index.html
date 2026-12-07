@@ -21,6 +21,7 @@
   <script defer src="/dashboard.js"></script>
   <script defer src="/addons.js"></script>
   <link rel="stylesheet" href="/addons.css">
+  <link rel="stylesheet" href="/motion.css">
   <script defer src="/routes.js"></script>
   <script defer src="/schedules.js"></script>
   <script defer src="/crashes.js"></script>
@@ -178,7 +179,7 @@
       <input id="search" type="search" placeholder="搜索日志……" aria-label="搜索日志">
     </label>
     <input id="level" type="hidden" value="">
-    <div id="levelButtons" class="segments log-levels" role="group" aria-label="日志级别">
+    <div id="levelButtons" aria-controls="lines" class="segments log-levels" role="group" aria-label="日志级别">
       <button type="button" value="" aria-pressed="true">全部</button>
       <button type="button" value="INFO" aria-pressed="false">Info</button>
       <button type="button" value="WARN" aria-pressed="false">Warn</button>
@@ -257,7 +258,7 @@
 </section>
 
 <section class="players-view stack" data-views="players" aria-label="玩家" hidden>
-  <div class="segments players-tabs" id="playerTabs" role="group" aria-label="玩家分区">
+  <div class="segments players-tabs" id="playerTabs" aria-controls="onlineCard activityCard networkHistory listPanel adminCard" role="group" aria-label="玩家分区">
     <button type="button" value="online" aria-pressed="true" data-capability="players">在线</button>
     <button type="button" value="activity" aria-pressed="false" data-edition="java">记录</button>
     <button type="button" value="disconnects" aria-pressed="false" data-edition="java">掉线原因</button>
@@ -278,7 +279,7 @@
   <section class="card stack" id="networkHistory" aria-labelledby="networkTitle" hidden>
     <div class="card-head"><h2 id="networkTitle" tabindex="-1">玩家网络记录</h2><a class="ghost" href="#players">返回在线名单</a></div>
     <div class="network-controls">
-      <div class="segments" id="networkWindows" role="group" aria-label="网络记录时段">
+      <div class="segments" id="networkWindows" aria-controls="networkChart" role="group" aria-label="网络记录时段">
         <button type="button" value="15" aria-pressed="true">15 分钟</button>
         <button type="button" value="60" aria-pressed="false">1 小时</button>
       </div>
@@ -295,7 +296,7 @@
   </section>
   <section id="listPanel" class="card world-group" data-edition="java" aria-labelledby="listTitle" hidden>
     <div class="card-head"><h2 id="listTitle">玩家名单</h2><button type="button" id="listReload" class="ghost">刷新</button></div>
-    <div><div class="segments" id="listKinds" role="group" aria-label="名单类别">
+    <div><div class="segments" id="listKinds" aria-controls="gameList listForm" role="group" aria-label="名单类别">
       <button type="button" value="whitelist" aria-pressed="true">白名单</button><button type="button" value="ops" aria-pressed="false">管理员（OP）</button><button type="button" value="banned-players" aria-pressed="false">玩家封禁</button><button type="button" value="banned-ips" aria-pressed="false">IP 封禁</button>
     </div></div>
     <p id="listStatus" class="world-note" role="status"></p>
@@ -421,7 +422,7 @@
 </section>
 
 <section class="stack addons-view" data-views="addons" aria-label="模组与插件" hidden>
-  <div class="segments players-tabs" id="addonKinds" role="group" aria-label="文件类别" hidden>
+  <div class="segments players-tabs" id="addonKinds" aria-controls="addonDrop" role="group" aria-label="文件类别" hidden>
     <button type="button" value="mods" aria-pressed="true">模组</button><button type="button" value="plugins" aria-pressed="false">插件</button>
   </div>
   <section class="card stack" id="addonDrop">
@@ -430,7 +431,7 @@
       <input type="file" id="addonFiles" multiple accept=".jar" hidden>
       <button type="button" id="addonCheck" class="secondary">检查更新</button><button type="button" id="addonUpdateAll" class="secondary" hidden>全部更新</button></div>
     </div>
-    <div class="addon-filters" id="addonFilterBar" hidden><div class="segments" id="addonFilters" role="group" aria-label="筛选文件">
+    <div class="addon-filters" id="addonFilterBar" hidden><div class="segments" id="addonFilters" aria-controls="addonRows" role="group" aria-label="筛选文件">
       <button type="button" value="all" aria-pressed="true">全部 <span id="addonTotal">0</span></button>
       <button type="button" value="available" aria-pressed="false">可更新 <span id="addonAvailable">0</span></button>
       <button type="button" value="disabled" aria-pressed="false">已禁用 <span id="addonDisabled">0</span></button>
@@ -482,11 +483,11 @@
     <form id="scheduleForm" class="stack" novalidate>
       <div class="card-head"><h2 id="scheduleEditorTitle">新建任务</h2><button id="closeSchedule" type="button" class="ghost" aria-label="关闭任务编辑器" title="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
       <label>名称<input id="scheduleName" maxlength="80" placeholder="留空自动命名"></label>
-      <fieldset><legend>任务类型</legend><div class="segments" id="scheduleAction" role="group" aria-label="任务类型">
+      <fieldset><legend>任务类型</legend><div class="segments" id="scheduleAction" aria-controls="scheduleCmdLabel scheduleEmptyOption scheduleAnnounceOption" role="group" aria-label="任务类型">
         <button type="button" value="restart">重启</button><button type="button" value="backup">备份</button><button type="button" value="stop">停服</button><button type="button" value="start">开服</button><button type="button" value="command">执行指令</button>
       </div></fieldset>
       <label id="scheduleCmdLabel" hidden>指令（每行一条，按顺序执行）<textarea id="scheduleCmd" rows="3" spellcheck="false"></textarea></label>
-      <fieldset><legend>时间规则</legend><div class="segments" id="scheduleRule" role="group" aria-label="时间规则">
+      <fieldset><legend>时间规则</legend><div class="segments" id="scheduleRule" aria-controls="scheduleDays scheduleTimes scheduleHoursLabel scheduleAtLabel" role="group" aria-label="时间规则">
         <button type="button" value="daily">每天</button><button type="button" value="weekly">每周</button><button type="button" value="interval">每隔 N 小时</button><button type="button" value="once">一次性</button>
       </div></fieldset>
       <fieldset id="scheduleDays" hidden><legend>星期</legend><div class="row"></div></fieldset>
@@ -510,7 +511,7 @@
   </dialog>
 </section>
 <section class="monitor-view stack" data-views="diagnostics" aria-label="诊断" hidden>
-  <div class="segments" id="diagnosticTabs" role="group" aria-label="诊断分类">
+  <div class="segments" id="diagnosticTabs" aria-controls="trendCard lagListCard profileCard crashPane" role="group" aria-label="诊断分类">
     <button type="button" value="performance" aria-pressed="true">性能</button>
     <button type="button" value="lag" aria-pressed="false" data-edition="java">卡顿</button>
     <button type="button" value="crashes" aria-pressed="false">崩溃</button>
@@ -533,15 +534,15 @@
       <section class="card stack" id="crashMods" hidden><h3>可疑模组</h3>
         <div class="config-list-scroll"><table class="monitor-table"><thead><tr><th scope="col">模组</th><th scope="col">版本</th><th scope="col">文件</th></tr></thead><tbody></tbody></table></div>
       </section>
-      <section class="card stack" id="crashException" hidden><h3>异常</h3><div id="crashExceptionHead"><strong id="crashExceptionName"></strong><p id="crashExceptionMessage"></p></div><pre id="crashFrames"></pre><details id="crashMoreFrames"><summary></summary><pre></pre></details></section>
-      <details class="card" id="crashOriginal"><summary>原文</summary><div class="stack">
+      <section class="card stack" id="crashException" hidden><h3>异常</h3><div id="crashExceptionHead"><strong id="crashExceptionName"></strong><p id="crashExceptionMessage"></p></div><pre id="crashFrames"></pre><details id="crashMoreFrames"><summary></summary><div class="disclosure-body"><pre></pre></div></details></section>
+      <details class="card" id="crashOriginal"><summary>原文</summary><div class="disclosure-body"><div class="stack">
         <p id="crashTruncated" class="hint" hidden>显示和导出仅含首尾各 1 MiB，原报告超过 5 MiB。</p>
         <div class="row crash-search"><label>搜索原文<input id="crashQuery" type="search"></label><button type="button" id="crashNext">下一处</button><span id="crashMatches" role="status"></span><div class="row crash-export"><button type="button" id="copyCrash">复制完整报告</button><button type="button" id="downloadCrash">下载</button></div></div>
         <pre id="crashRaw" tabindex="0" aria-label="报告原文"></pre>
-      </div></details>
+      </div></div></details>
     </section><p id="crashStatus" class="hint" role="status"></p>
   </div>
-  <div class="segments" id="trendWindows" role="group" aria-label="历史时段">
+  <div class="segments" id="trendWindows" aria-controls="trendCard lagListCard profileCard" role="group" aria-label="历史时段">
     <button type="button" value="15" aria-pressed="false">15 分钟</button>
     <button type="button" value="60" aria-pressed="true">1 小时</button>
     <button type="button" value="1440" aria-pressed="false">24 小时</button>
@@ -552,7 +553,7 @@
       <a class="ghost" id="incidentBack" href="#diagnostics?tab=lag" hidden>返回卡顿记录</a>
     </div>
     <p id="incidentSummary" class="hint" hidden></p>
-    <div class="segments trend-metrics" id="trendMetrics" role="group" aria-label="趋势指标">
+    <div class="segments trend-metrics" id="trendMetrics" aria-controls="trendChart trendStats" role="group" aria-label="趋势指标">
       <button type="button" value="tps" aria-pressed="true" data-edition="java">TPS</button>
       <button type="button" value="mspt" aria-pressed="false" data-edition="java">每 tick 用时</button>
       <button type="button" value="rssMiB" aria-pressed="false">内存占用</button>
@@ -600,7 +601,7 @@
 <div hidden><dt>整合包</dt><dd id="bindingPack"></dd></div>
 <div hidden><dt>整合包版本</dt><dd id="bindingPackVersion"></dd></div>
 <div class=wide><dt>服务端目录</dt><dd class="row"><button type="button" class="ghost copy-path" id="bindingDir">—</button><button type="button" class="ghost" id="revealBindingDir" aria-label="在访达中显示服务端目录" title="在访达中显示服务端目录" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-folder"></use></svg></button></dd></div>
-</dl><label class="world-switch"><span>崩溃后自动重启</span><input type="checkbox" role="switch" id="autoRestart" checked disabled></label><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><dl id="featureSupport"></dl></details>
+</dl><label class="world-switch"><span>崩溃后自动重启</span><input type="checkbox" role="switch" id="autoRestart" checked disabled></label><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><div class="disclosure-body"><dl id="featureSupport"></dl></div></details>
     <button type="button" id="removeInstance" class="ghost danger-text" aria-haspopup="dialog" aria-controls="confirmDialog" hidden disabled>从面板移除</button>
   </section><section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
   <div class="card-head"><h3 id="routeSettingsTitle">联机入口</h3>
@@ -652,10 +653,10 @@
     <div class="extension-row" data-extension="ranks"><div><strong>FTB Ranks</strong><small>按指令授权</small></div><span class="extension-state"></span></div>
     <div class="extension-row" data-extension="chunky"><div><strong>Chunky</strong><small>主世界区块预生成</small></div><span class="extension-state"></span></div>
   </div>
-  <details id="extensionGuide" class="world-guide"><summary>安装方法</summary>
+  <details id="extensionGuide" class="world-guide"><summary>安装方法</summary><div class="disclosure-body">
     <p>在兼容的模组服务端安装 KubeJS。将发行包「可选桥接」中的对应脚本复制到 <code>kubejs/server_scripts/</code>，正常重启后查看连接状态。</p>
     <ul><li>玩家网络和游戏规则共用 <code>panel_player_network.js</code>。</li><li>指令授权需要 FTB Ranks 和 <code>panel_rank_bridge.js</code>。</li><li>区块预生成需要 Chunky 和 <code>panel_chunky.js</code>。</li></ul>
-  </details>
+  </div></details>
 </section>
 <section class="card"><div class="card-head"><h2>关于</h2></div>
 <dl class="about-data"><div><dt>面板版本</dt><dd class="panel-version">—</dd></div><div><dt>数据位置</dt><dd><button type="button" class="ghost copy-path" id="dataLocation">—</button></dd></div></dl></section>

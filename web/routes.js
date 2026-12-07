@@ -41,7 +41,7 @@
     return row;
   }
   function updateNote(row) {
-    row.note.textContent = [row.note.dataset.entry, row.reading.dataset.reason].filter(Boolean).join(' · ');
+    putMonitorText(row.note,[row.note.dataset.entry, row.reading.dataset.reason].filter(Boolean).join(' · '));
     row.note.hidden = !row.note.textContent;
   }
   async function measure(row, force) {

@@ -21,105 +21,124 @@ function nearestSample(rows, at) {
   return rows.reduce((best, row, i) => Math.abs(row.at - at) < Math.abs(rows[best].at - at) ? i : best, 0);
 }
 
-function makeNetworkSeries(box, rows, key, data, selectTime) {
-  const latency = key === 'ms';
-  const label = latency ? '玩家延迟' : '服务端 TPS';
-  const section = make('div', undefined, 'drop-series ' + key);
-  const head = make('div', undefined, 'drop-series-head'), value = make('span');
-  head.append(make('strong', label), value);
-  section.append(head);
-  box.append(section);
-  const valid = rows.filter(row => Number.isFinite(row[key]));
-  if (!valid.length) {
-    section.append(make('p', latency ? '这次连接没有延迟读数' : '这个时段没有 TPS 读数', 'drop-missing'));
-    return null;
-  }
-  const peak = Math.max(...valid.map(row => row[key]));
-  const limit = latency ? Math.max(25, Math.ceil(peak / 25) * 25) : Math.max(20, Math.ceil(peak));
+function plotAttribute(node, key, value) {
+  if (node.getAttribute(key) !== String(value)) node.setAttribute(key,value);
+}
+
+function syncNetworkWarnings(parent, events, render, title) {
+  const previous = new Map(Array.from(parent.children,node => [node.dataset.at,node]));
+  const items = events.map(event => {
+    const key = String(event.at);
+    const node = render(previous.get(key),event);
+    node.dataset.at = key; previous.delete(key);
+    return node;
+  });
+  if (title) items.unshift(title);
+  syncMonitorRows(parent,items);
+}
+
+function makeNetworkSeries(box, key, selectTime) {
+  const latency = key === 'ms', label = latency ? '玩家延迟' : '服务端 TPS';
+  const section = make('div', undefined, 'drop-series ' + key), head = make('div', undefined, 'drop-series-head'), value = make('span');
+  const missing = make('p', latency ? '这次连接没有延迟读数' : '这个时段没有 TPS 读数', 'drop-missing');
   const graph = make('div', undefined, 'drop-graph'), axis = make('div', undefined, 'drop-y');
-  axis.append(make('span', limit), make('span', '0'));
-  const plot = monitorSvg('svg', {viewBox:'0 0 300 42', preserveAspectRatio:'none', role:'img',
-    'aria-label':label + '曲线，范围 0 至 ' + limit + (latency ? ' 毫秒' : ' TPS')});
-  const x = at => 300 * (at - data.start) / (data.end - data.start);
-  const y = reading => 40 - 38 * reading / limit;
-  let path = '', previous;
-  for (const row of rows) {
-    if (Number.isFinite(row[key])) {
-      const connect = previous && Number.isFinite(previous[key]) && row.at - previous.at <= data.interval * 1500;
-      const pos = x(row.at) + ' ' + y(row[key]);
-      // 单个样本也绘成点，间断处不跨线。
-      path += (connect ? 'L' : 'M') + pos + 'l0 .01';
-    }
-    previous = row;
-  }
-  const cursor = monitorSvg('line', {y1:0, y2:42, class:'drop-cursor'});
-  plot.append(monitorSvg('path', {d:path, class:'drop-line'}), cursor);
-  for (const warning of data.warnings || []) {
-    const stamp = x(warning.at);
-    const marker = monitorSvg('a', {href:'#diagnostics?tab=lag&at=' + warning.at, tabindex:'-1', 'aria-hidden':'true'});
-    const title = monitorSvg('title', {});
-    title.textContent = trendClock.format(warning.at) + ' · 查看卡顿日志';
-    marker.append(title, monitorSvg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-mark'}),
-      monitorSvg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-hit'}));
-    plot.append(marker);
-  }
+  const max = make('span'), plot = monitorSvg('svg', {viewBox:'0 0 300 42', preserveAspectRatio:'none', role:'img'});
+  const trace = monitorSvg('path', {class:'drop-line'}), cursor = monitorSvg('line', {y1:0, y2:42, class:'drop-cursor'});
+  const markers = monitorSvg('g');
+  head.append(make('strong',label),value); axis.append(max,make('span','0'));
+  plot.append(trace,cursor,markers); graph.append(axis,plot); section.append(head,missing,graph); box.append(section);
+  let rows, data;
+  const x = at => data.end === data.start ? 150 : 300 * (at - data.start) / (data.end - data.start);
   plot.onclick = event => {
     if (event.target.closest('a')) return;
     const bounds = plot.getBoundingClientRect();
     selectTime(data.start + (event.clientX - bounds.left) / bounds.width * (data.end - data.start));
   };
-  graph.append(axis, plot); section.append(graph);
-  return at => {
-    cursor.setAttribute('x1', x(at)); cursor.setAttribute('x2', x(at));
-    const row = rows[nearestSample(rows, at)];
-    value.textContent = Math.abs(row.at - at) <= data.interval * 500 && Number.isFinite(row[key])
-      ? (latency ? metricNumber(row.ms, 0) + ' ms' : metricNumber(row.tps) + ' TPS') + ' · ' + trendClock.format(row.at)
-      : '附近无读数';
-    return label + ' ' + value.textContent;
+  return {
+    update(nextRows, nextData) {
+      rows = nextRows; data = nextData;
+      const valid = rows.filter(row => Number.isFinite(row[key]));
+      graph.hidden = !valid.length; missing.hidden = Boolean(valid.length);
+      if (!valid.length) { putMonitorText(value,''); return; }
+      const peak = Math.max(...valid.map(row => row[key]));
+      const limit = latency ? Math.max(25, Math.ceil(peak / 25) * 25) : Math.max(20, Math.ceil(peak));
+      putMonitorText(max,String(limit));
+      plotAttribute(plot,'aria-label',label + '曲线，范围 0 至 ' + limit + (latency ? ' 毫秒' : ' TPS'));
+      let path = '', previous;
+      for (const row of rows) {
+        if (Number.isFinite(row[key])) {
+          const connect = previous && Number.isFinite(previous[key]) && row.at - previous.at <= data.interval * 1500;
+          // 单个样本也绘成点，间断处不跨线。
+          path += (connect ? 'L' : 'M') + x(row.at) + ' ' + (40 - 38 * row[key] / limit) + 'l0 .01';
+        }
+        previous = row;
+      }
+      plotAttribute(trace,'d',path);
+      syncNetworkWarnings(markers,data.warnings || [],(marker,event) => {
+        if (!marker) {
+          marker = monitorSvg('a', {href:'#diagnostics?tab=lag&at=' + event.at, tabindex:'-1', 'aria-hidden':'true'});
+          marker.append(monitorSvg('title',{},trendClock.format(event.at) + ' · 查看卡顿日志'),
+            monitorSvg('line',{y1:0,y2:42,class:'network-mark'}),monitorSvg('line',{y1:0,y2:42,class:'network-hit'}));
+        }
+        for (const line of marker.querySelectorAll('line')) {
+          plotAttribute(line,'x1',x(event.at)); plotAttribute(line,'x2',x(event.at));
+        }
+        return marker;
+      });
+    },
+    read(at) {
+      if (graph.hidden) return '';
+      plotAttribute(cursor,'x1',x(at)); plotAttribute(cursor,'x2',x(at));
+      const row = rows[nearestSample(rows, at)];
+      const reading = Math.abs(row.at - at) <= data.interval * 500 && Number.isFinite(row[key])
+        ? (latency ? metricNumber(row.ms, 0) + ' ms' : metricNumber(row.tps) + ' TPS') + ' · ' + trendClock.format(row.at) : '附近无读数';
+      putMonitorText(value,reading);
+      return label + ' ' + reading;
+    }
   };
 }
 
-function drawNetworkChart(box, data) {
-  const route = data.player.findLast(row => row.route);
-  const closed = data.closedAt !== null;
-  const header = make('div', undefined, 'drop-chart-head');
-  header.append(make('strong', (closed ? '掉线前 ' : '最近 ') + (data.end - data.start) / 60000 + ' 分钟'), make('span', route
-    ? entryLabel(route.route) + ' · ' + (closed ? '掉线前 ' + Math.ceil((data.end - route.at) / 1000) + ' 秒确认' : trendClock.format(route.at) + ' 确认')
-    : data.player.length ? '入口未识别' : '入口未记录', 'drop-route'));
-  box.replaceChildren(header);
-  const slider = make('button'), time = make('span'), label = make('div', undefined, 'drop-scrubber');
-  slider.setAttribute('aria-label', '对照采样时刻');
-  const lastSecond = Math.floor((data.end - data.start) / 1000);
-  const updateSlider = bindSampleSlider(slider, second => selectTime(data.start + second * 1000));
-  const readers = [];
+// 玩家页每 15 秒会移动时间窗口；曲线、滑块和可获焦的告警链接在原节点更新。
+function makeNetworkChart(box) {
+  const header = make('div',undefined,'drop-chart-head'), title = make('strong'), routeLabel = make('span',undefined,'drop-route');
+  header.append(title,routeLabel); box.replaceChildren(header);
+  const player = makeNetworkSeries(box,'ms',selectTime), server = makeNetworkSeries(box,'tps',selectTime);
+  const slider = make('button'), time = make('span'), label = make('div',undefined,'drop-scrubber');
+  const ends = make('div',undefined,'drop-times'), start = make('span'), end = make('span'), note = make('p',undefined,'drop-note');
+  const warnings = make('div',undefined,'network-warnings'), count = make('strong');
+  slider.setAttribute('aria-label','对照采样时刻');
+  ends.append(start,end); label.append(time,slider); warnings.append(count); box.append(ends,label,note,warnings);
+  let data, lastSecond;
+  const updateSlider = bindSampleSlider(slider,second => selectTime(data.start + second * 1000));
   function selectTime(at) {
-    const second = Math.max(0, Math.min(lastSecond, Math.round((at - data.start) / 1000)));
+    const second = Math.max(0,Math.min(lastSecond,Math.round((at - data.start) / 1000)));
     const selected = data.start + second * 1000;
-    time.textContent = '对照时刻 ' + trendClock.format(selected);
-    updateSlider(second, lastSecond, [time.textContent, ...readers.map(read => read(selected))].join('，'));
+    putMonitorText(time,'对照时刻 ' + trendClock.format(selected));
+    updateSlider(second,lastSecond,[time.textContent,player.read(selected),server.read(selected)].filter(Boolean).join('，'));
   }
-  for (const [rows, key] of [[data.player, 'ms'], [data.server, 'tps']]) {
-    const read = makeNetworkSeries(box, rows, key, data, selectTime);
-    if (read) readers.push(read);
-  }
-  if (readers.length) {
-    const ends = make('div', undefined, 'drop-times');
-    ends.append(make('span', trendClock.format(data.start)), make('span', trendClock.format(data.end) + (closed ? ' 掉线' : '')));
-    label.append(time, slider);
-    box.append(ends, label, make('p', '每 ' + data.interval + ' 秒采样', 'drop-note'));
+  return next => {
+    data = next; lastSecond = Math.floor((data.end - data.start) / 1000);
+    const route = data.player.findLast(row => row.route), closed = data.closedAt !== null;
+    putMonitorText(title,(closed ? '掉线前 ' : '最近 ') + (data.end - data.start) / 60000 + ' 分钟');
+    putMonitorText(routeLabel,route ? entryLabel(route.route) + ' · ' + (closed ? '掉线前 ' + Math.ceil((data.end - route.at) / 1000) + ' 秒确认' : trendClock.format(route.at) + ' 确认')
+      : data.player.length ? '入口未识别' : '入口未记录');
+    player.update(data.player,data); server.update(data.server,data);
     const last = data.player.findLast(row => Number.isFinite(row.ms)) || data.server.findLast(row => Number.isFinite(row.tps));
-    selectTime(last.at);
-  }
-  if (data.warnings) {
-    const warnings = make('div', undefined, 'network-warnings');
-    warnings.append(make('strong', '同期全服卡顿 · ' + data.warnings.length + ' 次'));
-    for (const event of data.warnings) {
-      const link = make('a', trendClock.format(event.at) + ' · 落后 ' + metricNumber(event.behindMs / 1000, 2) + ' 秒 · 查看日志');
-      link.href = '#diagnostics?tab=lag&at=' + event.at;
-      warnings.append(link);
+    ends.hidden = label.hidden = note.hidden = !last;
+    if (last) {
+      putMonitorText(start,trendClock.format(data.start)); putMonitorText(end,trendClock.format(data.end) + (closed ? ' 掉线' : ''));
+      putMonitorText(note,'每 ' + data.interval + ' 秒采样'); selectTime(last.at);
     }
-    box.append(warnings);
-  }
+    warnings.hidden = !data.warnings;
+    if (data.warnings) {
+      putMonitorText(count,'同期全服卡顿 · ' + data.warnings.length + ' 次');
+      syncNetworkWarnings(warnings,data.warnings,(link,event) => {
+        if (!link) { link = make('a'); link.href = '#diagnostics?tab=lag&at=' + event.at; }
+        putMonitorText(link,trendClock.format(event.at) + ' · 落后 ' + metricNumber(event.behindMs / 1000,2) + ' 秒 · 查看日志');
+        return link;
+      },count);
+    }
+  };
 }
 
 async function loadDisconnectChart(box, at, name) {
@@ -134,7 +153,8 @@ async function loadDisconnectChart(box, at, name) {
       return;
     }
     if (!response.ok) throw new Error();
-    drawNetworkChart(box, await response.json());
+    const data = await response.json();
+    makeNetworkChart(box)(data);
     box.dataset.state = 'ready';
   } catch {
     delete box.dataset.state;
@@ -143,7 +163,7 @@ async function loadDisconnectChart(box, at, name) {
 }
 
 const networkChart = byId('networkChart'), networkStatus = byId('networkStatus'), networkRefresh = byId('networkRefresh');
-let networkUrl = '', networkChartKey, networkTimer, networkRequest, networkPaused = false;
+let networkUrl = '', networkChartKey, paintNetworkChart, networkTimer, networkRequest, networkPaused = false;
 
 async function updatePlayerHistory() {
   clearTimeout(networkTimer);
@@ -176,7 +196,8 @@ async function updatePlayerHistory() {
     if (request.signal.aborted) return;
     const key = JSON.stringify(data);
     if (key !== networkChartKey) {
-      drawNetworkChart(networkChart, data);
+      paintNetworkChart ??= makeNetworkChart(networkChart);
+      paintNetworkChart(data);
       networkChartKey = key;
     }
     networkChart.hidden = false;
@@ -301,23 +322,30 @@ function drawTrend() {
   const y = n => bottom - (bottom - top) * n / ceiling;
   const x = at => first === last ? (left + right) / 2 : left + (right - left) * (at - first) / (last - first);
   trendScale = {rows, values, x, y, left, right, top, bottom, key, display, first, last};
-  const axis = [];
+  const axis = [], existing = new Map(Array.from(trendAxes.children,node => [node.dataset.tick,node]));
+  function axisMark(key, tag, attributes, text) {
+    const node = existing.get(key) || monitorSvg(tag);
+    node.dataset.tick = key;
+    for (const [name,value] of Object.entries(attributes)) plotAttribute(node,name,value);
+    if (text !== undefined) putMonitorText(node,String(text));
+    axis.push(node);
+  }
   const references = key === 'tps' ? [15, 18, 20] : key === 'mspt' ? [50] : [];
   for (const tick of [0, ceiling / 2, ceiling]) {
-    axis.push(monitorSvg('text', {x:left - 8, y:y(tick) + 3, 'text-anchor':'end'}, tick));
-    if (!references.includes(tick)) axis.push(monitorSvg('line', {x1:left, x2:right, y1:y(tick), y2:y(tick), class:'chart-grid'}));
+    axisMark('y-' + tick,'text',{x:left - 8,y:y(tick) + 3,'text-anchor':'end'},tick);
+    if (!references.includes(tick)) axisMark('grid-' + tick,'line',{x1:left,x2:right,y1:y(tick),y2:y(tick),class:'chart-grid'});
   }
-  for (const value of references) axis.push(monitorSvg('line', {x1:left, x2:right, y1:y(value), y2:y(value), class:'chart-reference'}));
+  for (const value of references) axisMark('ref-' + value,'line',{x1:left,x2:right,y1:y(value),y2:y(value),class:'chart-reference'});
   if (first != null) {
-    axis.push(monitorSvg('text', {x:x(first), y:height - 6, 'text-anchor':first === last ? 'middle' : 'start'}, trendClock.format(first)));
-    if (last !== first) axis.push(monitorSvg('text', {x:right, y:height - 6, 'text-anchor':'end'}, trendClock.format(last)));
+    axisMark('first','text',{x:x(first),y:height - 6,'text-anchor':first === last ? 'middle' : 'start'},trendClock.format(first));
+    if (last !== first) axisMark('last','text',{x:right,y:height - 6,'text-anchor':'end'},trendClock.format(last));
   }
   if (event) {
     const at = x(event.at), onRight = at > right - 40;
-    axis.push(monitorSvg('line', {x1:at, x2:at, y1:top, y2:bottom, class:'chart-incident'}));
-    axis.push(monitorSvg('text', {x:at + (onRight ? -6 : 6), y:top + 13, 'text-anchor':onRight ? 'end' : 'start', class:'chart-incident-label'}, '卡顿'));
+    axisMark('incident','line',{x1:at,x2:at,y1:top,y2:bottom,class:'chart-incident'});
+    axisMark('label','text',{x:at + (onRight ? -6 : 6),y:top + 13,'text-anchor':onRight ? 'end' : 'start',class:'chart-incident-label'},'卡顿');
   }
-  trendAxes.replaceChildren(...axis);
+  syncMonitorRows(trendAxes,axis);
   const paths = [], dots = {danger:[], caution:[]};
   const maxGap = (trendData?.interval || 15) * 1500;
   for (let i = 0; i < rows.length; i++) {
@@ -379,9 +407,13 @@ function drawIncidentLog(center = false) {
   const logKey = JSON.stringify([log.source, log.index, from, end, log.lines.slice(from, end)]);
   if (list.dataset.log === logKey) return;
   list.dataset.log = logKey;
-  const rows = log.lines.slice(from, end).map((raw, i) => make('div', consoleText(raw), from + i === log.index ? 'incident-line marked' : 'incident-line'));
+  const existing = new Map(Array.from(list.children,node => [node.dataset.offset,node]));
+  const rows = log.lines.slice(from,end).map((raw,i) => {
+    const offset = String(from + i - log.index), node = existing.get(offset) || make('div',undefined,offset === '0' ? 'incident-line marked' : 'incident-line');
+    node.dataset.offset = offset; putMonitorText(node,consoleText(raw)); return node;
+  });
   const scroll = list.scrollTop;
-  list.replaceChildren(...rows);
+  syncMonitorRows(list,rows);
   const mark = rows[log.index - from];
   list.scrollTop = center ? mark.offsetTop + (mark.offsetHeight - list.clientHeight) / 2 : scroll;
 }

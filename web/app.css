@@ -120,7 +120,6 @@ dialog h2 { font-size:16px; }
 dialog p:not(:empty) { margin:12px 0; }
 dialog label,.entry-fields label,.instance-fields label { display:grid; gap:4px; font-size:13px; color:var(--muted); }
 .confirm-actions { justify-content:flex-end; margin-top:16px; }
-@keyframes appear { from { opacity:0; transform:scale(.98); } }
 #notice { position:fixed; z-index:60; bottom:24px; right:24px; max-width:min(480px,calc(100vw - 32px)); display:flex; align-items:center; gap:12px; padding:8px 8px 8px 16px; border:1px solid var(--line); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); overflow-wrap:anywhere; }
 #notice button { min-height:24px; width:24px; padding:0; }
 #menuButton,.drawer-shade { display:none; }
@@ -160,17 +159,10 @@ dialog label,.entry-fields label,.instance-fields label { display:grid; gap:4px;
   .setup-card { padding:24px; }
   #notice { bottom:16px; right:16px; }
 }
-@media(prefers-reduced-motion:no-preference) {
-  [data-motion] :is(.view-nav,.segments)::before { transition:transform 180ms ease-out,width 180ms ease-out; }
-  [data-motion] dialog[open] { animation:appear 160ms ease-out; }
-}
-@media(max-width:899.98px) and (prefers-reduced-motion:no-preference) {
-  [data-motion] .sidebar { transition:transform 180ms ease-out,visibility 180ms; }
-}
 #savedSetup { margin-top:12px; }
 .theme-switch .ui-icon { width:14px; height:14px; }
 .theme-switch button { padding:0 4px; }
-.dot[data-state=starting] { background:var(--warn); }
+.dot:is([data-state=starting],[data-state=restart-pending]) { background:var(--warn); }
 #capabilityGuide { margin-top:16px; }
 #capabilityGuide summary { font-size:13px; }
 #featureSupport { margin-top:8px; display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:0 24px; }

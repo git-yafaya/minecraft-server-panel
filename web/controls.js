@@ -8,6 +8,35 @@ function applyTheme(choice) {
 }
 try { applyTheme(localStorage.getItem(themeKey)); } catch { applyTheme('system'); }
 
+function putMonitorText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+// 先移掉消失的行，避免仅删除上方一行也把仍获焦的按钮移出 DOM。
+function syncMonitorRows(list, items) {
+  const retained = new Set(items), focused = document.activeElement;
+  for (const row of Array.from(list.children)) {
+    if (!retained.has(row)) row.remove();
+  }
+  items.forEach((item, index) => {
+    const next = list.children[index] || null;
+    if (item === next) return;
+    if (list.moveBefore && item.parentElement === list) list.moveBefore(item, next);
+    else list.insertBefore(item, next);
+  });
+  if (focused?.isConnected && document.activeElement !== focused && list.contains(focused)) focused.focus({preventScroll:true});
+}
+
+// 行菜单和切服菜单共用翻转方向，入场和实际展开位置一致。
+function positionPanelMenu(menu, anchor, alignStart = false) {
+  const rect = anchor.getBoundingClientRect(), width = menu.offsetWidth, height = menu.offsetHeight;
+  const below = innerHeight - rect.bottom - 12, above = rect.top - 12;
+  const up = height > below && above > below;
+  menu.dataset.side = up ? 'top' : 'bottom';
+  const left = alignStart ? rect.left : rect.right - width;
+  menu.style.left = Math.max(8, Math.min(left, innerWidth - width - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(up ? rect.top - height - 4 : rect.bottom + 4, innerHeight - height - 8)) + 'px';
+}
+
 // 选项保存在宿主，脚本可直接替换列表，表单仍能读取当前值。
 let activeChoice;
 let choiceSequence = 0;
@@ -28,6 +57,7 @@ class PanelSelect extends HTMLElement {
     const below = innerHeight - rect.bottom - 8, above = rect.top - 8;
     const up = below < Math.min(240, this.#list.scrollHeight) && above > below;
     const width = Math.min(innerWidth - 16, Math.max(rect.width, this.#list.scrollWidth));
+    this.#list.dataset.side = up ? 'top' : 'bottom';
     this.#list.style.width = width + 'px';
     this.#list.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + 'px';
     this.#list.style.top = up ? 'auto' : rect.bottom + 4 + 'px';
@@ -37,7 +67,7 @@ class PanelSelect extends HTMLElement {
   constructor() {
     super();
     const uid = 'choices-' + ++choiceSequence;
-    this.#root.innerHTML = '<link rel="stylesheet" href="/dropdown.css"><button type="button" role="combobox" aria-autocomplete="none" aria-haspopup="listbox" aria-expanded="false"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div popover="manual" role="listbox"></div>';
+    this.#root.innerHTML = '<link rel="stylesheet" href="/dropdown.css"><button part="trigger" type="button" role="combobox" aria-autocomplete="none" aria-haspopup="listbox" aria-expanded="false"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div part="menu" popover="manual" role="listbox"></div>';
     this.#trigger = this.#root.querySelector('button');
     this.#list = this.#root.querySelector('[role=listbox]');
     this.#list.id = uid;
@@ -80,7 +110,7 @@ class PanelSelect extends HTMLElement {
   focus(options) { this.#trigger.focus(options); }
   #sync() {
     const selected = this.selectedOptions[0];
-    this.#trigger.firstElementChild.textContent = selected?.label || '—';
+    putMonitorText(this.#trigger.firstElementChild,selected?.label || '—');
     const label = this.getAttribute('aria-label') || Array.from(this.#form.labels || []).map(el =>
       Array.from(el.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent.trim()).join('')).join(' ');
     if (label) this.#trigger.setAttribute('aria-label', selected?.label && selected.label !== label ? label + '，' + selected.label : label);
@@ -90,17 +120,24 @@ class PanelSelect extends HTMLElement {
   }
   #render() {
     const options = this.options;
-    this.#list.replaceChildren(...options.map((option, index) => {
-      const item = document.createElement('div');
-      item.textContent = option.label;
-      item.id = this.#list.id + '-' + index;
-      item.dataset.index = index;
+    const selected = this.selectedIndex;
+    options.forEach((option, index) => {
+      let item = this.#list.children[index];
+      if (!item) {
+        item = document.createElement('div');
+        item.id = this.#list.id + '-' + index;
+        item.dataset.index = index;
+        item.setAttribute('role','option');
+        item.setAttribute('part','option');
+        this.#list.append(item);
+      }
+      putMonitorText(item,option.label);
       item.hidden = option.hidden;
-      item.setAttribute('role','option');
-      item.setAttribute('aria-selected', String(index === this.selectedIndex));
+      item.setAttribute('aria-selected', String(index === selected));
       if (option.disabled) item.setAttribute('aria-disabled','true');
-      return item;
-    }));
+      else item.removeAttribute('aria-disabled');
+    });
+    while (this.#list.children.length > options.length) this.#list.lastElementChild.remove();
     this.#highlight(this.#cursor);
   }
   #highlight(index) {

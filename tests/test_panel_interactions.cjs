@@ -163,6 +163,7 @@ async function checkInteractions() {
     window.testDisconnected = false; state.compatibility.edition = 'custom';
     state.game.online = state.game.processActive = state.game.managed = false; await wait(1550);
     await navigate('overview');
+    await Promise.all(get('connectionIssue').getAnimations().map(animation => animation.finished));
     check(!visible(get('connectionIssue')) && !document.querySelector('[data-power="start-server"]').disabled,'恢复连接后应能启动自定义服务端');
     state.crashRestart.id = 'fixture-crash';
     state.crashRestart.remainingMs = 8730;

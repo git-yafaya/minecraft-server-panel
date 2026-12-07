@@ -207,48 +207,50 @@ async function openInstanceMenu(event) {
   if (instanceMenu.matches(':popover-open')) { closeInstanceMenu(true); return; }
   const render = data => {
     const target = byId('recentInstances');
-    target.replaceChildren(...data.recent.map(record => {
-      const li = make('li'), use = make('button', undefined, 'ghost');
+    const existing = new Map(Array.from(target.children,li => [li.dataset.key,li]));
+    const rows = data.recent.map(record => {
+      const key = JSON.stringify([record.dir,Boolean(record.icon)]);
+      let li = existing.get(key);
+      if (!li) {
+        li = make('li'); li.dataset.key = key;
+        const use = make('button',undefined,'ghost'), label = make('span',undefined,'instance-label');
+        use.type = 'button'; use.setAttribute('role','menuitem');
+        label.append(make('strong'),make('small'),make('small',record.dir));
+        const mark = byId('switchInstance').querySelector('.server-mark').cloneNode(false);
+        const icon = monitorSvg('svg',{class:'ui-icon','aria-hidden':'true'});
+        icon.append(monitorSvg('use',{href:'#i-server'})); mark.append(icon); showServerIcon(mark,record);
+        use.append(mark,label,make('span',undefined,'dot')); li.append(use);
+        use.onclick = async () => {
+          if (pendingInstance) return;
+          if (record.dir === pageInstance) { closeInstanceMenu(true); return; }
+          const request = new AbortController();
+          pendingInstance = request; instanceMenu.inert = true;
+          try { await postInstance('select',{dir:record.dir},request.signal); reloadInstance(); }
+          catch (error) { setText('switchFeedback',error.message); }
+          finally { pendingInstance = null; instanceMenu.inert = false; }
+        };
+      }
+      const use = li.firstElementChild, [,label,dot] = use.children, [name,version] = label.children;
       const state = record.dir === pageInstance && connected ? panelData?.game.state : data.states?.[record.dir];
       const stateText = {online:'运行中',starting:'开服中','restart-pending':'即将重启',offline:'已停服',unresponsive:'服务端未响应'}[state] || '状态未知';
-      const dot = make('span', undefined, 'dot'); dot.dataset.state = state || ''; dot.title = stateText;
-      const label = make('span',undefined,'instance-label');
-      label.append(make('strong',record.name || record.dir));
+      dot.dataset.state = state || ''; dot.title = stateText;
+      putMonitorText(name,record.name || record.dir);
       const identity = (record.dir === pageInstance && panelData?.identity) || record.identity;
-      const version = make('small');
-      if (identity) { setPlatformVersion(version, identity); label.append(version); }
-      label.append(make('small',record.dir));
-      use.type = 'button'; use.setAttribute('role','menuitem'); use.title = stateText + ' · ' + record.dir;
-      use.setAttribute('aria-label',[record.name, version.textContent, stateText, record.dir].filter(Boolean).join('，'));
-      const mark = byId('switchInstance').querySelector('.server-mark').cloneNode(false);
-      const svg = document.querySelector('.symbols #i-server');
-      const icon = document.createElementNS(svg.namespaceURI, 'svg');
-      icon.setAttribute('class', 'ui-icon'); icon.setAttribute('aria-hidden', 'true');
-      const useIcon = document.createElementNS(svg.namespaceURI, 'use');
-      useIcon.setAttribute('href', '#i-server'); icon.append(useIcon); mark.append(icon);
-      showServerIcon(mark, record);
-      use.append(mark,label,dot); li.append(use);
-      use.onclick = async () => {
-        if (pendingInstance) return;
-        if (record.dir === pageInstance) { closeInstanceMenu(true); return; }
-        const request = new AbortController();
-        pendingInstance = request; instanceMenu.inert = true;
-        try { await postInstance('select',{dir:record.dir},request.signal); reloadInstance(); }
-        catch (error) { setText('switchFeedback',error.message); }
-        finally { pendingInstance = null; instanceMenu.inert = false; }
-      };
+      version.hidden = !identity;
+      if (identity) setPlatformVersion(version,identity);
+      use.title = stateText + ' · ' + record.dir;
+      use.setAttribute('aria-label',[record.name, identity && version.textContent, stateText, record.dir].filter(Boolean).join('，'));
       return li;
-    }));
+    });
+    syncMonitorRows(target,rows);
   };
   byId('instanceDraftWarning').hidden = !(hasWorldDraft() || command.value.trim());
   byId('addInstance').hidden = !hasPanelInstance();
   setText('switchFeedback','');
   // 先显示缓存，只在打开切换器时重新核对其他实例的状态。
   render(registry);
-  const rect = menuAnchor.getBoundingClientRect();
   instanceMenu.showPopover();
-  instanceMenu.style.left = Math.min(rect.left, innerWidth - instanceMenu.offsetWidth - 8) + 'px';
-  instanceMenu.style.top = Math.max(8, Math.min(rect.bottom + 4,innerHeight - instanceMenu.offsetHeight - 8)) + 'px';
+  positionPanelMenu(instanceMenu,menuAnchor,true);
   menuAnchor.setAttribute('aria-expanded','true');
   instanceMenu.querySelector('button').focus();
   try {
@@ -257,8 +259,9 @@ async function openInstanceMenu(event) {
     const data = await res.json();
     if (data.active !== pageInstance) { closeInstanceMenu(); instanceChanged(); return; }
     if (JSON.stringify([data.recent,data.states]) !== JSON.stringify([registry.recent,registry.states])) {
-      const i = Array.from(instanceMenu.querySelectorAll('button')).indexOf(document.activeElement);
-      registry = data; render(data); instanceMenu.querySelectorAll('button')[Math.max(0,i)]?.focus();
+      const focused = document.activeElement;
+      registry = data; render(data); positionPanelMenu(instanceMenu,menuAnchor,true);
+      if (focused && !focused.isConnected) instanceMenu.querySelector('button')?.focus();
     }
   } catch (error) { if (instanceMenu.matches(':popover-open')) setText('switchFeedback',error.message); }
 }
@@ -343,12 +346,13 @@ async function loadInstances() {
       launch.searchParams.delete('setup'); launch.searchParams.delete('dir');
       window.history.replaceState(null, '', launch);
     }
-    if (active) { showView(); void poll(); }
+    if (active) showView();
     if (registry && (setup || !active)) openInstancePicker(dir);
+    if (active) await poll();
   } catch (error) {
     setText('instanceTitle','无法读取接入资料');
     instanceFeedback(error.message, true);
     retry.hidden = false;
-  }
+  } finally { enableMotionAfterPaint(); }
 }
 byId('retryInstances').onclick = loadInstances;

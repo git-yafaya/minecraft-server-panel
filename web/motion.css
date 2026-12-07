@@ -1,0 +1,77 @@
+/* 首屏完成后才启用；原生浮层照常关闭并归还焦点，退出过渡只保留绘制。 */
+@media (prefers-reduced-motion:no-preference) {
+  [data-motion] :is(button,.view-nav a,.dash-more,tbody tr,summary,.rank-choice,.segments label,.dash-player-row,.route-row,#frpClients li,.crash-tags a),
+  [data-motion] mc-select::part(trigger),
+  [data-motion] mc-select::part(option) {
+    transition:background-color 120ms var(--ease),color 120ms var(--ease),scale 120ms var(--ease);
+  }
+  [data-motion] :is(button:enabled:not([role=slider],.drawer-shade),.view-nav a,.dash-more,#crashRows tr,.lag-card tr:has(.incident-link),summary,.rank-choice,.segments label,.crash-tags a):active,
+  [data-motion] mc-select::part(trigger):enabled:active,
+  [data-motion] mc-select::part(option):active { scale:.98; }
+  [data-motion] input[role=switch] { transition:background-color 160ms var(--ease); }
+  [data-motion] input[role=switch]::before { transition:transform 160ms var(--ease); }
+  [data-motion] :is(.view-nav,.segments)::before { transition:transform 180ms var(--ease),width 180ms var(--ease); }
+  [data-motion] :is(.status,.dot,.frp-state,.extension-state),
+  [data-motion] :is(.reading,.extension-state)::before { transition:color 300ms var(--ease),background-color 300ms var(--ease); }
+  [data-motion] .status:is([data-state=starting],[data-state=restart-pending])::before,
+  [data-motion] .dot:is([data-state=starting],[data-state=restart-pending]) { animation:status-breathe 1.6s var(--ease) infinite; }
+
+  [data-motion] [popover][data-side=top] { --menu-offset:4px; }
+  [data-motion] [popover],
+  [data-motion] mc-select::part(menu),
+  [data-motion] dialog {
+    opacity:0;
+    transition:opacity 160ms var(--ease),transform 160ms var(--ease),display 160ms var(--ease) allow-discrete,overlay 160ms var(--ease) allow-discrete;
+  }
+  [data-motion] [popover]:popover-open,
+  [data-motion] mc-select::part(menu):popover-open { opacity:1; animation:menu-enter 160ms var(--ease); }
+  [data-motion] dialog { transform:scale(.98); }
+  [data-motion] dialog[open] { opacity:1; transform:none; }
+  [data-motion] dialog::backdrop {
+    opacity:0;
+    transition:opacity 160ms var(--ease),display 160ms var(--ease) allow-discrete,overlay 160ms var(--ease) allow-discrete;
+  }
+  [data-motion] dialog[open]::backdrop { opacity:1; }
+  [data-motion] :is([popover]:not(:popover-open),dialog:not([open])),
+  [data-motion] dialog:not([open])::backdrop,
+  [data-motion] mc-select::part(menu):not(:popover-open) { pointer-events:none; }
+
+  [data-motion] details:has(>.disclosure-body)::details-content {
+    display:grid;
+    grid-template-rows:0fr;
+    opacity:0;
+    overflow:clip;
+    transition:grid-template-rows 200ms var(--ease),opacity 200ms var(--ease),content-visibility 200ms var(--ease) allow-discrete;
+  }
+  [data-motion] details[open]:has(>.disclosure-body)::details-content { grid-template-rows:1fr; opacity:1; }
+  [data-motion] .disclosure-body { min-height:0; }
+  [data-motion] summary::before { transition:transform 200ms var(--ease); }
+
+  [data-motion] #workspace>section[data-views] { transition:opacity 180ms var(--ease),transform 180ms var(--ease); }
+  [data-motion] [data-segment-enter] { animation:segment-in 180ms var(--ease); }
+  [data-motion] :is(#notice,#crashBanner,#connectionIssue) {
+    transition:opacity 160ms var(--ease),transform 160ms var(--ease),display 160ms var(--ease) allow-discrete;
+  }
+  [data-motion] :is(#notice,#crashBanner,#connectionIssue)[hidden] { opacity:0; pointer-events:none; }
+  @starting-style {
+    [data-motion] [popover]:popover-open,
+    [data-motion] mc-select::part(menu):popover-open { opacity:0; }
+    [data-motion] dialog[open] { opacity:0; transform:scale(.98); }
+    [data-motion] dialog[open]::backdrop { opacity:0; }
+    [data-motion] #workspace>section[data-views]:not([hidden]) { opacity:0; transform:translateY(4px); }
+    [data-motion] :is(#notice,#crashBanner,#connectionIssue):not([hidden]) { opacity:0; transform:translateY(-4px); }
+  }
+  @media (max-width:899.98px) {
+    [data-motion] .sidebar { transition:transform 180ms var(--ease),visibility 180ms var(--ease); }
+  }
+}
+@keyframes menu-enter { from { transform:translateY(var(--menu-offset,-4px)); } to { transform:none; } }
+@keyframes segment-in { from { opacity:0; } to { opacity:1; } }
+@keyframes status-breathe { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+
+@media (prefers-reduced-motion:reduce) {
+  [data-motion] *, [data-motion] *::before, [data-motion] *::after {
+    transition:none;
+    animation:none;
+  }
+}

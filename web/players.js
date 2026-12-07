@@ -18,16 +18,6 @@ function markMonitorSegment(id, value) {
     if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
   }
 }
-function putMonitorText(element, text) {
-  if (element.textContent !== text) element.textContent = text;
-}
-// 只插入或移走有变化的行，已经打开的菜单、详情和键盘焦点继续留在原节点。
-function syncMonitorRows(list, items) {
-  items.forEach((item, index) => {
-    if (list.children[index] !== item) list.insertBefore(item, list.children[index] || null);
-  });
-  while (list.children.length > items.length) list.lastElementChild.remove();
-}
 function hasPlayerNetwork() {
   if (profile && profile.edition !== 'java') return false;
   return profile?.capabilities && Object.hasOwn(profile.capabilities, 'playerNetwork')
@@ -112,14 +102,16 @@ function drawDisconnects() {
     const time = make('time', dropClock.format(at));
     time.dateTime = new Date(at).toISOString();
     summary.append(time, make('strong', name), make('span', dropLabels.get(reason) || '其他原因'));
-    details.append(summary, make('p', reason, 'disconnect-raw'));
+    const body = make('div', undefined, 'disclosure-body');
+    body.append(make('p', reason, 'disconnect-raw'));
+    details.append(summary, body);
     if (reason === flightDisconnect && hasCapability('rules')) {
       const link = make('a', '查看模组飞行设置');
       link.href = '#world?section=rules';
-      details.append(link);
+      body.append(link);
     }
     const comparison = make('div', undefined, 'drop-comparison');
-    details.append(comparison);
+    body.append(comparison);
     details.ontoggle = () => { if (details.open) loadDisconnectChart(comparison, at, name); };
     item.append(details);
     return item;
@@ -259,9 +251,7 @@ function positionPlayerMenu() {
   if (!playerMenuAnchor) return;
   const menu = byId('playerRowMenu'), rect = playerMenuAnchor.getBoundingClientRect();
   if (rect.bottom < 0 || rect.top > innerHeight || !playerMenuAnchor.isConnected) { closePlayerMenu(); return; }
-  menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, rect.right - menu.offsetWidth)) + 'px';
-  menu.style.top = (rect.bottom + menu.offsetHeight + 8 > innerHeight
-    ? Math.max(8, rect.top - menu.offsetHeight - 4) : rect.bottom + 4) + 'px';
+  positionPanelMenu(menu,playerMenuAnchor);
 }
 function openPlayerMenu(button) {
   const same = playerMenuAnchor === button;

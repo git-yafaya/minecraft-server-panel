@@ -94,12 +94,10 @@ document.addEventListener('keydown', event => {
 document.querySelector('.view-nav').addEventListener('click', event => {
   if (event.target.closest('a') && root.hasAttribute('data-drawer')) setDrawer(false,true);
 });
-let motionTimer;
-for (const event of ['pointerdown','keydown']) document.addEventListener(event, () => {
-  root.dataset.motion = '';
-  clearTimeout(motionTimer);
-  motionTimer = setTimeout(() => delete root.dataset.motion, 240);
-}, {capture:true});
+// 初次实例发现和状态请求完成后先绘制静态首屏，通知和状态变化从下一帧起可用动效。
+function enableMotionAfterPaint() {
+  requestAnimationFrame(() => requestAnimationFrame(() => { root.dataset.motion = ''; }));
+}
 const themeButtons = [...document.querySelectorAll('[data-theme-choice]')];
 function paintTheme() {
   for (const b of themeButtons) b.setAttribute('aria-pressed', String(b.dataset.themeChoice === (root.dataset.theme || 'system')));
@@ -124,9 +122,34 @@ function slide(group) {
 const sizes = new ResizeObserver(entries => entries.forEach(({target}) => slide(target)));
 for (const g of groups) {
   sizes.observe(g);
-  new MutationObserver(() => slide(g)).observe(g,{subtree:true,attributes:true,attributeFilter:['aria-current','aria-pressed','hidden','data-unavailable']});
+  let selected = g.querySelector('[aria-pressed=true]');
+  new MutationObserver(() => {
+    slide(g);
+    const next = g.querySelector('[aria-pressed=true]');
+    if (selected === next) return;
+    selected = next;
+    if (!g.hasAttribute('aria-controls') || !root.hasAttribute('data-motion') || !g.getClientRects().length) return;
+    const targets = g.getAttribute('aria-controls').split(' ');
+    for (const id of targets) {
+      const pane = byId(id);
+      if (!pane.getClientRects().length) {
+        // 独立图表取回该时段的数据才显示；其他分区只淡入当前可见项。
+        if (targets.length === 1 && pane.hidden) pane.dataset.segmentEnter = '';
+        continue;
+      }
+      pane.dataset.segmentEnter = '';
+      // 连续切换时从这一项的首帧开始；轮询保留同一选项，不会触发。
+      const animation = pane.getAnimations().find(a => a.animationName === 'segment-in');
+      if (animation) animation.currentTime = 0;
+      else delete pane.dataset.segmentEnter;
+    }
+  }).observe(g,{subtree:true,attributes:true,attributeFilter:['aria-current','aria-pressed','hidden','data-unavailable']});
   g.addEventListener('change', () => slide(g));
 }
+
+for (const type of ['animationend','animationcancel']) document.addEventListener(type,event => {
+  if (event.animationName === 'segment-in') delete event.target.dataset.segmentEnter;
+});
 
 function showView(focus = false) {
   const [hash,query] = location.hash.slice(1).split('?');

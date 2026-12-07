@@ -147,7 +147,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 #crashExceptionMessage { margin-top:4px; color:var(--muted); font-size:13px; }
 #crashExceptionMessage:empty { display:none; }
 #crashDetail pre { margin:0; padding:12px; border-radius:8px; background:var(--surface-2); font:12px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
-#crashMoreFrames[open]>pre,#crashOriginal[open]>.stack { margin-top:12px; }
+#crashMoreFrames .disclosure-body>pre,#crashOriginal .disclosure-body>.stack { margin-top:12px; }
 #crashRaw { max-height:52vh; overflow:auto; }
 #crashRaw mark { background:var(--accent-soft); color:var(--ink); text-decoration:underline; }
 .crash-search { flex-wrap:wrap; }

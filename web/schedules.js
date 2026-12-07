@@ -104,9 +104,7 @@ if (typeof document !== 'undefined') (() => {
     else if (!game.processActive && (task.action === 'command' || !task.emptyOnly && ['stop','restart'].includes(task.action))) hint = '开服后可立即执行。';
     run.disabled = Boolean(hint); run.title = hint;
     menu.showPopover({source:button}); button.setAttribute('aria-expanded','true');
-    const box = button.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(innerWidth-menu.offsetWidth-8, box.right-menu.offsetWidth)) + 'px';
-    menu.style.top = Math.max(8, box.bottom + menu.offsetHeight + 4 > innerHeight ? box.top-menu.offsetHeight-4 : box.bottom+4) + 'px';
+    positionPanelMenu(menu,button);
     menu.querySelector('button:not(:disabled)').focus();
   }
   menu.addEventListener('toggle', () => { if (!menu.matches(':popover-open')) anchor?.setAttribute('aria-expanded','false'); });
@@ -124,35 +122,49 @@ if (typeof document !== 'undefined') (() => {
     catch (error) { notice(error.message,true); }
     finally { saving = false; lastList = ''; load(); }
   }
-  function taskRow(task, now) {
-    const tr = make('tr'), on = make('input'), toggle = make('td'), next = make('td',scheduleRelative(task.nextAt,now));
-    on.type = 'checkbox'; on.setAttribute('role','switch'); on.checked = task.enabled;
+  function taskRow(task, now, row) {
+    if (!row) {
+      row = make('tr');
+      row.dataset.key = 'task:' + task.id;
+      const toggle = make('input'), more = make('button','…','ghost player-more');
+      toggle.type = 'checkbox'; toggle.setAttribute('role','switch');
+      more.type = 'button'; more.setAttribute('aria-haspopup','menu'); more.setAttribute('aria-expanded','false');
+      const cells = Array.from({length:7}, () => make('td'));
+      cells[0].append(toggle); cells[6].append(more); row.append(...cells);
+    }
+    const [toggle,name,action,rule,next,result,menuCell] = row.cells;
+    const on = toggle.firstElementChild, more = menuCell.firstElementChild;
+    on.checked = task.enabled;
     on.setAttribute('aria-label','启用 ' + task.name);
     on.onchange = () => {
       const enabled = on.checked; on.checked = task.enabled;
       change(() => api({op:'update',id:task.id,task:{...scheduleSpec(task),enabled}}));
     };
-    toggle.append(on); next.title = absolute(task.nextAt);
+    putMonitorText(name,task.name); putMonitorText(action,scheduleActions[task.action]);
+    putMonitorText(rule,scheduleDescription(task.rule));
+    rule.title = absolute(task.rule.startAt);
+    putMonitorText(next,task.running ? '执行中' : scheduleRelative(task.nextAt,now));
+    next.title = absolute(task.nextAt);
     const last = task.last;
-    const result = make('td',last ? [scheduleResults[last.status],last.message].filter(Boolean).join(' · ') : '—');
+    putMonitorText(result,last ? [scheduleResults[last.status],last.message].filter(Boolean).join(' · ') : '—');
     result.title = absolute(last?.at);
-    if (task.running) next.textContent = '执行中';
-    const end = make('td'), more = make('button','…','ghost player-more'); more.type = 'button';
-    more.setAttribute('aria-label',task.name + ' 的操作'); more.setAttribute('aria-haspopup','menu');
-    more.setAttribute('aria-expanded','false'); more.onclick = () => openMenu(task,more); end.append(more);
-    const rule = make('td',scheduleDescription(task.rule));
-    if (task.rule.startAt) rule.title = absolute(task.rule.startAt);
-    tr.append(toggle,make('td',task.name),make('td',scheduleActions[task.action]),rule,next,result,end); return tr;
+    more.setAttribute('aria-label',task.name + ' 的操作');
+    more.onclick = () => openMenu(task,more);
+    return row;
   }
-  function pendingRow(plan, action) {
-    const backup = action === 'cancel-empty-backup', tr = make('tr'), end = make('td'), cancel = make('button','取消','ghost');
-    cancel.setAttribute('aria-label',backup ? '取消空服备份计划' : '取消空服重启计划');
-    cancel.onclick = async () => {
-      if (await confirmAction('取消这次空服计划？',plan.message,'取消计划')) change(() => postAction({action,id:plan.id}));
-    };
-    end.append(cancel);
-    tr.append(make('td','等待中'),make('td',backup ? '空服备份' : '空服重启'),make('td',backup ? '备份' : '重启'),make('td','仅此一次'),make('td',plan.message),make('td','—'),end);
-    return tr;
+  function pendingRow(plan, action, row) {
+    if (!row) {
+      const backup = action === 'cancel-empty-backup', end = make('td'), cancel = make('button','取消','ghost');
+      row = make('tr'); row.dataset.key = action + ':' + plan.id;
+      cancel.setAttribute('aria-label',backup ? '取消空服备份计划' : '取消空服重启计划');
+      cancel.onclick = async () => {
+        if (await confirmAction('取消这次空服计划？',row.cells[4].textContent,'取消计划')) change(() => postAction({action,id:plan.id}));
+      };
+      end.append(cancel);
+      row.append(make('td','等待中'),make('td',backup ? '空服备份' : '空服重启'),make('td',backup ? '备份' : '重启'),make('td','仅此一次'),make('td'),make('td','—'),end);
+    }
+    putMonitorText(row.cells[4],plan.message);
+    return row;
   }
   async function load() {
     clearTimeout(poll); reading?.abort();
@@ -169,9 +181,12 @@ if (typeof document !== 'undefined') (() => {
       const now = Date.parse(d.now), key = JSON.stringify([plans,d.tasks,d.tasks.map(t => scheduleRelative(t.nextAt,now))]);
       if (key !== lastList && !menu.matches(':popover-open')) {
         lastList = key;
-        const rows = [...plans.map(([p,a]) => pendingRow(p,a)),...d.tasks.map(t => taskRow(t,now))];
-        const list = byId('scheduleRows');
-        list.replaceChildren(...rows);
+        const list = byId('scheduleRows'), existing = new Map(Array.from(list.children, row => [row.dataset.key,row]));
+        const rows = [
+          ...plans.map(([p,a]) => pendingRow(p,a,existing.get(a + ':' + p.id))),
+          ...d.tasks.map(t => taskRow(t,now,existing.get('task:' + t.id)))
+        ];
+        syncMonitorRows(list,rows);
         list.dataset.maintenance = plans.find(([,action]) => action === 'cancel-empty-restart')?.[0].id || '';
         byId('scheduleEmpty').hidden = Boolean(rows.length);
         byId('scheduleTable').hidden = byId('newSchedule').hidden = !rows.length;

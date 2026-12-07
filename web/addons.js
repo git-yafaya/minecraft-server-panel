@@ -90,9 +90,7 @@ if (typeof document !== 'undefined') (() => {
     updateButton('addonMenuUpdate',item);
     button.setAttribute('aria-expanded','true');
     menu.showPopover();
-    const box = button.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(box.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + 'px';
-    menu.style.top = Math.max(8, Math.min(box.bottom + 4, innerHeight - menu.offsetHeight - 8)) + 'px';
+    positionPanelMenu(menu,button);
     byId('addonDetails').focus();
   }
   function closeMenu() {
