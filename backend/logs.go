@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -151,50 +152,154 @@ func openInstanceLog(path string) (*os.File, error) {
 	dir := filepath.Dir(path)
 	return adapterFile(filepath.Dir(dir), filepath.Join(filepath.Base(dir), filepath.Base(path)))
 }
-func logUpdate(path, cursor string) (object, error) {
-	f, e := openInstanceLog(path)
-	if errors.Is(e, os.ErrNotExist) {
-		return object{"cursor": "", "reset": true, "lines": []string{}}, nil
+
+const displayLogLimit int64 = 98304
+
+// 从给定位置之前找最后一个完整换行。超长的未完成行也只按块读取。
+func previousLogEnd(f *os.File, end, floor int64) (int64, error) {
+	if end <= floor {
+		return floor, nil
 	}
-	if e != nil {
-		return nil, e
+	var last [1]byte
+	if _, err := f.ReadAt(last[:], end-1); err != nil {
+		return 0, err
+	}
+	if last[0] == '\n' {
+		return end, nil
+	}
+	for end > floor {
+		start := max(floor, end-displayLogLimit)
+		b, err := io.ReadAll(io.NewSectionReader(f, start, end-start))
+		if err != nil {
+			return 0, err
+		}
+		if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+			return start + int64(i+1), nil
+		}
+		end = start
+	}
+	return floor, nil
+}
+
+func (p *panel) collectionMarks(file string, start, end int64) (map[int64][]byte, error) {
+	if p.db == nil {
+		return nil, nil
+	}
+	rows, err := p.db.Query("SELECT offset,digest FROM collection_lines WHERE file=? AND offset>=? AND offset<?", file, start, end)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	marks := map[int64][]byte{}
+	for rows.Next() {
+		var start int64
+		var digest []byte
+		if err := rows.Scan(&start, &digest); err != nil {
+			return nil, err
+		}
+		marks[start] = digest
+	}
+	return marks, rows.Err()
+}
+
+func (p *panel) logUpdate(cursor string, includeCollection bool) (object, error) {
+	f, err := openInstanceLog(p.logPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return object{"cursor": "", "reset": true, "lines": []string{}, "collection": []int{}}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	defer f.Close()
-	st, e := f.Stat()
-	if e != nil {
-		return nil, e
+	p.collection.view.RLock()
+	st, err := f.Stat()
+	if err != nil {
+		p.collection.view.RUnlock()
+		return nil, err
 	}
 	pos := cursorFor(st)
-	ident := strconv.FormatUint(pos.inode, 10)
-	ino, num, _ := strings.Cut(cursor, ":")
-	offset, err := strconv.ParseInt(num, 10, 64)
-	const limit int64 = 98304
-	reset := err != nil || ino != ident || offset < 0 || offset > st.Size() || st.Size()-offset > limit
+	// 命令可能已经写出首行，但整段回执的归属仍未确认。保留游标供下一轮续读。
+	if pending := p.collection.active; pending != nil && pending.inode == pos.inode {
+		pos.offset = min(pos.offset, pending.offset)
+	}
+	p.collection.view.RUnlock()
+	file := strconv.FormatUint(pos.inode, 10)
+	id, num, _ := strings.Cut(cursor, ":")
+	floor, err := strconv.ParseInt(num, 10, 64)
+	reset := err != nil || id != file || floor < 0 || floor > pos.offset || pos.offset-floor > displayLogLimit
 	if reset {
-		offset = max(int64(0), st.Size()-limit)
-	}
-	b, e := io.ReadAll(io.NewSectionReader(f, offset, limit))
-	if e != nil {
-		return nil, e
-	}
-	if reset && offset > 0 {
-		i := bytes.IndexByte(b, '\n') + 1
-		if i == 0 {
-			i = len(b)
+		floor = 0
+		if includeCollection || p.db == nil {
+			floor = max(int64(0), pos.offset-displayLogLimit)
 		}
-		offset += int64(i)
-		b = b[i:]
 	}
-	end := bytes.LastIndexByte(b, '\n') + 1
+	end, err := previousLogEnd(f, pos.offset, floor)
+	if err != nil {
+		return nil, err
+	}
+	cursorEnd := end
 	lines := []string{}
-	if end > 0 {
-		lines = strings.Split(strings.ToValidUTF8(string(b[:end-1]), "�"), "\n")
-		lines = lines[max(0, len(lines)-400):]
-		for i := range lines {
-			lines[i] = strings.TrimSuffix(lines[i], "\r")
+	collection := []int{}
+	var visibleBytes int64
+	// 只在首次或重置时往前补可见行。增量请求以调用方的原始字节游标为下限。
+	for end > floor && len(lines) < 400 && visibleBytes < displayLogLimit {
+		start := max(floor, end-displayLogLimit)
+		data, err := io.ReadAll(io.NewSectionReader(f, start, end-start))
+		if err != nil {
+			return nil, err
 		}
+		if reset && start > 0 {
+			var preceding [1]byte
+			if _, err := f.ReadAt(preceding[:], start-1); err != nil {
+				return nil, err
+			}
+			if preceding[0] != '\n' {
+				n := bytes.IndexByte(data, '\n') + 1
+				if n == len(data) {
+					// 一整行已超过显示字节限额。
+					end, err = previousLogEnd(f, start, floor)
+					if err != nil {
+						return nil, err
+					}
+					continue
+				}
+				data, start = data[n:], start+int64(n)
+			}
+		}
+		marks, err := p.collectionMarks(file, start, end)
+		if err != nil {
+			return nil, err
+		}
+		for len(data) > 0 && len(lines) < 400 {
+			row := data[:len(data)-1]
+			i := bytes.LastIndexByte(row, '\n') + 1
+			raw := row[i:]
+			data = data[:i]
+			marked := false
+			if digest, ok := marks[start+int64(i)]; ok {
+				sum := sha256.Sum256(raw)
+				marked = bytes.Equal(digest, sum[:])
+			}
+			if marked && !includeCollection {
+				continue
+			}
+			visibleBytes += int64(len(raw)) + 1
+			if visibleBytes > displayLogLimit {
+				break
+			}
+			if marked {
+				collection = append(collection, len(lines))
+			}
+			lines = append(lines, strings.ToValidUTF8(strings.TrimSuffix(string(raw), "\r"), "�"))
+		}
+		end = start
 	}
-	return object{"cursor": fmt.Sprintf("%s:%d", ident, offset+int64(end)), "reset": reset, "lines": lines}, nil
+	slices.Reverse(lines)
+	for i := range collection {
+		collection[i] = len(lines) - 1 - collection[i]
+	}
+	slices.Reverse(collection)
+	return object{"cursor": fmt.Sprintf("%s:%d", file, cursorEnd), "reset": reset, "lines": lines, "collection": collection}, nil
 }
 func logEvents(path string, prev logCursor) (logCursor, []logEvent, error) {
 	f, e := openInstanceLog(path)

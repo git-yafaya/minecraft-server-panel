@@ -26,7 +26,7 @@ func TestLogsRotationPartialArchiveAndContext(t *testing.T) {
 	p, _ := testPanel(t)
 	path := p.logPath()
 	put(t, path, "<Alex> "+warnLog+"\n"+strings.Replace(warnLog, "thread/WARN", "thread/INFO", 1)+"\n"+warnLog[:55])
-	ui, e := logUpdate(path, "")
+	ui, e := p.logUpdate("", false)
 	must(t, e)
 	if len(ui["lines"].([]string)) != 2 {
 		t.Fatal(ui)
@@ -39,7 +39,7 @@ func TestLogsRotationPartialArchiveAndContext(t *testing.T) {
 	must(t, addLine(path, warnLog[55:]))
 	must(t, addLine(path, dropLog))
 	must(t, addLine(path, joinLog))
-	ui, e = logUpdate(path, str(ui["cursor"]))
+	ui, e = p.logUpdate(str(ui["cursor"]), false)
 	must(t, e)
 	if ui["reset"] != false || len(ui["lines"].([]string)) != 3 {
 		t.Fatal(ui)
@@ -56,7 +56,7 @@ func TestLogsRotationPartialArchiveAndContext(t *testing.T) {
 	archive := filepath.Join(filepath.Dir(path), "2026-12-05-1.log.gz")
 	put(t, archive, compressed(t, "before\n"+warnLog+"\nafter\n"+dropLog+"\n"+joinLog+"\n"))
 	put(t, path, "new\n")
-	ui, e = logUpdate(path, str(ui["cursor"]))
+	ui, e = p.logUpdate(str(ui["cursor"]), false)
 	must(t, e)
 	if ui["reset"] != true {
 		t.Fatal(ui)

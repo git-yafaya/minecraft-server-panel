@@ -50,6 +50,7 @@ func openHistory(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS player_samples(at INTEGER,name TEXT,ms INTEGER,route TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS scheduled_tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS collection_lines(file TEXT,offset INTEGER,sentAt INTEGER,command TEXT,digest BLOB,PRIMARY KEY(file,offset));
  CREATE TABLE IF NOT EXISTS entry_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, settings TEXT);
  INSERT OR IGNORE INTO entry_settings(id,revision) VALUES(1,0);`)
 	for column, kind := range map[string]string{"tpsAt": "INTEGER", "players": "INTEGER", "tpsSource": "TEXT", "msptSource": "TEXT"} {

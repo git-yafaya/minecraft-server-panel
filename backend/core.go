@@ -45,6 +45,7 @@ type panel struct {
 	buildLog        cachedBuild
 	buildJar        cachedBuild
 	commandMetrics  cachedCommandMetrics
+	collection      collectionLog
 	idleSampleAt    atomic.Int64
 	networkMu       sync.Mutex
 	networkStamp    int64

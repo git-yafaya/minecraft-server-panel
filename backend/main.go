@@ -200,7 +200,7 @@ func (p *panel) state(q url.Values) (object, error) {
 		}
 	}
 	world["hostMiB"], world["rules"], world["busy"], world["progress"] = p.hostMiB, reading.Rules, p.busy(), p.getProgress()
-	logData, e := logUpdate(p.logPath(), q.Get("cursor"))
+	logData, e := p.logUpdate(q.Get("cursor"), slices.Equal(q["includeCollection"], []string{"1"}))
 	if e != nil {
 		return nil, e
 	}
@@ -312,7 +312,7 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 			return 0, "", errors.New("正在执行存档操作，请稍后发送命令")
 		}
 		defer p.release()
-		return 200, "已发送 /" + cmd, p.control.Send(cmd)
+		return 200, "已发送 /" + cmd, p.sendConsoleCommand(cmd)
 	}
 }
 

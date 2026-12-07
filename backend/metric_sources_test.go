@@ -17,7 +17,8 @@ func readMetrics(command string, lines ...string) tickMetrics {
 	reply := metricReply{command: command}
 	var result tickMetrics
 	for _, line := range lines {
-		result.fill(reply.observe(line))
+		got, _, _ := reply.observe(line)
+		result.fill(got)
 	}
 	return result
 }

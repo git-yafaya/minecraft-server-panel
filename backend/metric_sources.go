@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"io"
 	"math"
 	"os"
 	"regexp"
@@ -123,7 +121,7 @@ func (p *panel) sampleMetrics(name string, status gameStatus, reading worldReadi
 			if cmd == "tps" && m.tps != nil || cmd == "mspt" && m.mspt != nil {
 				continue
 			}
-			got := p.queryMetrics(cmd)
+			got := p.queryMetrics(cmd, status.StartedAt)
 			m.fill(got)
 			fallback.fill(got)
 		}
@@ -180,10 +178,23 @@ func metricValue(value string) *float64 {
 	return &n
 }
 
+var neoDimension = regexp.MustCompile(`^[\pL\pN_.:/ -]{1,160}(?:: ` + metricNumber + ` TPS \(` + metricNumber + ` ms/tick\)|：` + metricNumber + `TPS \(` + metricNumber + `毫秒/刻\))$`)
+
+const dimensionID = `[a-z0-9_.-]+:[a-z0-9_./-]+`
+
+var forgeDimension = regexp.MustCompile(`^Dim ` + dimensionID + `(?: \(` + dimensionID + `\))?: Mean tick time: ` + metricNumber + ` ms\. Mean TPS: ` + metricNumber + `$`)
+var tickPercentiles = regexp.MustCompile(`^(?:Percentiles: P50: ` + metricNumber + `ms P95: ` + metricNumber + `ms P99: ` + metricNumber + `ms, sample: [0-9]+|百分位数：50%：` + metricNumber + `毫秒 95%：` + metricNumber + `毫秒 99%：` + metricNumber + `毫秒，共采样：[0-9]+)$`)
+
+const sparkQuartet = metricTriple + `/` + metricNumber
+
+var sparkDurations = regexp.MustCompile(`^` + sparkQuartet + `;  ` + sparkQuartet + `$`)
+var sparkCPU = regexp.MustCompile(`^` + metricNumber + `%, ` + metricNumber + `%, ` + metricNumber + `%  \((system|process)\)$`)
+
 type metricReply struct {
-	command                 string
-	header, running, normal bool
-	target                  *float64
+	command         string
+	step            int
+	running, normal bool
+	target          *float64
 }
 
 func (r *metricReply) estimatedTPS(mspt float64, printed string) *float64 {
@@ -202,91 +213,119 @@ func (r *metricReply) estimatedTPS(mspt float64, printed string) *float64 {
 	return nil
 }
 
-func (r *metricReply) observe(raw string) (m tickMetrics) {
+// matched 只承认该命令按顺序输出的原生模板，last 是这一份回执的最后一行。
+func (r *metricReply) observe(raw string) (m tickMetrics, matched, last bool) {
 	clean := stripGameFormatting(raw)
 	line, framed := splitConsoleLine(clean)
-	// 原版把均值和目标放在同一条消息，用换行分隔；第二行允许紧跟可信目标行。
 	if !framed && (r.command != "tick query" || r.target == nil) {
-		return m
+		return
 	}
 	msg := strings.TrimSpace(clean)
 	if framed {
 		if line.level != "INFO" || !line.from("MinecraftServer") || r.command != "spark tps" && line.thread != "" && line.thread != "Server thread" {
 			r.target = nil
-			return m
+			return
 		}
 		msg = strings.TrimSpace(line.message)
 	}
 	switch r.command {
 	case "neoforge tps":
-		matches := neoOverall.FindStringSubmatch(msg)
-		if matches == nil {
-			matches = neoOverallCN.FindStringSubmatch(msg)
+		f := neoOverall.FindStringSubmatch(msg)
+		if f == nil {
+			f = neoOverallCN.FindStringSubmatch(msg)
 		}
-		if matches != nil {
-			m.tps, m.mspt = metricValue(matches[1]), metricValue(matches[2])
+		if f != nil {
+			m.tps, m.mspt = metricValue(f[1]), metricValue(f[2])
+			matched, last = true, true
+		} else {
+			matched = neoDimension.MatchString(msg)
 		}
 	case "forge tps":
 		if f := forgeOverall.FindStringSubmatch(msg); f != nil {
 			m.mspt, m.tps = metricValue(f[1]), metricValue(f[2])
+			matched, last = true, true
+		} else {
+			matched = forgeDimension.MatchString(msg)
 		}
 	case "spark tps":
 		body, ok := strings.CutPrefix(msg, "[⚡]")
 		if !ok {
-			return m
+			return
 		}
 		body = strings.TrimSpace(body)
-		if r.header {
+		switch {
+		case body == "TPS from last 5s, 10s, 1m, 5m, 15m:":
+			matched, r.step = r.step == 0, 1
+		case r.step == 1:
 			if f := sparkTPS.FindStringSubmatch(body); f != nil {
-				m.tps = metricValue(f[1])
+				m.tps, matched, r.step = metricValue(f[1]), true, 2
+			}
+		case (r.step == 2 || r.step == 5) && body == "":
+			matched, r.step = true, r.step+1
+		case (r.step == 2 || r.step == 3) && body == "Tick durations (min/med/95%ile/max ms) from last 10s, 1m:":
+			matched, r.step = true, 4
+		case r.step == 4 && sparkDurations.MatchString(body):
+			matched, r.step = true, 5
+		case (r.step == 3 || r.step == 6) && body == "CPU usage from last 10s, 1m, 15m:":
+			matched, r.step = true, 7
+		case r.step == 7 || r.step == 8:
+			if f := sparkCPU.FindStringSubmatch(body); f != nil && (r.step == 7 && f[1] == "system" || r.step == 8 && f[1] == "process") {
+				matched, last, r.step = true, r.step == 8, r.step+1
 			}
 		}
-		r.header = body == "TPS from last 5s, 10s, 1m, 5m, 15m:"
 	case "tps":
 		f := paperTPS.FindStringSubmatch(msg)
 		if f == nil {
 			f = purpurTPS.FindStringSubmatch(msg)
 		}
 		if f != nil {
-			m.tps = metricValue(f[1])
+			m.tps, matched, last = metricValue(f[1]), true, true
 		}
 	case "mspt":
-		if r.header {
+		if msg == "Server tick times (avg/min/max) from last 5s, 10s, 1m:" {
+			matched, r.step = r.step == 0, 1
+		} else if r.step == 1 {
 			if f := paperMSPT.FindStringSubmatch(msg); f != nil {
-				m.mspt = metricValue(f[1])
+				m.mspt, matched, last = metricValue(f[1]), true, true
 			}
+			r.step = 0
 		}
-		r.header = msg == "Server tick times (avg/min/max) from last 5s, 10s, 1m:"
 	case "tick query":
+		before := r.step
+		r.step = 0
 		if r.target != nil {
 			f := averageTime.FindStringSubmatch(msg)
 			if f == nil {
 				f = averageTimeCN.FindStringSubmatch(msg)
 			}
 			if f != nil {
-				m.mspt = metricValue(f[1])
+				m.mspt, matched, r.step = metricValue(f[1]), before == 2, 3
 				if m.mspt != nil {
 					m.tps = r.estimatedTPS(*m.mspt, f[1])
 				}
 			}
+			r.target = nil
 		}
-		r.target = nil
-		if framed {
+		if framed && r.step == 0 {
 			f := targetRate.FindStringSubmatch(msg)
 			if f == nil {
 				f = targetRateCN.FindStringSubmatch(msg)
 			}
 			if f != nil {
-				r.target = metricValue(f[1])
+				r.target, matched, r.step = metricValue(f[1]), before == 1, 2
+			} else if before == 3 && tickPercentiles.MatchString(msg) {
+				matched, last = true, true
 			} else {
+				r.running, r.normal = false, false
 				switch msg {
-				case "The game is running normally", "游戏正在以正常速度运行":
-					r.running, r.normal = true, true
+				case "The game is running normally", "游戏正在以正常速度运行", "游戏现在以正常速度运行":
+					r.running, r.normal, r.step = true, true, 1
 				case "The game is running, but can't keep up with the target tick rate", "游戏正在运行，但无法达到目标速率", "游戏正在运行，但无法维持目标速率":
-					r.running, r.normal = true, false
-				default:
-					r.running, r.normal = false, false
+					r.running, r.step = true, 1
+				case "The game is frozen", "游戏冻结中", "The game is sprinting", "游戏加速运行中":
+					r.step = 1
 				}
+				matched = before == 0 && r.step == 1
 			}
 		}
 	}
@@ -306,44 +345,5 @@ func (r *metricReply) observe(raw string) (m tickMetrics) {
 	if m.mspt != nil {
 		m.msptSource = label
 	}
-	return m
-}
-
-func (p *panel) queryMetrics(command string) tickMetrics {
-	log, err := openInstanceLog(p.logPath())
-	if err != nil {
-		return tickMetrics{}
-	}
-	defer log.Close()
-	pos, err := log.Seek(0, io.SeekEnd)
-	if err != nil || p.control.Send(command) != nil {
-		return tickMetrics{}
-	}
-	parser := metricReply{command: command}
-	until := time.Now().Add(1200 * time.Millisecond)
-	for {
-		st, err := log.Stat()
-		if err != nil || st.Size() < pos || st.Size()-pos > 256<<10 {
-			return tickMetrics{}
-		}
-		data, err := io.ReadAll(io.NewSectionReader(log, pos, st.Size()-pos))
-		if err != nil {
-			return tickMetrics{}
-		}
-		for {
-			line, tail, ok := bytes.Cut(data, []byte{'\n'})
-			if !ok {
-				break
-			}
-			pos += int64(len(line)) + 1
-			data = tail
-			if got := parser.observe(strings.TrimSuffix(string(line), "\r")); got.tps != nil || got.mspt != nil {
-				return got
-			}
-		}
-		if !time.Now().Before(until) {
-			return tickMetrics{}
-		}
-		time.Sleep(60 * time.Millisecond)
-	}
+	return
 }

@@ -208,7 +208,7 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 			if pid != "" {
 				cmd = "execute unless entity @a run " + cmd
 			}
-			if err := p.control.Send(cmd); err != nil {
+			if err := p.sendConsoleCommand(cmd); err != nil {
 				return "", fmt.Errorf("第 %d 条指令发送失败，已发送 %d 条：%w", i+1, i, err)
 			}
 		}
