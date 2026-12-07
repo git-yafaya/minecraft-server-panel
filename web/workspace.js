@@ -50,7 +50,9 @@ function drawInstanceDetails({identity,world}) {
   setText('serverName', identity.name || 'Minecraft');
   const software = (identity.software || '').replace(/^Minecraft\s+/, '');
   const java = software.match(/^Java (\S+) · (\S+)/);
-  const subtitle = java ? java[2] + ' ' + java[1] : software;
+  const platforms = {vanilla:'Vanilla',paper:'Paper',purpur:'Purpur',spigot:'Spigot',fabric:'Fabric',quilt:'Quilt',forge:'Forge',neoforge:'NeoForge',hybrid:'混合端',bedrock:'Bedrock',custom:'自定义程序',java:'Java'};
+  const platform = platforms[identity.platform];
+  const subtitle = platform ? [platform,identity.minecraftVersion].filter(Boolean).join(' ') : java ? java[2] + ' ' + java[1] : software;
   setText('version', subtitle || editionNames[profile?.edition] || '—');
   byId('version').title = software;
   for (const [id,value] of Object.entries({

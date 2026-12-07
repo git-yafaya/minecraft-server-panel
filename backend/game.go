@@ -31,6 +31,7 @@ type gameStatus struct {
 	Names                         []string
 	Version                       string
 	PublicName                    string
+	CountSource                   string
 }
 type gameControl interface {
 	Status() gameStatus
@@ -213,6 +214,7 @@ func (g *localGame) Status() gameStatus {
 	status.Version, status.PublicName = reply.Version.Name, statusName(reply.Description)
 	if reply.Players != nil {
 		status.PlayersKnown = true
+		status.CountSource = "Java 状态协议"
 		status.Count, status.Limit = reply.Players.Online, reply.Players.Max
 		for _, row := range reply.Players.Sample {
 			status.Names = append(status.Names, row.Name)
@@ -523,8 +525,12 @@ func validPID(pid string) bool {
 func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 	p.networkMu.Lock()
 	defer p.networkMu.Unlock()
-	path := filepath.Join(p.game, "local/panel-player-network.json")
-	st, e := os.Stat(path)
+	f, e := adapterFile(p.game, "local/panel-player-network.json")
+	if e != nil {
+		return 0, nil, nil
+	}
+	defer f.Close()
+	st, e := f.Stat()
 	if e != nil || time.Since(st.ModTime()) < 0 || time.Since(st.ModTime()) >= 15*time.Second {
 		return 0, nil, nil
 	}
@@ -537,7 +543,7 @@ func (p *panel) freshNetwork() (int64, map[string]linkSample, []string) {
 		return stamp / 1e6, p.network, p.networkNames
 	}
 	var rows []object
-	t, e := stableJSON(path, 0, &rows)
+	t, e := stableJSONFile(f, 0, &rows)
 	if e != nil || rows == nil {
 		return 0, nil, nil
 	}

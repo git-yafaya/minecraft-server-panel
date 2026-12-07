@@ -121,12 +121,12 @@
       <div class="metric-value"><strong id="overviewPlayers">—</strong><small></small></div>
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟在线玩家人数"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
     </div>
-    <div class="card dash-metric" data-metric="tps" data-capability="rules">
+    <div class="card dash-metric" data-metric="tps">
       <h3 title="每秒实际执行的游戏刻数">TPS</h3>
       <div class="metric-value"><strong id="gameTps">—</strong><small></small></div>
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟 TPS"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
     </div>
-    <div class="card dash-metric" data-metric="mspt" data-capability="rules">
+    <div class="card dash-metric" data-metric="mspt">
       <h3>平均 tick 用时</h3>
       <div class="metric-value"><strong id="tickTime">—</strong><small></small></div>
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="最近 15 分钟平均 tick 用时"><path class="trend-area"/><path class="trend-line"/></svg><span></span></div>
@@ -404,8 +404,8 @@
     </div>
     <p id="incidentSummary" class="hint" hidden></p>
     <div class="segments trend-metrics" id="trendMetrics" role="group" aria-label="趋势指标">
-      <button type="button" value="tps" aria-pressed="true" data-capability="rules">TPS</button>
-      <button type="button" value="mspt" aria-pressed="false" data-capability="rules">每 tick 用时</button>
+      <button type="button" value="tps" aria-pressed="true" data-edition="java">TPS</button>
+      <button type="button" value="mspt" aria-pressed="false" data-edition="java">每 tick 用时</button>
       <button type="button" value="rssMiB" aria-pressed="false">常驻内存</button>
     </div>
     <figure class="trend-plot">

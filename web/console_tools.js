@@ -8,6 +8,11 @@ function consoleText(raw) {
   return text.replace(/^(?:[ \t]*>[ \t]*)+(?=(?:\[[^\]]*)?\d\d:\d\d:\d\d)/, '');
 }
 
+function joinAnnouncement(message) {
+  const event = message.match(/^([\p{L}\p{M}\p{N}_.-]{1,16})(?: \(formerly known as [\p{L}\p{M}\p{N}_.-]{1,16}\))? (joined|left) the game$/u);
+  return event ? {name:event[1], action:event[2] === 'joined' ? '加入' : '离开'} : null;
+}
+
 function parseConsoleLine(raw, previousSeverity = '') {
   const text = consoleText(raw);
   const match = text.match(/^\[[^\]]*?(\d\d:\d\d:\d\d(?:\.\d+)?)\] \[([^\]]+)\/(\w+)\](?: \[([^\]]*)\])?:?\s*(.*)$/);
@@ -17,7 +22,8 @@ function parseConsoleLine(raw, previousSeverity = '') {
       text.match(/^(?:NO LOG FILE! - )?\[\d{4}-\d{2}-\d{2} (\d\d:\d\d:\d\d(?::\d{3})?) ([A-Z]+)\]\s*(.*)$/);
     if (short) {
       const [, time, level, message] = short;
-      return {raw, text, time:time.replace(/:(\d{3})$/, '.$1'), severity:level === 'WARNING' ? 'WARN' : level, message, activity:null};
+      return {raw, text, time:time.replace(/:(\d{3})$/, '.$1'), severity:level === 'WARNING' ? 'WARN' : level, message,
+        activity:level === 'INFO' && /^\[\d\d:\d\d:\d\d INFO\]/.test(text) ? joinAnnouncement(message) : null};
     }
     return {raw, text, time:'', severity:previousSeverity, message:text, activity:null};
   }
@@ -26,8 +32,7 @@ function parseConsoleLine(raw, previousSeverity = '') {
   const source = logger?.replace(/\/$/, '');
   if (thread === 'Server thread' && severity === 'INFO' &&
       (!source || source === 'net.minecraft.server.MinecraftServer' || source === 'minecraft/MinecraftServer')) {
-    const event = message.match(/^([\p{L}\p{M}\p{N}_.-]{1,16})(?: \(formerly known as [\p{L}\p{M}\p{N}_.-]{1,16}\))? (joined|left) the game$/u);
-    if (event) activity = {name:event[1], action:event[2] === 'joined' ? '加入' : '离开'};
+    activity = joinAnnouncement(message);
   }
   return {raw, text, time, severity, message, activity};
 }

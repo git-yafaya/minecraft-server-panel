@@ -111,18 +111,27 @@ func statusName(description json.RawMessage) string {
 	return motdName(text.String())
 }
 
-type serverBuild struct{ minecraft, loader, version string }
-type cachedBuildLog struct {
+type serverBuild struct {
+	minecraft, loader, version string
+	vanilla, hybrid            bool
+}
+type cachedBuild struct {
 	mu    sync.Mutex
 	info  os.FileInfo
 	build serverBuild
 }
 
+func (c *cachedBuild) matches(st os.FileInfo) bool {
+	return c.info != nil && c.info.Size() == st.Size() && c.info.ModTime().Equal(st.ModTime()) && os.SameFile(c.info, st)
+}
+
 type serverIdentity struct {
-	Name        string `json:"name"`
-	Software    string `json:"software"`
-	PackName    string `json:"packName"`
-	PackVersion string `json:"packVersion"`
+	Name             string `json:"name"`
+	Software         string `json:"software"`
+	Platform         string `json:"platform"`
+	MinecraftVersion string `json:"minecraftVersion"`
+	PackName         string `json:"packName"`
+	PackVersion      string `json:"packVersion"`
 }
 
 var filenameUnsafe = regexp.MustCompile(`[[:cntrl:]<>:"/\\|?*]`)
@@ -152,6 +161,10 @@ func (p *panel) displayIdentity(build serverBuild, name string) serverIdentity {
 		name = profile.Name
 	}
 	id := build.identity(name)
+	id.Platform, id.MinecraftVersion = p.serverPlatform(build), build.minecraft
+	if id.Platform == "hybrid" {
+		id.Software += " · 混合端"
+	}
 	if profile != nil {
 		id.PackName, id.PackVersion = profile.PackName, profile.PackVersion
 	}
@@ -160,9 +173,21 @@ func (p *panel) displayIdentity(build serverBuild, name string) serverIdentity {
 
 var launchArgFile = regexp.MustCompile(`(?:^|[ \t"'])@["']?(?:\./)?(libraries/net/(neoforged/neoforge|minecraftforge/forge)/([A-Za-z0-9][A-Za-z0-9._+-]*)/(?:unix|win)_args\.txt)(?:[ \t"']|$)`)
 var fmlVersion = regexp.MustCompile(`--fml\.(mcVersion|neoForgeVersion|forgeVersion)(?:[\s,=]+)["']?([A-Za-z0-9][A-Za-z0-9._+-]*)`)
-var fabricStartup = regexp.MustCompile(`Loading Minecraft (\S+) with (Fabric|Quilt) Loader (\S+)`)
-var paperStartup = regexp.MustCompile(`Loading Paper ([A-Za-z0-9][A-Za-z0-9._+@-]*)[^\n]*? for Minecraft ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
-var vanillaStartup = regexp.MustCompile(`Starting minecraft server version ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
+var fabricStartup = regexp.MustCompile(`^Loading Minecraft (\S+) with (Fabric|Quilt) Loader (\S+)`)
+var paperStartup = regexp.MustCompile(`^Loading (Paper|Purpur) ([A-Za-z0-9][A-Za-z0-9._+@-]*)[^\n]*? for Minecraft ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
+var bukkitStartup = regexp.MustCompile(`^This server is running (Spigot|Paper|Purpur) version ([^ ]+).*?\(MC: ([A-Za-z0-9][A-Za-z0-9._+-]*)\)`)
+var vanillaStartup = regexp.MustCompile(`^Starting minecraft server version ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
+
+func startupMessage(line string) string {
+	for strings.HasPrefix(line, "[") {
+		_, rest, ok := strings.Cut(line, "]")
+		if !ok {
+			return ""
+		}
+		line = strings.TrimLeft(rest, ": ")
+	}
+	return line
+}
 
 func (b *serverBuild) readFML(text string) {
 	for _, m := range fmlVersion.FindAllStringSubmatch(text, -1) {
@@ -203,7 +228,7 @@ func (p *panel) launchScriptText() string {
 	if name == "" {
 		return ""
 	}
-	data, err := regularData(filepath.Join(p.game, name), 256<<10)
+	data, err := adapterData(p.game, name)
 	if err != nil {
 		return ""
 	}
@@ -224,7 +249,7 @@ func (p *panel) launchScriptText() string {
 						continue
 					}
 				}
-				if b, err := regularData(filepath.Join(p.game, run), 256<<10); err == nil {
+				if b, err := adapterData(p.game, run); err == nil {
 					return script + "\n" + strings.ReplaceAll(string(b), `\`, "/")
 				}
 			}
@@ -232,33 +257,12 @@ func (p *panel) launchScriptText() string {
 	}
 	return script
 }
-func (p *panel) configuredBuild() serverBuild {
+func (p *panel) logBuild() serverBuild {
 	var b serverBuild
-	for line := range strings.SplitSeq(p.launchScriptText(), "\n") {
-		command, _, _ := strings.Cut(line, "#")
-		m := launchArgFile.FindStringSubmatch(strings.TrimSpace(command))
-		if m == nil {
-			continue
-		}
-		// 只读当前启动命令引用的参数文件，避免把并存的旧安装当作当前版本。
-		if m[2] == "neoforged/neoforge" {
-			b.loader, b.version = "NeoForge", m[3]
-		} else {
-			b.loader = "Forge"
-			b.minecraft, b.version, _ = strings.Cut(m[3], "-")
-			if b.version == "" {
-				b.minecraft = ""
-			}
-		}
-		if args, err := os.ReadFile(filepath.Join(p.game, m[1])); err == nil {
-			b.readFML(string(args))
-		}
-		return b
-	}
 	cache := &p.buildLog
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	log, err := os.Open(p.logPath())
+	log, err := openInstanceLog(p.logPath())
 	if err != nil {
 		return b
 	}
@@ -267,7 +271,7 @@ func (p *panel) configuredBuild() serverBuild {
 	if err != nil {
 		return b
 	}
-	if old := cache.info; old != nil && old.Size() == st.Size() && old.ModTime().Equal(st.ModTime()) && os.SameFile(old, st) {
+	if cache.matches(st) {
 		return cache.build
 	}
 	// 日志变化时只读启动段，找到确定版本就结束。
@@ -276,7 +280,7 @@ func (p *panel) configuredBuild() serverBuild {
 	scanner.Buffer(nil, limit+1)
 	listing := false
 	for scanner.Scan() {
-		line := scanner.Text()
+		line := stripGameFormatting(scanner.Text())
 		if strings.TrimSpace(line) == "Mod List:" {
 			listing = true
 			continue
@@ -295,11 +299,19 @@ func (p *panel) configuredBuild() serverBuild {
 				listing = false
 			}
 		}
-		if strings.Contains(line, "ModLauncher running: args") {
+		line = startupMessage(line)
+		if strings.HasPrefix(line, "Done (") {
+			break
+		}
+		if strings.HasPrefix(line, "ModLauncher running: args") {
 			b.readFML(line)
 		}
 		if m := paperStartup.FindStringSubmatch(line); m != nil {
-			b = serverBuild{minecraft: m[2], loader: "Paper", version: m[1]}
+			b = serverBuild{minecraft: m[3], loader: m[1], version: m[2]}
+			break
+		}
+		if m := bukkitStartup.FindStringSubmatch(line); m != nil {
+			b = serverBuild{minecraft: m[3], loader: m[1], version: m[2]}
 			break
 		}
 		if m := fabricStartup.FindStringSubmatch(line); m != nil {
@@ -308,7 +320,7 @@ func (p *panel) configuredBuild() serverBuild {
 		}
 		if m := vanillaStartup.FindStringSubmatch(line); m != nil {
 			b.minecraft = m[1]
-			break
+			b.vanilla = true
 		}
 	}
 	if scanner.Err() == nil {

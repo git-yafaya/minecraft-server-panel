@@ -15,6 +15,9 @@ test('only server join and leave announcements appear in player activity', () =>
   assert.equal(join.activity.action, '加入');
   assert.equal(join.time, '00:55:19.322');
   assert.equal(parseConsoleLine('[12:30:00] [Server thread/INFO]: Steve left the game').activity.action, '离开');
+  // Paper 的终端前缀与 latest.log 不同。https://github.com/PaperMC/Paper/blob/73116ac9dd1d55c59db411a55de7e91e025a0c80/paper-server/src/main/resources/log4j2.xml
+  assert.equal(parseConsoleLine('[12:30:00 INFO]: Steve joined the game').activity.name, 'Steve');
+  assert.equal(parseConsoleLine('[12:30:00 INFO]: <Alex> Steve left the game').activity, null);
   for (const line of [prefix + '<Alex> Steve left the game', prefix + '[Server] Steve left the game',
     prefix.replace('net.minecraft.server.MinecraftServer/', 'another.mod/') + 'Steve left the game',
     'Steve left the game', prefix + 'Steve lost connection: Disconnected']) {

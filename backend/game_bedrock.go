@@ -48,7 +48,7 @@ func raknetStatus(address string) (gameStatus, bool) {
 	if e1 != nil || e2 != nil {
 		return gameStatus{}, false
 	}
-	return gameStatus{Online: true, Managed: true, PlayersKnown: true, Names: []string{}, Count: int(online), Limit: int(max), Version: fields[3], PublicName: motdName(fields[1])}, true
+	return gameStatus{Online: true, Managed: true, PlayersKnown: true, CountSource: "Bedrock RakNet", Names: []string{}, Count: int(online), Limit: int(max), Version: fields[3], PublicName: motdName(fields[1])}, true
 }
 
 var bedrockHTTP = &http.Client{
@@ -58,7 +58,12 @@ var bedrockHTTP = &http.Client{
 }
 
 func nethernetStatus(address string) (gameStatus, bool) {
-	resp, err := bedrockHTTP.Get("http://" + address + "/v1/join")
+	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/v1/join", nil)
+	if err != nil {
+		return gameStatus{}, false
+	}
+	req.Header.Set("User-Agent", panelUserAgent())
+	resp, err := bedrockHTTP.Do(req)
 	if err != nil {
 		return gameStatus{}, false
 	}
@@ -74,7 +79,7 @@ func nethernetStatus(address string) (gameStatus, bool) {
 	if json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&meta) != nil || meta.Protocol <= 0 || meta.Version == "" || meta.Players == nil || meta.MaxPlayers == nil || *meta.Players < 0 || *meta.MaxPlayers < 0 {
 		return gameStatus{}, false
 	}
-	return gameStatus{Online: true, Managed: true, PlayersKnown: true, Names: []string{}, Count: *meta.Players, Limit: *meta.MaxPlayers, Version: meta.Version, PublicName: motdName(meta.Name)}, true
+	return gameStatus{Online: true, Managed: true, PlayersKnown: true, CountSource: "Bedrock NetherNet", Names: []string{}, Count: *meta.Players, Limit: *meta.MaxPlayers, Version: meta.Version, PublicName: motdName(meta.Name)}, true
 }
 func (g *localGame) bedrockStatus() (gameStatus, bool) {
 	g.bedrockMu.Lock()

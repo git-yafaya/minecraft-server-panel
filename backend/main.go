@@ -73,7 +73,7 @@ func (p *panel) joinCheck() ([]byte, string, error) {
 		loader = mods["forge"]
 	}
 	// 自检页的版本须与同一份已加载模组清单一致，即使下一次开服的配置已更新。
-	build := serverBuild{str(mods["minecraft"]["version"]), str(loader["name"]), str(loader["version"])}
+	build := serverBuild{minecraft: str(mods["minecraft"]["version"]), loader: str(loader["name"]), version: str(loader["version"])}
 	name := motdName(props["motd"])
 	if name == "" {
 		name = p.control.Status().PublicName
@@ -140,7 +140,12 @@ func (p *panel) state(q url.Values) (object, error) {
 		build = p.configuredBuild()
 	}
 	if build.minecraft == "" && g.Online {
-		build.minecraft = g.Version
+		if v := releaseVersion.FindStringSubmatch(g.Version); v != nil {
+			build.minecraft = v[1] + "." + v[2]
+			if v[3] != "" {
+				build.minecraft += "." + v[3]
+			}
+		}
 	}
 	compat := p.compatibilityFor(config, build)
 	if g.Online || compat.Edition == "bedrock" {
@@ -160,17 +165,18 @@ func (p *panel) state(q url.Values) (object, error) {
 	if g.Online {
 		if compat.Capabilities.Players {
 			game["count"], game["limit"] = g.Count, g.Limit
+			game["countSource"] = g.CountSource
 		}
 		if g.Version != "" {
 			game["version"] = g.Version
 		}
 		if compat.Edition == "java" {
-			reading = p.readWorld(name, 0)
-			if at, players, names := p.freshNetwork(); at != 0 {
+			reading = p.readWorld(name, g.StartedAt*int64(time.Second))
+			if at, players, names := p.freshNetwork(); at != 0 && at >= g.StartedAt*1000 {
 				networkReady = true
-				if compat.Capabilities.Players {
-					game["network"], game["count"], game["names"] = players, len(players), names
-				}
+				compat.Capabilities.Players = true
+				game["network"], game["count"], game["names"] = players, len(players), names
+				game["countSource"] = "KubeJS"
 			}
 			if compat.Capabilities.Players && slices.Equal(q["sessions"], []string{"1"}) {
 				names, _ := game["names"].([]string)
@@ -183,7 +189,8 @@ func (p *panel) state(q url.Values) (object, error) {
 	if active {
 		rss = p.resident(folder)
 	}
-	game["processActive"], game["performance"] = active, object{"tps": reading.TPS, "mspt": reading.MSPT, "rssMiB": rss}
+	metrics := p.currentMetrics(name, g, reading)
+	game["processActive"], game["performance"] = active, object{"tps": metrics.tps, "mspt": metrics.mspt, "rssMiB": rss, "source": metrics.primarySource(), "tpsSource": metrics.tpsSource, "msptSource": metrics.msptSource}
 	world["heap"] = nil
 	if compat.Capabilities.Startup {
 		if b, e := os.ReadFile(filepath.Join(p.game, "user_jvm_args.txt")); e == nil {
@@ -209,6 +216,7 @@ func (p *panel) state(q url.Values) (object, error) {
 		}
 		if compat.Edition == "bedrock" && g.Version != "" {
 			identity.Software += " · " + g.Version
+			identity.MinecraftVersion = g.Version
 		}
 	}
 	state := object{"compatibility": compat, "identity": identity, "world": world, "game": game, "log": logData, "maintenance": p.plan.snapshot()}

@@ -18,9 +18,42 @@ import (
 
 const logStamp = `^\[(\d{2})(\d{1,2})月(\d{4}) (\d{2}):(\d{2}):(\d{2})\.(\d{3})\] `
 
-var warningLine = regexp.MustCompile(logStamp + `\[Server thread/WARN\] \[net\.minecraft\.server\.MinecraftServer/\]: Can't keep up! Is the server overloaded\? Running (\d{1,12})ms or (\d{1,12}) ticks behind$`)
-var leaveLine = regexp.MustCompile(logStamp + `\[Server thread/INFO\] \[(?:net\.minecraft\.server\.network\.ServerGamePacketListenerImpl/|minecraft/ServerGamePacketListenerImpl)\]: ([\pL\pN_.-]{1,16}) lost connection: (.+)$`)
-var joinLine = regexp.MustCompile(logStamp + `\[Server thread/INFO\] \[(?:net\.minecraft\.server\.players\.PlayerList/|minecraft/PlayerList)\]: ([\pL\pN_.-]{1,16})\[[^\r\n]{1,255}\] logged in with entity id -?\d+ at \([^\r\n]{1,255}\)$`)
+var ansiGameStyle = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))`)
+
+func stripGameFormatting(line string) string {
+	if strings.ContainsRune(line, '§') {
+		line = gameStyle.ReplaceAllString(line, "")
+	}
+	if strings.ContainsRune(line, '\x1b') {
+		line = ansiGameStyle.ReplaceAllString(line, "")
+	}
+	return line
+}
+
+// Paper 的终端将时间与级别放在同一括号，文件日志和 FML 则保留线程与可选记录器。
+var serverLog = regexp.MustCompile(`^\[([0-9A-Za-z月:. -]+)\] \[([^\]]+)/(INFO|WARN)\](?: \[([^\]]*)\])?: (.*)$`)
+var terminalLog = regexp.MustCompile(`^\[(\d\d:\d\d:\d\d) (INFO|WARN)\]: (.*)$`)
+
+type consoleLine struct{ stamp, thread, level, logger, message string }
+
+func splitConsoleLine(line string) (consoleLine, bool) {
+	if m := serverLog.FindStringSubmatch(line); m != nil {
+		return consoleLine{m[1], m[2], m[3], m[4], m[5]}, true
+	}
+	if m := terminalLog.FindStringSubmatch(line); m != nil {
+		return consoleLine{stamp: m[1], level: m[2], message: m[3]}, true
+	}
+	return consoleLine{}, false
+}
+
+var fullChineseStamp = regexp.MustCompile(logStamp)
+var warningLine = regexp.MustCompile(`^Can't keep up! Is the server overloaded\? Running (\d{1,12})ms or (\d{1,12}) ticks behind$`)
+var leaveLine = regexp.MustCompile(`^([\pL\pN_.-]{1,16}) lost connection: (.+)$`)
+var joinLine = regexp.MustCompile(`^([\pL\pN_.-]{1,16})\[[^\r\n]{1,255}\] logged in with entity id -?\d+ at \([^\r\n]{1,255}\)$`)
+var joinNotice = regexp.MustCompile(`^([\pL\pN_.-]{1,16})(?: (?:\(formerly known as [\pL\pN_.-]{1,16}\) )?joined the game|(?:（之前被称为[\pL\pN_.-]{1,16}）)?加入了游戏)$`)
+var leaveNotice = regexp.MustCompile(`^([\pL\pN_.-]{1,16})(?: left the game|退出了游戏)$`)
+
+const leaveWithoutReason = "离开游戏（日志未提供原因）"
 
 func eventTime(match []string) (int64, bool) {
 	var n [7]int
@@ -36,40 +69,76 @@ type logEvent struct {
 	name, reason      string
 }
 
-func parseEvent(line string) (event logEvent, ok bool) {
-	var pattern *regexp.Regexp
-	switch {
-	case strings.Contains(line, "Can't keep up!"):
-		pattern = warningLine
-	case strings.Contains(line, " lost connection: "):
-		pattern = leaveLine
-	case strings.Contains(line, " logged in with entity id "):
-		pattern = joinLine
-	default:
-		return
+func (line consoleLine) timestamp(reference time.Time) (int64, bool) {
+	if len(line.stamp) == 8 {
+		t, err := time.Parse("15:04:05", line.stamp)
+		if err != nil {
+			return 0, false
+		}
+		at := time.Date(reference.Year(), reference.Month(), reference.Day(), t.Hour(), t.Minute(), t.Second(), 0, reference.Location())
+		if at.After(reference) {
+			at = at.AddDate(0, 0, -1)
+		}
+		return at.UnixMilli(), true
 	}
-	m := pattern.FindStringSubmatch(line)
-	if m == nil {
-		return
+	if m := fullChineseStamp.FindStringSubmatch("[" + line.stamp + "] "); m != nil {
+		return eventTime(m)
 	}
-	if event.at, ok = eventTime(m); !ok {
-		return
+	t, err := time.ParseInLocation("02Jan2006 15:04:05.000", line.stamp, reference.Location())
+	return t.UnixMilli(), err == nil
+}
+
+func (line consoleLine) from(class string) bool {
+	return line.logger == "" || line.logger == "net.minecraft.server."+class+"/" || line.logger == "minecraft/"+class[strings.LastIndex(class, ".")+1:]
+}
+
+func parseEvent(line string) (logEvent, bool) { return parseEventAt(line, time.Now()) }
+
+func parseEventAt(raw string, reference time.Time) (ev logEvent, ok bool) {
+	if !strings.Contains(raw, "logged in with entity id") && !strings.Contains(raw, "lost connection:") &&
+		!strings.Contains(raw, "Can't keep up!") && !strings.Contains(raw, "the game") &&
+		!strings.Contains(raw, "加入了游戏") && !strings.Contains(raw, "退出了游戏") {
+		return ev, false
 	}
-	if pattern == warningLine {
-		event.behind, _ = strconv.ParseInt(m[8], 10, 64)
-		event.ticks, _ = strconv.ParseInt(m[9], 10, 64)
-	} else {
-		event.name = m[8]
-		if pattern == leaveLine {
-			r := []rune(m[9])
-			if len(r) > 2048 {
-				event.reason = string(r[:2048]) + "…"
-			} else {
-				event.reason = m[9]
-			}
+	line, ok := splitConsoleLine(stripGameFormatting(raw))
+	if !ok || line.thread != "" && line.thread != "Server thread" {
+		return ev, false
+	}
+	if ev.at, ok = line.timestamp(reference); !ok {
+		return ev, false
+	}
+	if line.level == "WARN" && line.from("MinecraftServer") {
+		if m := warningLine.FindStringSubmatch(line.message); m != nil {
+			ev.behind, _ = strconv.ParseInt(m[1], 10, 64)
+			ev.ticks, _ = strconv.ParseInt(m[2], 10, 64)
+			return ev, true
 		}
 	}
-	return
+	if line.level != "INFO" {
+		return ev, false
+	}
+	if m := leaveLine.FindStringSubmatch(line.message); m != nil && line.from("network.ServerGamePacketListenerImpl") {
+		ev.name, ev.reason = m[1], m[2]
+		if r := []rune(ev.reason); len(r) > 2048 {
+			ev.reason = string(r[:2048]) + "…"
+		}
+		return ev, true
+	}
+	if m := joinLine.FindStringSubmatch(line.message); m != nil && line.from("players.PlayerList") {
+		ev.name = m[1]
+		return ev, true
+	}
+	if line.from("MinecraftServer") {
+		if m := joinNotice.FindStringSubmatch(line.message); m != nil {
+			ev.name = m[1]
+			return ev, true
+		}
+		if m := leaveNotice.FindStringSubmatch(line.message); m != nil {
+			ev.name, ev.reason = m[1], leaveWithoutReason
+			return ev, true
+		}
+	}
+	return ev, false
 }
 
 type logCursor struct {
@@ -78,8 +147,12 @@ type logCursor struct {
 }
 
 func cursorFor(st os.FileInfo) logCursor { return logCursor{mark(st).inode, st.Size()} }
+func openInstanceLog(path string) (*os.File, error) {
+	dir := filepath.Dir(path)
+	return adapterFile(filepath.Dir(dir), filepath.Join(filepath.Base(dir), filepath.Base(path)))
+}
 func logUpdate(path, cursor string) (object, error) {
-	f, e := os.Open(path)
+	f, e := openInstanceLog(path)
 	if errors.Is(e, os.ErrNotExist) {
 		return object{"cursor": "", "reset": true, "lines": []string{}}, nil
 	}
@@ -124,7 +197,7 @@ func logUpdate(path, cursor string) (object, error) {
 	return object{"cursor": fmt.Sprintf("%s:%d", ident, offset+int64(end)), "reset": reset, "lines": lines}, nil
 }
 func logEvents(path string, prev logCursor) (logCursor, []logEvent, error) {
-	f, e := os.Open(path)
+	f, e := openInstanceLog(path)
 	if os.IsNotExist(e) {
 		return prev, nil, nil
 	}
@@ -146,7 +219,7 @@ func logEvents(path string, prev logCursor) (logCursor, []logEvent, error) {
 	}
 	var found []logEvent
 	e = completeLines(f, func(line string) {
-		if row, ok := parseEvent(line); ok {
+		if row, ok := parseEventAt(line, st.ModTime()); ok {
 			found = append(found, row)
 		}
 	})
@@ -163,7 +236,7 @@ type logSignature struct {
 }
 
 func scanLog(path string, visit func(string) bool) error {
-	f, e := os.Open(path)
+	f, e := openInstanceLog(path)
 	if e != nil {
 		return e
 	}
@@ -192,10 +265,30 @@ func scanLog(path string, visit func(string) bool) error {
 	}
 }
 func archivePaths(path string, date time.Time) []string {
-	names, _ := filepath.Glob(filepath.Join(filepath.Dir(path), date.Format("2006-01-02")+"-*.log.gz"))
+	dir := filepath.Dir(path)
+	root, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	entries, err := adapterEntries(root, filepath.Base(dir))
+	if err != nil {
+		return nil
+	}
+	var names []string
+	prefix := date.Format("2006-01-02") + "-"
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), prefix) && strings.HasSuffix(entry.Name(), ".log.gz") {
+			names = append(names, filepath.Join(dir, entry.Name()))
+		}
+	}
 	slices.Reverse(names)
 	return names
 }
+func dayEnd(day time.Time) time.Time {
+	return time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, -1, day.Location())
+}
+
 func archivedEvents(path string, indexed map[string]logSignature, now time.Time) (map[string]logSignature, []logEvent) {
 	current := map[string]logSignature{}
 	var found []logEvent
@@ -209,7 +302,7 @@ func archivedEvents(path string, indexed map[string]logSignature, now time.Time)
 			if indexed[file] != sig {
 				var batch []logEvent
 				e = scanLog(file, func(line string) bool {
-					if row, ok := parseEvent(line); ok && row.name != "" {
+					if row, ok := parseEventAt(line, dayEnd(day)); ok && row.name != "" {
 						batch = append(batch, row)
 					}
 					return false
@@ -231,12 +324,22 @@ func logContext(path string, event logEvent) object {
 		paths = append(paths, archivePaths(path, day.AddDate(0, 0, off))...)
 	}
 	for _, file := range paths {
+		st, err := os.Stat(file)
+		if err != nil {
+			continue
+		}
+		reference := st.ModTime()
+		if file != path {
+			if date, err := time.ParseInLocation("2006-01-02", filepath.Base(file)[:10], day.Location()); err == nil {
+				reference = dayEnd(date)
+			}
+		}
 		lines := make([]string, 0, 61)
 		index := -1
 		e := scanLog(file, func(line string) bool {
 			hit := false
 			if index < 0 {
-				v, ok := parseEvent(line)
+				v, ok := parseEventAt(line, reference)
 				hit = ok && v == event
 			}
 			if len(line) > 4096 {

@@ -188,8 +188,13 @@ type worldReading struct {
 }
 
 func (p *panel) readWorld(name string, notBefore int64) worldReading {
+	f, e := adapterFile(p.game, "local/panel-world-rules.json")
+	if e != nil {
+		return worldReading{}
+	}
+	defer f.Close()
 	var data object
-	stamp, e := stableJSON(filepath.Join(p.game, "local/panel-world-rules.json"), notBefore, &data)
+	stamp, e := stableJSONFile(f, notBefore, &data)
 	if e != nil || str(data["world"]) != name {
 		return worldReading{}
 	}

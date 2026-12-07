@@ -109,11 +109,11 @@
 .terminal-head svg,.terminal-head small { color:var(--term-muted); }
 .terminal-head small { font:12px/1.5 var(--mono); }
 .log-viewport { display:flex; position:relative; flex:1; min-height:0; }
-#lines { flex:1; min-width:0; overflow:auto; overscroll-behavior:contain; scrollbar-color:var(--term-line) var(--terminal); scrollbar-gutter:stable; padding:12px 16px; font:12.5px/1.55 var(--mono); }
+#lines { --muted:var(--term-muted); flex:1; min-width:0; overflow:auto; overscroll-behavior:contain; scrollbar-color:var(--term-line) var(--terminal); scrollbar-gutter:stable; padding:12px 16px; font:12.5px/1.55 var(--mono); }
 #lines:focus-visible { outline-offset:-2px; }
 #lines .entry { display:grid; grid-template-columns:12ch 5ch minmax(0,1fr); align-items:baseline; gap:0 8px; min-height:1.55em; }
 #lines time { color:var(--term-muted); font:inherit; }
-#lines b { color:var(--term-muted); font-weight:400; }
+#lines b { color:var(--muted); font-weight:400; }
 #lines b.warn { color:var(--warn); }
 #lines :is(b.error,b.fatal) { color:color-mix(in oklab,var(--danger),var(--terminal-ink) 24%); }
 #lines :is(b.trace,b.debug),.terminal .logempty { color:var(--term-muted); }

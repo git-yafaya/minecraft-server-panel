@@ -97,7 +97,8 @@ function dashboardUptime(seconds) {
       write(note, noteText);
       path.ownerSVGElement.toggleAttribute('hidden', !game?.online || !path.getAttribute('d'));
       const meaning = severity ? (key === 'tps' ? 'TPS 偏低' : 'tick 用时偏高') : '';
-      const title = meaning || '最近 15 分钟';
+      const source = key === 'rssMiB' ? '系统进程' : key === 'players' ? (game?.countSource || '服务端状态协议') : game?.performance?.[key + 'Source'];
+      const title = [meaning || '最近 15 分钟', valid && source ? '来源：' + source : ''].filter(Boolean).join(' · ');
       if (card.title !== title) card.title = title;
     }
   }

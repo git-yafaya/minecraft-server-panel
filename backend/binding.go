@@ -402,6 +402,10 @@ func jarEngine(path string) string {
 		return ""
 	}
 	defer z.Close()
+	return match(jarMainClass(&z.Reader))
+}
+
+func jarMainClass(z *zip.Reader) string {
 	f, err := z.Open("META-INF/MANIFEST.MF")
 	if err != nil {
 		return ""
@@ -411,7 +415,7 @@ func jarEngine(path string) string {
 	for scan.Scan() {
 		key, value, ok := strings.Cut(scan.Text(), ":")
 		if ok && strings.EqualFold(key, "Main-Class") {
-			return match(strings.TrimSpace(value))
+			return strings.TrimSpace(value)
 		}
 	}
 	return ""

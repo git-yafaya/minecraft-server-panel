@@ -36,7 +36,7 @@ func openHistory(path string) (*sql.DB, error) {
 	if e != nil {
 		return nil, e
 	}
-	_, e = db.Exec(`CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY,tps REAL,mspt REAL,rssMiB REAL,tpsAt INTEGER, players INTEGER);
+	_, e = db.Exec(`CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY,tps REAL,mspt REAL,rssMiB REAL,tpsAt INTEGER, players INTEGER,tpsSource TEXT,msptSource TEXT);
  CREATE TABLE IF NOT EXISTS warnings(at INTEGER PRIMARY KEY,behindMs INTEGER,ticks INTEGER);
  CREATE TABLE IF NOT EXISTS disconnects(at INTEGER,name TEXT,reason TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS player_joins(at INTEGER,name TEXT,PRIMARY KEY(at,name));
@@ -44,14 +44,14 @@ func openHistory(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS entry_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, settings TEXT);
  INSERT OR IGNORE INTO entry_settings(id,revision) VALUES(1,0);`)
-	for _, column := range []string{"tpsAt", "players"} {
+	for column, kind := range map[string]string{"tpsAt": "INTEGER", "players": "INTEGER", "tpsSource": "TEXT", "msptSource": "TEXT"} {
 		if e != nil {
 			break
 		}
 		var count int
 		e = db.QueryRow("SELECT count(*) FROM pragma_table_info('samples') WHERE name=?", column).Scan(&count)
 		if e == nil && count == 0 {
-			_, e = db.Exec("ALTER TABLE samples ADD COLUMN " + column + " INTEGER")
+			_, e = db.Exec("ALTER TABLE samples ADD COLUMN " + column + " " + kind)
 		}
 	}
 	if e != nil {
@@ -62,11 +62,12 @@ func openHistory(path string) (*sql.DB, error) {
 }
 
 type measurement struct {
-	tps, mspt, rss *float64
-	players        *int
-	tpsAt          *int64
-	linksAt        int64
-	links          map[string]linkSample
+	tps, mspt, rss        *float64
+	tpsSource, msptSource string
+	players               *int
+	tpsAt                 *int64
+	linksAt               int64
+	links                 map[string]linkSample
 }
 
 type observedGame struct {
@@ -123,21 +124,21 @@ func (p *panel) measure() measurement {
 			return m
 		}
 		if status.Online {
-			s := p.readWorld(name, 0)
-			m.tps, m.mspt = s.TPS, s.MSPT
-			if s.TPS != nil {
-				at := s.At.UnixMilli()
+			if stamp, links, _ := p.freshNetwork(); stamp != 0 && stamp >= status.StartedAt*1000 {
+				m.linksAt, m.links = stamp, links
+				n := len(links)
+				m.players = &n
+			}
+			s := p.sampleMetrics(name, status, p.readWorld(name, status.StartedAt*int64(time.Second)))
+			m.tps, m.mspt, m.tpsSource, m.msptSource = s.tps, s.mspt, s.tpsSource, s.msptSource
+			if s.tps != nil {
+				at := s.tpsAt.UnixMilli()
 				m.tpsAt = &at
 			}
 		}
 		if status.Online || status.Managed || exists(filepath.Join(folder, "session.lock")) {
 			m.rss = p.resident(folder)
 		}
-	}
-	m.linksAt, m.links, _ = p.freshNetwork()
-	if m.players != nil && m.linksAt != 0 {
-		n := len(m.links)
-		m.players = &n
 	}
 	return m
 }
@@ -151,7 +152,7 @@ func (p *panel) record(at int64, m measurement, events []logEvent) error {
 	empty := m.tps == nil && m.mspt == nil && m.rss == nil && m.players == nil
 	// 连续缺测只落盘起点与事件，末次采样仍供网页判断记录器是否正常。
 	if !empty || p.idleSampleAt.Load() == 0 || len(events) > 0 {
-		_, e = tx.Exec("INSERT OR REPLACE INTO samples(at,tps,mspt,rssMiB,tpsAt,players) VALUES(?,?,?,?,?,?)", at, m.tps, m.mspt, m.rss, m.tpsAt, m.players)
+		_, e = tx.Exec("INSERT OR REPLACE INTO samples(at,tps,mspt,rssMiB,tpsAt,players,tpsSource,msptSource) VALUES(?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''))", at, m.tps, m.mspt, m.rss, m.tpsAt, m.players, m.tpsSource, m.msptSource)
 		if e != nil {
 			return e
 		}
@@ -165,8 +166,14 @@ func (p *panel) record(at int64, m measurement, events []logEvent) error {
 			_, e = tx.Exec("INSERT OR IGNORE INTO warnings VALUES(?,?,?)", row.at, row.behind, row.ticks)
 		case row.reason == "":
 			_, e = tx.Exec("INSERT OR IGNORE INTO player_joins VALUES(?,?)", row.at, row.name)
+		case row.reason == leaveWithoutReason:
+			// 离服广播通常紧跟在带原因的连接日志后，有时恰好跨秒。
+			_, e = tx.Exec("INSERT OR IGNORE INTO disconnects SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM disconnects WHERE name=? AND at BETWEEN ? AND ?)", row.at, row.name, row.reason, row.name, row.at-2000, row.at+2000)
 		default:
-			_, e = tx.Exec("INSERT OR IGNORE INTO disconnects VALUES(?,?,?)", row.at, row.name, row.reason)
+			_, e = tx.Exec("DELETE FROM disconnects WHERE name=? AND reason=? AND at BETWEEN ? AND ?", row.name, leaveWithoutReason, row.at-2000, row.at+2000)
+			if e == nil {
+				_, e = tx.Exec("INSERT OR IGNORE INTO disconnects VALUES(?,?,?)", row.at, row.name, row.reason)
+			}
 		}
 		if e != nil {
 			return e
@@ -200,10 +207,17 @@ func (p *panel) collect(ctx context.Context) {
 	index := map[string]logSignature{}
 	for {
 		m := p.measure()
-		next, rows, e := logEvents(p.logPath(), cursor)
+		now := time.Now()
+		next, files := cursor, index
+		var rows, archived []logEvent
+		var e error
+		if p.serverEdition() == "java" {
+			next, rows, e = logEvents(p.logPath(), cursor)
+			if e == nil {
+				files, archived = archivedEvents(p.logPath(), index, now)
+			}
+		}
 		if e == nil {
-			now := time.Now()
-			files, archived := archivedEvents(p.logPath(), index, now)
 			e = p.record(now.UnixMilli(), m, append(rows, archived...))
 			if e == nil {
 				cursor, index = next, files
@@ -290,7 +304,7 @@ func (v *historyView) profiles(start, end int64) []object {
 	return res
 }
 func (v *historyView) samples(start, end int64) []object {
-	return v.rows("SELECT at,tps,mspt,rssMiB,players FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
+	return v.rows("SELECT at,tps,mspt,rssMiB,players,tpsSource,msptSource FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
 }
 func (p *panel) snapshot(read func(*historyView) object) (object, error) {
 	tx, e := p.db.Begin()

@@ -26,12 +26,12 @@ func TestConfiguredServerIdentity(t *testing.T) {
 	put(t, filepath.Join(p.game, forge), "--fml.mcVersion\n1.20.1\n--fml.forgeVersion=47.3.0\n")
 	put(t, launcher, "# java @"+forge+"\njava @user_jvm_args.txt \"@"+neo+"\" \"$@\"\n")
 	put(t, props, base+"motd : "+`\u00a7a\u661f\u6d77\uD83C\uDF1F | Minecraft 1.21.1\n欢迎`+"\n")
-	if got := readIdentity(); got != (serverIdentity{Name: "星海🌟", Software: "Minecraft Java 1.21.1 · NeoForge 21.1.265"}) {
+	if got := readIdentity(); got != (serverIdentity{Name: "星海🌟", Software: "Minecraft Java 1.21.1 · NeoForge 21.1.265", Platform: "neoforge", MinecraftVersion: "1.21.1"}) {
 		t.Fatal(got)
 	}
 	put(t, props, base+"motd=春日\\\n  小岛 | 朋友服\n")
 	put(t, launcher, "java @"+forge+" nogui\n")
-	if got := readIdentity(); got != (serverIdentity{Name: "春日小岛 | 朋友服", Software: "Minecraft Java 1.20.1 · Forge 47.3.0"}) {
+	if got := readIdentity(); got != (serverIdentity{Name: "春日小岛 | 朋友服", Software: "Minecraft Java 1.20.1 · Forge 47.3.0", Platform: "forge", MinecraftVersion: "1.20.1"}) {
 		t.Fatal(got)
 	}
 	must(t, os.Remove(launcher))
@@ -45,7 +45,7 @@ func TestConfiguredServerIdentity(t *testing.T) {
 	}
 	put(t, p.logPath(), "")
 	put(t, props, base)
-	if got := readIdentity(); got != (serverIdentity{Name: "Minecraft 服务器", Software: "Minecraft Java"}) {
+	if got := readIdentity(); got != (serverIdentity{Name: "Minecraft 服务器", Software: "Minecraft Java", Platform: "java"}) {
 		t.Fatal(got)
 	}
 }
@@ -80,7 +80,7 @@ func TestPublicNameAndExportedIdentity(t *testing.T) {
 	}
 	var baseline struct{ Identity serverIdentity }
 	must(t, json.Unmarshal(data[1], &baseline))
-	if baseline.Identity != (serverIdentity{Name: "秋岛 </script>", Software: "Minecraft Java 1.20.1 · Forge 47.3.0"}) {
+	if baseline.Identity != (serverIdentity{Name: "秋岛 </script>", Software: "Minecraft Java 1.20.1 · Forge 47.3.0", Platform: "forge", MinecraftVersion: "1.20.1"}) {
 		t.Fatal(baseline.Identity)
 	}
 }

@@ -429,7 +429,7 @@ async function updateMonitorView() {
   const at = params.get('at');
   const focused = at !== null;
   const minutes = ['15', '1440'].includes(params.get('minutes')) ? params.get('minutes') : '60';
-  const metric = hasCapability('rules') ? (Object.hasOwn(trendMetrics, params.get('metric')) ? params.get('metric') : 'tps') : 'rssMiB';
+  const metric = (!profile || profile.edition === 'java') ? (Object.hasOwn(trendMetrics, params.get('metric')) ? params.get('metric') : 'tps') : 'rssMiB';
   markMonitorSegment('trendWindows', minutes);
   markMonitorSegment('trendMetrics', metric);
   const url = focused ? '/api/performance/warning?at=' + encodeURIComponent(at) : '/api/performance?minutes=' + minutes;

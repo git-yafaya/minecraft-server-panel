@@ -40,7 +40,9 @@ type panel struct {
 	plan            maintenancePlan
 	backupPlan      maintenancePlan
 	observed        observedGame
-	buildLog        cachedBuildLog
+	buildLog        cachedBuild
+	buildJar        cachedBuild
+	commandMetrics  cachedCommandMetrics
 	idleSampleAt    atomic.Int64
 	networkMu       sync.Mutex
 	networkStamp    int64
@@ -118,6 +120,9 @@ func stableJSON(path string, notBefore int64, into any) (time.Time, error) {
 		return time.Time{}, err
 	}
 	defer f.Close()
+	return stableJSONFile(f, notBefore, into)
+}
+func stableJSONFile(f *os.File, notBefore int64, into any) (time.Time, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return time.Time{}, err
@@ -250,7 +255,7 @@ func (p *panel) background(world string, work func() error) error {
 	return nil
 }
 func logTail(path string) (*os.File, error) {
-	f, err := os.Open(path)
+	f, err := openInstanceLog(path)
 	if err != nil {
 		return nil, err
 	}
