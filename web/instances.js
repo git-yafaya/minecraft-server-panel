@@ -5,16 +5,17 @@ let pageInstance, registry, instanceStale = false, reloadingInstance = false;
 function hasPanelInstance() {
   return !instanceStale && !reloadingInstance && (pageInstance === null || Boolean(pageInstance));
 }
-function reloadInstance() {
+function reloadInstance(createdDir) {
   reloadingInstance = true;
   const url = new URL(location.href);
   url.searchParams.delete('setup'); url.searchParams.delete('dir'); url.hash = 'overview';
-  window.history.replaceState(null, '', url);
+  window.history.replaceState(typeof createdDir === 'string' ? {createdDir} : null, '', url);
   window.removeEventListener('beforeunload', beforeDraftUnload);
   location.reload();
 }
 function instanceChanged() {
-  if (instanceStale || reloadingInstance) return;
+  // 创建成功时后端会先切换绑定，创建窗口收到完成回执后统一重载。
+  if (instanceStale || reloadingInstance || window.creatingServer?.()) return;
   instanceStale = true;
   connected = false;
   clearTimeout(pollTimer);
@@ -34,7 +35,7 @@ async function panelRequest(path, options = {}) {
   const url = new URL(path, location.origin);
   if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) throw Error('请求地址无效，请刷新页面后重试');
   if (instanceStale || reloadingInstance) throw Error('服务端已切换，请刷新面板');
-  if (pageInstance === undefined || (!hasPanelInstance() && !url.pathname.startsWith('/api/instances/'))) throw Error('请先确认接入的服务端');
+  if (pageInstance === undefined || (!hasPanelInstance() && !url.pathname.startsWith('/api/instances/') && !url.pathname.startsWith('/api/provision/'))) throw Error('请先确认接入的服务端');
   const headers = new Headers(options.headers);
   if (pageInstance !== null) headers.set('X-MC-Instance', encodeURIComponent(pageInstance));
   const response = await fetch(path, {...options, headers, mode:'same-origin'});
@@ -82,7 +83,8 @@ function openInstancePicker(dir = '') {
   setupTrigger = document.activeElement;
   picking = true;
   chooseDirectory(dir);
-  byId('openSetup').hidden = true;
+  byId('setupChoices').hidden = true;
+  byId('savedSetup').hidden = true;
   byId('closeInstance').hidden = false;
   setupVisible(true);
   byId('instanceDir').focus();
@@ -100,9 +102,15 @@ function closePicker() {
     showView();
     (setupTrigger?.getClientRects().length ? setupTrigger : byId('menuButton').getClientRects().length ? byId('menuButton') : byId('switchInstance')).focus();
   } else {
-    byId('openSetup').hidden = false;
-    byId('openSetup').focus();
+    showSetupChoices();
+    byId(registry.canProvision ? 'createSetup' : 'openSetup').focus();
   }
+}
+function showSetupChoices() {
+  setText('instanceTitle',registry.canProvision ? '添加服务端' : '接入服务端');
+  byId('createSetup').hidden = !registry.canProvision;
+  byId('setupChoices').hidden = false;
+  byId('savedSetup').hidden = !registry?.recent?.length;
 }
 function setInstanceBusy(busy, selecting = false) {
   byId('chooseInstance').inert = byId('instanceProfile').inert = busy;
@@ -245,7 +253,8 @@ async function openInstanceMenu(event) {
     syncMonitorRows(target,rows);
   };
   byId('instanceDraftWarning').hidden = !(hasWorldDraft() || command.value.trim());
-  byId('addInstance').hidden = !hasPanelInstance();
+  byId('addInstanceChoices').hidden = true;
+  if (registry.canProvision) byId('addInstance').setAttribute('aria-expanded','false');
   setText('switchFeedback','');
   // 先显示缓存，只在打开切换器时重新核对其他实例的状态。
   render(registry);
@@ -270,7 +279,13 @@ switcher.onkeydown = event => {
   if (event.key === 'ArrowDown') { event.preventDefault(); void openInstanceMenu(); }
 };
 instanceMenu.onkeydown = event => {
-  const buttons = [...instanceMenu.querySelectorAll('button')], i = buttons.indexOf(document.activeElement);
+  const buttons = [...instanceMenu.querySelectorAll('button')].filter(button => !button.closest('[hidden]')), i = buttons.indexOf(document.activeElement);
+  if (event.key === 'ArrowLeft' && !byId('addInstanceChoices').hidden) {
+    event.preventDefault(); toggleAddChoices(false); byId('addInstance').focus(); return;
+  }
+  if (registry.canProvision && event.key === 'ArrowRight' && document.activeElement === byId('addInstance')) {
+    event.preventDefault(); toggleAddChoices(true); return;
+  }
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeInstanceMenu(true); }
   if (event.key === 'Tab') closeInstanceMenu(true);
   if (['ArrowDown','ArrowUp'].includes(event.key)) {
@@ -280,9 +295,18 @@ instanceMenu.onkeydown = event => {
 document.addEventListener('pointerdown', e => {
   if (!instanceMenu.contains(e.target) && !menuAnchor.contains(e.target)) closeInstanceMenu();
 });
-byId('addInstance').onclick = () => openInstancePicker();
+function toggleAddChoices(open) {
+  byId('addInstanceChoices').hidden = !open;
+  byId('addInstance').setAttribute('aria-expanded', String(open));
+  positionPanelMenu(instanceMenu,menuAnchor,true);
+  if (open) byId('createFromMenu').focus();
+}
+byId('addInstance').onclick = () => registry.canProvision ? toggleAddChoices(byId('addInstanceChoices').hidden) : openInstancePicker();
+byId('createFromMenu').onclick = () => window.openCreateServer(menuAnchor);
+byId('attachFromMenu').onclick = () => openInstancePicker();
 byId('savedSetup').onclick = openInstanceMenu;
 byId('openSetup').onclick = () => openInstancePicker(registry.initialDir || '');
+byId('createSetup').onclick = event => window.openCreateServer(event.currentTarget);
 byId('editInstance').onclick = () => { openInstancePicker(pageInstance); void inspectInstance(); };
 byId('removeInstance').onclick = async event => {
   const button = event.currentTarget, name = panelData?.identity?.name;
@@ -332,6 +356,11 @@ async function loadInstances() {
     document.documentElement.dataset.session = active ? 'active' : 'unbound';
     setupVisible(!active);
     switcher.disabled = !registry;
+    if (!registry?.canProvision) {
+      setText('addInstanceLabel','接入已有目录');
+      byId('addInstance').removeAttribute('aria-controls');
+      byId('addInstance').removeAttribute('aria-expanded');
+    }
     byId('removeInstance').hidden = byId('editInstance').hidden = !registry || !active;
     for (const id of ['revealBindingDir','revealCrash']) byId(id).hidden = !active || !registry?.canReveal;
     byId('savedSetup').hidden = active || !registry?.recent?.length;
@@ -347,8 +376,9 @@ async function loadInstances() {
       window.history.replaceState(null, '', launch);
     }
     if (active) showView();
-    if (registry && (setup || !active)) openInstancePicker(dir);
-    if (active) await poll();
+    if (registry && (setup || !active && !registry.canProvision)) openInstancePicker(dir);
+    else if (registry && !active) showSetupChoices();
+    if (active) { await poll(); window.focusCreatedServer?.(); }
   } catch (error) {
     setText('instanceTitle','无法读取接入资料');
     instanceFeedback(error.message, true);

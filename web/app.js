@@ -230,6 +230,7 @@ async function poll() {
     byId('connectionIssue').hidden = true;
     if (wantDisconnects) lastDisconnects = disconnects ?? null;
     drawInstanceDetails(data);
+    window.checkJavaStart?.(data);
     drawCrashBanner(data.crashAlert, data.crashRestart);
     paintWorldControls();
     if (previousWorldBusy && !world.busy) window.updateMonitorView?.();
@@ -387,6 +388,7 @@ function paintWorldControls() {
   }
   if (!connected || !panelData) {
     for (const button of powerButtons) button.disabled = true;
+    window.updateCreatedStart?.();
     return;
   }
   const {game, world} = panelData;
@@ -397,6 +399,7 @@ function paintWorldControls() {
     button.disabled = Boolean(pendingWorld || world.busy || !ready);
     button.classList.toggle('primary', start && !['backups','schedules'].includes(byId('workspace').dataset.view) && !(byId('workspace').dataset.view === 'world' && hasWorldDraft()));
   }
+  window.updateCreatedStart?.();
   const stopping = world.busy && /停服/.test(world.progress);
   const starting = !stopping && (game.state === 'starting' || world.busy && /开服|启动|载入/.test(world.progress));
   const label = stopping ? '停服中' : starting ? '开服中' : game.online ? '运行中' : game.processActive ? '服务端未响应' : '已停服';
@@ -465,7 +468,9 @@ byId('powerActions').onclick = async event => {
       '将保存 ' + current + '，在线玩家会断开连接。';
     if (!await confirmAction(title, message, verb, {danger:true})) return;
   }
-  await submitWorld({action,current}, button);
+  const body = {action,current};
+  if (action === 'start-server' && window.startWithJava && registry?.canProvision && profile?.edition === 'java') await window.startWithJava(body, button);
+  else await submitWorld(body, button);
 };
 async function sendConsoleCommand(text, button) {
   if (!connected || !panelData?.game.online || !managed(panelData.game) || button.disabled) return false;

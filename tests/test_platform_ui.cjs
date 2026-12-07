@@ -761,3 +761,174 @@ test('玩家网络图移动采样窗口时只更新读数和坐标，保留滑�
   assert.equal(scrubber.hidden,true); assert.equal(warnings.children.length,1);
   assert.equal(series.children[1].hidden,false); assert.equal(series.children[2].hidden,true);
 });
+
+// 使用页面脚本实际的表单、任务回调和按钮入口，测试期间不启动系统文件选择器或浏览器。
+function provisionPage() {
+  const p = page('paper'), {ctx,byId,make,data,load} = p;
+  const streams = [], stored = new Map(), stepButtons = Array.from({length:5}, () => make('button'));
+  Object.assign(ctx, {
+    registry:{canProvision:true,canBrowse:true}, instanceStale:false, reloadingInstance:false, pageInstance:'/servers/old',
+    profile:{edition:'java'}, enterSegment() {}, setDrawer() {}, notice() {}, dismissNotice() {},
+    backupSize:n => n + ' B', localStorage:{getItem:k => stored.get(k),setItem:(k,v) => stored.set(k,v)},
+    EventSource:class { constructor(url) { this.url = url; streams.push(this); } close() { this.closed = true; }
+      send(job) { this.onmessage({data:JSON.stringify(job)}); } }
+  });
+  data.game.online = data.game.processActive = false;
+  byId('createSteps').querySelectorAll = () => stepButtons;
+  for (const id of ['createDialog','javaDialog']) {
+    const dialog = byId(id);
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; dialog.onclose?.(); };
+  }
+  const form = byId('createForm');
+  form.elements = {serverType:{value:'paper'}};
+  form.reset = () => {
+    form.elements.serverType.value = 'paper'; byId('createName').value = '我的服务器'; byId('createEula').checked = false;
+  };
+  for (const id of ['createName','createParent','createPort']) byId(id).reportValidity = () => true;
+  Object.defineProperty(byId('createPort'), 'valueAsNumber', {get() { return Number(this.value); }});
+  for (const id of ['createVersion','createLoader','javaChoice']) {
+    const el = byId(id), replace = el.replaceChildren;
+    el.replaceChildren = function(...options) { replace.call(this,...options); this.value = options[0]?.value || ''; };
+    Object.defineProperty(el, 'selectedIndex', {set(i) { this.value = this.children[i]?.value || ''; }});
+  }
+  load('provision');
+  return {...p,streams,stored,stepButtons,flush:() => new Promise(setImmediate),submit:() => form.onsubmit({preventDefault() {}})};
+}
+
+test('新建五步保留选择，校验目录和端口，逐项显示下载进度，取消和失败后都可重试', async () => {
+  const {ctx,byId,load,streams,stored,stepButtons,flush,submit} = provisionPage();
+  const calls = [], completed = [], form = byId('createForm'), next = byId('createNext');
+  let jobs = 0;
+  stored.set('mc-panel.create-parent','/last');
+  ctx.panelRequest = async (url, options) => {
+    const request = url.slice('/api/provision/'.length), body = options.body && JSON.parse(options.body);
+    calls.push([request,body]);
+    if (request.startsWith('versions?')) return Response.json({versions:['1.21.4','1.21.1']});
+    if (request.startsWith('loaders?')) return Response.json({loaders:['0.20','0.19']});
+    if (request === 'defaults') return Response.json({parent:'/suggested',memoryGiB:4,maxMemoryGiB:8,port:25565});
+    if (request === 'validate') return body.port === 25565 ? Response.json({error:'端口已占用，可改用 25566'}, {status:400}) : Response.json({ok:true});
+    if (request === 'create') return Response.json({id:'job' + ++jobs});
+    if (request === 'cancel') return Response.json({ok:true});
+    throw Error(request);
+  };
+  ctx.postInstance = async action => { assert.equal(action,'browse'); return {dir:'/games'}; };
+  ctx.reloadInstance = dir => completed.push(dir);
+  load('create_server');
+  ctx.window.openCreateServer();
+  assert.equal(byId('createDialog').open,true);
+  assert.equal(form.elements.serverType.value,'paper');
+  await submit(); await flush();
+  assert.equal(byId('createVersion').value,'1.21.4'); assert.equal(byId('createMore').hidden,true);
+  stepButtons[0].onclick(); form.elements.serverType.value = 'fabric';
+  await submit(); await flush();
+  assert.equal(byId('createMore').hidden,false); assert.equal(byId('createLoader').value,'0.20');
+  byId('createVersion').value = '1.21.1'; await byId('createVersion').onchange(); byId('createLoader').value = '0.19';
+  await submit(); await flush();
+  assert.equal(byId('createParent').value,'/last'); assert.equal(byId('createName').value,'我的服务器');
+  await byId('browseCreate').onclick(); assert.equal(byId('createTarget').textContent,'服务端目录：/games/我的服务器');
+  const memory = byId('createMemory'), key = key => memory.onkeydown({key,preventDefault() {}});
+  key('Home'); key('ArrowDown'); assert.equal(memory.getAttribute('aria-valuenow'),'1');
+  key('End'); key('ArrowUp'); assert.equal(memory.getAttribute('aria-valuenow'),'8');
+  await submit(); assert.match(byId('createFeedback').textContent,/25566/);
+  byId('createPort').value = 25566; await submit(); assert.equal(next.disabled,true);
+  await submit(); assert.equal(jobs,0);
+  byId('createEula').checked = true; byId('createEula').onchange();
+  let work = submit(); await flush();
+  assert.deepEqual(calls.at(-1),['create',{type:'fabric',version:'1.21.1',loader:'0.19',name:'我的服务器',parent:'/games',memoryGiB:8,port:25566,eula:true}]);
+  const stream = streams[0]; assert.match(stream.url,/events\?id=job1$/);
+  stream.send({id:'job1',status:'running',stage:'server',downloaded:200,total:800,speed:40});
+  const rows = byId('createProgress').firstElementChild.children;
+  assert.equal(rows[0].children[1].textContent,'200 B / 800 B · 40 B/s'); assert.equal(rows[0].children[2].value,200);
+  stream.send({id:'job1',status:'error',stage:'java',error:'下载 Java 失败，请重试'}); await work;
+  assert.equal(byId('retryCreate').hidden,false); assert.match(byId('createFeedback').textContent,/下载 Java 失败/);
+  work = byId('retryCreate').onclick(); await flush(); await byId('cancelCreate').onclick();
+  assert.deepEqual(calls.at(-1),['cancel',{id:'job2'}]);
+  streams[1].send({id:'job2',status:'cancelled',stage:'server'}); await work;
+  assert.equal(byId('createFeedback').textContent,'已取消创建'); assert.equal(completed.length,0);
+  work = byId('retryCreate').onclick(); await flush();
+  streams[2].send({id:'job3',status:'done',stage:'config',dir:'/games/我的服务器'}); await work;
+  assert.deepEqual(completed,['/games/我的服务器']);
+  let starts = 0;
+  const button = ctx.document.querySelector('[data-power="start-server"]');
+  Object.assign(button, {click() { starts++; }, getClientRects:() => [1], closest:() => null});
+  ctx.window.history = {state:{createdDir:completed[0]},replaceState(value) { this.state = value; }};
+  ctx.pageInstance = completed[0]; ctx.window.focusCreatedServer();
+  assert.equal(byId('createTitle').textContent,'服务端已创建'); assert.equal(next.textContent,'开服');
+  assert.equal(ctx.window.history.state,null); assert.equal(starts,0);
+  await submit(); assert.equal(starts,1); assert.equal(byId('createDialog').open,false);
+});
+
+test('Java 设置显示标记与来源，缺少 Java 时下载后只在原服务端继续开服', async () => {
+  const {ctx,data,load,byId,streams,flush} = provisionPage();
+  const arm = {path:'/panel/java21',version:'21.0.4',major:21,arch:'arm64',source:'面板下载'};
+  const intel = {...arm,path:'/system/java21',arch:'x86_64',source:'本机'};
+  let status = {current:null,selected:'/missing',runtimes:[intel],required:21,override:false};
+  const calls = []; let starts = 0, jobs = 0, canStart = false;
+  ctx.panelRequest = async (url, options) => {
+    const path = url.slice('/api/provision/'.length), body = options.body && JSON.parse(options.body);
+    calls.push([path,body]);
+    if (path === 'java') return Response.json(status);
+    if (path === 'java/download') return Response.json({id:'j' + ++jobs});
+    if (path === 'java/select') { status.selected = body.path; return Response.json({ok:true}); }
+    if (path === 'cancel') return Response.json({ok:true});
+    throw Error(path);
+  };
+  ctx.postAction = async () => { starts++; if (!canStart) throw Error('需要 Java 21，请选择兼容的运行环境或下载'); return {message:'已受理'}; };
+  ctx.submitWorld = async (body,_button,_feedback,perform) => { try { await perform(body); return true; } catch { return false; } };
+  load('java'); byId('workspace').dataset.view = 'settings'; ctx.window.updateJavaView(); await flush();
+  const choice = byId('javaChoice');
+  assert.equal(choice.children.find(opt => opt.value === intel.path).disabled,true);
+  assert.ok(choice.children.some(opt => opt.value === 'download:21'));
+  const clickStart = () => ctx.window.startWithJava({action:'start-server',current:data.world.name},byId('start'));
+  await clickStart(); assert.equal(byId('javaTitle').textContent,'需要 Java 21'); assert.equal(byId('downloadJava').textContent,'下载 Java 21');
+  let work = byId('downloadJava').onclick(); await flush();
+  status.runtimes = [intel,arm]; canStart = true;
+  streams[0].send({id:'j1',status:'done',stage:'java'}); await work;
+  assert.equal(starts,2); assert.deepEqual(calls.find(([p]) => p === 'java/select'),['java/select',{path:arm.path}]);
+  canStart = false; await clickStart(); work = byId('downloadJava').onclick(); await flush();
+  ctx.pageInstance = '/switched';
+  streams[1].send({id:'j2',status:'done',stage:'java'}); await work;
+  assert.equal(starts,3); assert.match(byId('javaDownloadFeedback').textContent,/服务端已切换/);
+  await byId('cancelJava').onclick(); ctx.pageInstance = '/servers/old';
+  status = {...status,current:arm,override:true}; await byId('retryJava').onclick();
+  assert.match(byId('javaCurrent').textContent,/21\.0\.4 · 面板下载 · launch\.json/);
+  assert.equal(choice.value,'override'); assert.equal(choice.children.find(opt => opt.value === '').disabled,true);
+  choice.value = 'download:17'; await choice.onchange(); await flush();
+  streams[2].send({id:'j3',status:'done',stage:'java'}); await flush();
+  assert.equal(starts,3); assert.equal(byId('javaDialog').open,false);
+});
+
+test('进度推送断线后以原任务编号读取终态，不重复创建任务', async () => {
+  const {ctx,streams,byId} = provisionPage(), paths = [];
+  ctx.panelRequest = async url => {
+    paths.push(url);
+    return Response.json(url.endsWith('/create') ? {id:'lost'} : {id:'lost',status:'done',dir:'/test',stage:'config'});
+  };
+  const transfer = ctx.startProvisionTask('create',{},byId('progress'),['server','java','install','config'],() => {});
+  await new Promise(setImmediate); streams[0].onerror();
+  assert.equal((await transfer.done).dir,'/test'); assert.equal(streams[0].closed,true);
+  assert.deepEqual(paths,['/api/provision/create','/api/provision/job?id=lost']);
+});
+
+test('支持创建的未绑定面板优先展示新建，指定目录和较旧平台仍进入原接入流程', async () => {
+  for (const [canProvision,search,choose] of [[true,'',true],[true,'?setup=1&dir=/from-launcher',false],[false,'',false]]) {
+    const {ctx,byId,load} = page('paper'), posts = [];
+    Object.assign(ctx,{Headers,setPath() {},setDrawer() {},enableMotionAfterPaint() {}});
+    ctx.location.href = 'http://panel.invalid/' + search; ctx.location.origin = 'http://panel.invalid';
+    ctx.window.history = {replaceState() {}};
+    ctx.fetch = async (url,options) => {
+      if (url === '/api/instances') return Response.json({active:'',recent:[],initialDir:'/suggested',canProvision});
+      posts.push([url,options.headers.get('X-MC-Instance')]); return Response.json({ok:true});
+    };
+    byId('chooseInstance').hidden = byId('setupChoices').hidden = true;
+    load('instances'); await ctx.loadInstances();
+    assert.equal(byId('setupChoices').hidden,!choose); assert.equal(byId('chooseInstance').hidden,choose);
+    if (choose) {
+      assert.equal(byId('createSetup').hidden,false);
+      assert.match(web('index.html'),/id="setupChoices"[^>]*><button id="createSetup"[^>]*>新建服务端<\/button><button id="openSetup"/);
+      await ctx.panelRequest('/api/provision/validate',{method:'POST'});
+      assert.deepEqual(posts,[['/api/provision/validate','']]);
+    } else assert.equal(byId('instanceDir').value,search ? '/from-launcher' : '/suggested');
+  }
+});

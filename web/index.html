@@ -9,12 +9,16 @@
   <link rel="stylesheet" href="/dashboard.css">
   <link rel="stylesheet" href="/monitor.css">
   <link rel="stylesheet" href="/world.css">
+  <link rel="stylesheet" href="/provision.css">
   <script defer src="/format.js"></script>
   <script defer src="/console_tools.js"></script>
   <script defer src="/rank_editor.js"></script>
   <script defer src="/players.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/instances.js"></script>
+  <script defer src="/provision.js"></script>
+  <script defer src="/create_server.js"></script>
+  <script defer src="/java.js"></script>
   <script defer src="/world.js"></script>
   <script defer src="/config.js"></script>
   <script defer src="/workspace.js"></script>
@@ -69,14 +73,15 @@
 <button class="drawer-shade" id="drawerShade" type="button" aria-label="关闭导航" tabindex="-1"></button>
 <div class="instance-pop" id="instancePop" popover="manual" role="menu" aria-label="切换服务端">
   <ul id="recentInstances" role="none"></ul>
-  <button class="ghost" id="addInstance" role="menuitem" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg>接入新服务端</button>
+  <button class="ghost" id="addInstance" role="menuitem" type="button" aria-expanded="false" aria-controls="addInstanceChoices"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg><span id="addInstanceLabel">添加服务端</span></button>
+  <div id="addInstanceChoices" role="group" aria-label="添加服务端" hidden><button class="ghost" id="createFromMenu" role="menuitem" type="button" aria-haspopup="dialog">新建服务端</button><button class="ghost" id="attachFromMenu" role="menuitem" type="button">接入已有目录</button></div>
   <p id="instanceDraftWarning" class="hint" hidden>切换将清空未保存的输入</p>
   <p id="switchFeedback" class="field-error" role="status"></p>
 </div>
 <main id="instanceLanding" tabindex="-1">
   <section id="instanceDialog" class="setup-card" aria-labelledby="instanceTitle">
     <button id="closeInstance" class="ghost" type="button" hidden>取消</button>
-    <div class="server-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-server"></use></svg></div><h1 id="instanceTitle">接入服务端</h1>
+    <div class="server-mark"><svg class="ui-icon" aria-hidden="true"><use href="#i-server"></use></svg></div><h1 id="instanceTitle">添加服务端</h1>
     <div id="chooseInstance" hidden><form id="instancePathForm">
       <label for="instanceDir">服务端目录</label>
       <div class="instance-path"><input id="instanceDir" type="text" required autocomplete="off" spellcheck="false" placeholder="输入完整路径"><button id="browseInstance" type="button" hidden>选择文件夹</button></div>
@@ -92,7 +97,7 @@
       </div>
       <button id="selectInstance" type="submit" class="primary">确认接入</button>
     </form>
-    <button id="openSetup" type="button" class="primary" hidden>接入服务端</button>
+    <div id="setupChoices" hidden><button id="createSetup" type="button" class="primary" aria-haspopup="dialog">新建服务端</button><button id="openSetup" type="button">接入已有目录</button></div>
     <button id="savedSetup" class="ghost" type="button" aria-haspopup="menu" aria-controls="instancePop" hidden>选择已接入服务端</button>
     <button id="retryInstances" type="button" hidden>刷新</button>
     <p id="instanceFeedback" class="hint" role="status"></p>
@@ -600,6 +605,7 @@
 <div hidden><dt>启动入口</dt><dd id="bindingEntry"></dd></div>
 <div hidden><dt>整合包</dt><dd id="bindingPack"></dd></div>
 <div hidden><dt>整合包版本</dt><dd id="bindingPackVersion"></dd></div>
+<div class="wide" id="bindingJava" hidden><dt>Java</dt><dd class="java-setting"><span id="javaCurrent"></span><mc-select id="javaChoice" aria-label="选择服务端 Java" disabled></mc-select><button type="button" id="retryJava" hidden>重试</button></dd><p id="javaFeedback" class="hint" role="status"></p></div>
 <div class=wide><dt>服务端目录</dt><dd class="row"><button type="button" class="ghost copy-path" id="bindingDir">—</button><button type="button" class="ghost" id="revealBindingDir" aria-label="在访达中显示服务端目录" title="在访达中显示服务端目录" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-folder"></use></svg></button></dd></div>
 </dl><label class="world-switch"><span>崩溃后自动重启</span><input type="checkbox" role="switch" id="autoRestart" checked disabled></label><p class="hint" id="bindingWorldReason" hidden></p><details id="capabilityGuide"><summary>功能支持</summary><div class="disclosure-body"><dl id="featureSupport"></dl></div></details>
     <button type="button" id="removeInstance" class="ghost danger-text" aria-haspopup="dialog" aria-controls="confirmDialog" hidden disabled>从面板移除</button>
@@ -661,6 +667,42 @@
 <section class="card"><div class="card-head"><h2>关于</h2></div>
 <dl class="about-data"><div><dt>面板版本</dt><dd class="panel-version">—</dd></div><div><dt>数据位置</dt><dd><button type="button" class="ghost copy-path" id="dataLocation">—</button></dd></div></dl></section>
 </section></div></main>
+<dialog id="createDialog" class="provision-dialog" closedby="any" aria-labelledby="createTitle">
+  <div class="card-head"><h2 id="createTitle">新建服务端</h2><button id="closeCreate" class="ghost" type="button" aria-label="关闭新建服务端窗口">关闭</button></div>
+  <ol id="createSteps" class="provision-steps" aria-label="创建步骤">
+    <li><button type="button">类型</button></li><li><button type="button">版本</button></li><li><button type="button">名称与位置</button></li><li><button type="button">EULA</button></li><li><button type="button">创建</button></li>
+  </ol>
+  <form id="createForm" novalidate>
+    <fieldset id="createType"><legend>服务端类型</legend><div class="provision-types">
+      <label><input type="radio" name="serverType" value="paper" checked><span><strong>Paper（插件服）</strong><small>可安装 Bukkit 和 Paper 插件，原版客户端即可加入。</small></span></label>
+      <label><input type="radio" name="serverType" value="fabric"><span><strong>Fabric（轻量模组）</strong><small>适合使用 Fabric 模组的服务端和整合包。</small></span></label>
+      <label><input type="radio" name="serverType" value="neoforge"><span><strong>NeoForge（模组）</strong><small>用于需要 NeoForge 加载器的模组和整合包。</small></span></label>
+      <label><input type="radio" name="serverType" value="vanilla"><span><strong>原版</strong><small>直接运行 Mojang 发布的服务端。</small></span></label>
+    </div></fieldset>
+    <section id="createVersionPane" class="provision-fields" aria-label="版本" tabindex="-1" hidden>
+      <label>游戏版本<mc-select id="createVersion" aria-label="游戏正式版"></mc-select></label>
+      <details id="createMore" hidden><summary>更多选项</summary><div class="disclosure-body"><label>加载器版本<mc-select id="createLoader" aria-label="加载器版本"></mc-select></label></div></details>
+    </section>
+    <section id="createLocationPane" class="provision-fields" aria-label="名称与位置" tabindex="-1" hidden>
+      <label>服名<input id="createName" value="我的服务器" required autocomplete="off"></label>
+      <div><label for="createParent">位置</label><div class="instance-path"><input id="createParent" required autocomplete="off" spellcheck="false" placeholder="输入父目录的完整路径" aria-describedby="createTarget"><button id="browseCreate" type="button">选择文件夹</button></div><small class="muted" id="createTarget"></small></div>
+      <div><div class="provision-memory"><label id="createMemoryLabel" for="createMemory">内存</label><output id="createMemoryValue" for="createMemory"></output></div><button id="createMemory" type="button" aria-labelledby="createMemoryLabel" aria-describedby="createMemoryLimit"></button><small class="muted" id="createMemoryLimit"></small></div>
+      <label>端口<input id="createPort" type="number" min="1" max="65535" step="1" required inputmode="numeric"></label>
+    </section>
+    <section id="createEulaPane" aria-label="Minecraft EULA" tabindex="-1" hidden>
+      <dl class="provision-summary" id="createSummary"></dl>
+      <label class="provision-agree"><input id="createEula" type="checkbox"><span>我已阅读并同意 <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener noreferrer">Minecraft EULA</a></span></label>
+    </section>
+    <div id="createProgress" tabindex="-1" hidden></div>
+    <p id="createFeedback" class="hint" role="status"></p>
+    <div class="row provision-footer"><button id="createBack" type="button" hidden>上一步</button><button id="cancelCreate" type="button" hidden>取消创建</button><button id="retryCreate" type="button" hidden>重试</button><button id="createNext" type="submit" class="primary">下一步</button></div>
+  </form>
+</dialog>
+<dialog id="javaDialog" class="provision-dialog" closedby="any" aria-labelledby="javaTitle" aria-describedby="javaMessage">
+  <div class="card-head"><h2 id="javaTitle">下载 Java</h2></div>
+  <p id="javaMessage"></p><div id="javaProgress" hidden></div><p id="javaDownloadFeedback" class="hint" role="status"></p>
+  <div class="row provision-footer"><button id="cancelJava" type="button">取消</button><button id="downloadJava" type="button" class="primary">下载 Java</button></div>
+</dialog>
 <dialog id="instanceChanged" class="instance-dialog" aria-labelledby="changedTitle" aria-describedby="changedHint">
   <h2 id="changedTitle">服务端已在其他窗口切换</h2>
   <p class="hint" id="changedHint">本页显示的是旧服务端。刷新将载入当前服务端，并清空本页未保存的输入。</p>

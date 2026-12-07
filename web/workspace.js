@@ -204,6 +204,7 @@ function showView(focus = false) {
     window.updateMonitorView?.();
     window.updatePlayerHistory?.();
     window.updateRoutesView?.();
+    window.updateJavaView?.();
   }
   groups.forEach(slide);
   if (focus && view === 'settings' && params.get('section') === 'routes') byId('routeSettings').scrollIntoView({block:'start'});

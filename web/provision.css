@@ -1,0 +1,48 @@
+#addInstanceChoices { padding-inline-start:16px; }
+#addInstanceChoices button { width:100%; justify-content:flex-start; }
+#setupChoices,.java-setting { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.java-setting mc-select { max-width:100%; }
+.provision-dialog { overscroll-behavior:contain; }
+.provision-dialog .card-head { margin-bottom:20px; }
+.provision-steps { display:flex; gap:4px; margin-bottom:24px; list-style:none; }
+.provision-steps li { flex:1; min-width:0; }
+.provision-steps li:nth-child(3) { flex:1.8; }
+.provision-steps button { flex-direction:column; gap:4px; width:100%; min-height:40px; padding:0 2px; font-size:12px; background:transparent; border:0; color:var(--muted); }
+.provision-steps button:disabled { opacity:1; }
+.provision-steps button::before { content:""; width:8px; height:8px; border-radius:50%; border:1px solid var(--muted); }
+.provision-steps button[data-complete]::before { background:var(--muted); }
+.provision-steps [aria-current=step] { font-weight:600; color:var(--accent); }
+.provision-steps [aria-current=step]::before { border-color:var(--accent); background:var(--accent); outline:2px solid var(--accent-soft); outline-offset:2px; }
+.provision-fields,.provision-types { display:grid; gap:12px; }
+.provision-types { gap:4px; }
+#createType legend { font-weight:600; margin-bottom:8px; }
+.provision-types label { display:flex; align-items:center; gap:12px; padding:8px 12px; border:1px solid transparent; border-radius:8px; cursor:pointer; }
+.provision-types label:has(:checked) { border-color:var(--line); background:var(--accent-soft); }
+.provision-types input,.provision-agree input { flex:none; margin:0; }
+.provision-types span { display:grid; gap:2px; }
+.provision-types strong { color:var(--ink); }
+.provision-dialog .instance-path { margin-bottom:4px; }
+.provision-memory { display:flex; justify-content:space-between; align-items:center; }
+.provision-memory output { color:var(--ink); font-weight:500; }
+#createMore .disclosure-body { padding-top:8px; }
+.provision-summary { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 16px; padding-bottom:16px; }
+.provision-summary dt { color:var(--muted); }
+.provision-dialog :is(dd,small,p),.java-setting span { overflow-wrap:anywhere; }
+.provision-dialog .provision-agree { display:flex; align-items:center; gap:8px; min-height:40px; color:var(--ink); }
+.provision-footer { justify-content:flex-end; gap:8px; margin-top:20px; flex-wrap:wrap; }
+.provision-footer #createBack { margin-inline-end:auto; }
+.provision-stages { list-style:none; display:grid; gap:8px; }
+.provision-stages li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; padding:8px 0; }
+.provision-stages li + li { border-top:1px solid var(--line); }
+.provision-stages small { color:var(--muted); text-align:end; }
+.provision-stages [aria-current=step] strong { color:var(--accent); }
+.provision-stages progress { grid-column:1/-1; width:100%; height:4px; border:0; border-radius:4px; overflow:hidden; color:var(--accent); accent-color:var(--accent); appearance:none; background:var(--line); }
+.provision-stages progress::-webkit-progress-bar { background:var(--line); }
+.provision-stages progress::-webkit-progress-value { background:var(--accent); }
+.provision-stages progress::-moz-progress-bar { background:var(--accent); }
+@media (hover:hover) {
+  .provision-types label:hover { background:var(--surface-2); }
+}
+@media (pointer:coarse) {
+  .provision-dialog :is(button,.provision-agree),#setupChoices button,#addInstanceChoices button { min-height:44px; }
+}
