@@ -387,7 +387,7 @@ func (m *instanceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		b := object{"pid": os.Getpid(), "canQuit": ok, "game": m.active}
 		if s != nil {
-			b["database"], b["backups"], b["gamePort"] = s.database, s.backupDir, s.gamePort
+			b["database"], b["backups"], b["gamePort"] = s.database, s.backupDir, s.runtimeGamePort()
 		}
 		panelJSON(w, 200, b)
 		return

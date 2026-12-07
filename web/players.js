@@ -62,6 +62,8 @@ function showPlayersView(view, params) {
   byId('onlineCard').hidden = tab !== 'online' || Boolean(player);
   byId('activityCard').hidden = tab !== 'activity' && tab !== 'disconnects';
   byId('adminCard').hidden = tab !== 'permissions';
+  byId('listPanel').hidden = tab !== 'lists';
+  if (tab === 'lists') showGameLists(params.get('list'));
   byId('playerActivity').hidden = tab !== 'activity';
   byId('disconnectList').hidden = tab !== 'disconnects';
   network.hidden = !player;

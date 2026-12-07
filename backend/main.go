@@ -339,6 +339,9 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 
 func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p.serveConfig(w, r) {
+			return
+		}
 		h := w.Header()
 		send := func(code int, kind string, data []byte) { sendPanelResponse(w, code, kind, data) }
 		respond := func(code int, v any) { panelJSON(w, code, v) }
@@ -397,7 +400,7 @@ func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 			return
 		}
 		if path == "/api/binding" {
-			respond(200, object{"game": p.game, "database": p.database, "backups": p.pointDir(), "gamePort": p.gamePort, "pid": os.Getpid(), "canQuit": !p.busy() && !p.plan.pending() && !p.backupPlan.pending()})
+			respond(200, object{"game": p.game, "database": p.database, "backups": p.pointDir(), "gamePort": p.runtimeGamePort(), "pid": os.Getpid(), "canQuit": !p.busy() && !p.plan.pending() && !p.backupPlan.pending()})
 			return
 		}
 		if path == "/api/routes" {

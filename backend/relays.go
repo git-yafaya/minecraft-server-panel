@@ -134,6 +134,6 @@ func (p *panel) localRelays(force bool) relaySnapshot {
 		var ex *exec.ExitError
 		socketsOK = e == nil || (errors.As(e, &ex) && ex.ExitCode() == 1 && len(ex.Stderr) == 0)
 	}
-	p.relays = classifyRelays(processes, sockets, processOK, socketsOK, p.gamePort)
+	p.relays = classifyRelays(processes, sockets, processOK, socketsOK, p.runtimeGamePort())
 	return p.relays
 }

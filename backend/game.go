@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
@@ -40,10 +41,16 @@ type gameControl interface {
 	Launch(string) error
 	Send(string) error
 }
+type gameEndpoint struct {
+	address string
+	query   bool
+}
+
 type localGame struct {
-	bedrockMu  sync.Mutex
-	tryRakNet  bool
-	worldProbe struct {
+	activeEndpoint atomic.Pointer[gameEndpoint]
+	bedrockMu      sync.Mutex
+	tryRakNet      bool
+	worldProbe     struct {
 		sync.Mutex
 		path    string
 		checked time.Time
@@ -174,6 +181,38 @@ func (g *localGame) currentHolder() (string, error) {
 	return g.Holder(filepath.Join(g.root, settings["name"]))
 }
 func (g *localGame) worldPID() string { pid, _ := g.currentHolder(); return pid }
+func (g *localGame) endpoint() gameEndpoint {
+	if ep := g.activeEndpoint.Load(); ep != nil {
+		return *ep
+	}
+	return gameEndpoint{g.address, g.query}
+}
+
+func (g *localGame) loadConfiguredEndpoint() error {
+	if g.edition != "java" && g.edition != "bedrock" {
+		return nil
+	}
+	props, err := (&panel{game: g.root, control: g}).serverProperties()
+	if err != nil {
+		return err
+	}
+	address, err := configuredGameAddress(props, g.edition)
+	if err != nil {
+		return err
+	}
+	query := g.edition == "java" && exists(filepath.Join(g.root, "server.properties")) && !strings.EqualFold(props["enable-status"], "false")
+	g.activeEndpoint.Store(&gameEndpoint{address, query})
+	return nil
+}
+
+func (p *panel) runtimeGamePort() string {
+	if g, ok := p.control.(*localGame); ok {
+		_, port, _ := net.SplitHostPort(g.endpoint().address)
+		return port
+	}
+	return p.gamePort
+}
+
 func (g *localGame) Status() gameStatus {
 	status := gameStatus{Names: []string{}}
 	r, err := g.managed("")
@@ -202,11 +241,12 @@ func (g *localGame) Status() gameStatus {
 			return pong
 		}
 	}
-	if !g.query {
+	ep := g.endpoint()
+	if !ep.query {
 		status.Online = status.Managed
 		return status
 	}
-	reply, _, err := queryGame(g.address, false)
+	reply, _, err := queryGame(ep.address, false)
 	if err != nil || reply.Players == nil && reply.Version.Name == "" && len(reply.Description) == 0 {
 		return status
 	}
@@ -223,7 +263,7 @@ func (g *localGame) Status() gameStatus {
 	return status
 }
 func (g *localGame) listens(pid string) bool {
-	_, port, _ := net.SplitHostPort(g.address)
+	_, port, _ := net.SplitHostPort(g.endpoint().address)
 	if runtime.GOOS == "darwin" {
 		out, err := run("", 2*time.Second, "/usr/sbin/lsof", "-nP", "-a", "-p", pid, "-iTCP:"+port, "-sTCP:LISTEN", "-t")
 		return err == nil && strings.TrimSpace(out) == pid
@@ -360,6 +400,9 @@ func (g *localGame) Launch(game string) error {
 	}
 	if live {
 		return errors.New("当前服务端已有控制台会话")
+	}
+	if err = g.loadConfiguredEndpoint(); err != nil {
+		return err
 	}
 	if err = g.checkBeforeLaunch(); err != nil {
 		return err

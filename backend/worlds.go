@@ -52,37 +52,6 @@ func (p *panel) folder(expected string) (string, error) {
 	_, err := requireFolder(folder)
 	return folder, err
 }
-func (p *panel) properties(updates map[string]string) error {
-	path := filepath.Join(p.game, "server.properties")
-	data, e := os.ReadFile(path)
-	if e != nil {
-		return e
-	}
-	text := string(data)
-	for key, val := range updates {
-		pattern := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `=[^\r\n]*`)
-		matches := pattern.FindAllStringIndex(text, 2)
-		switch len(matches) {
-		case 0:
-			if key != "allow-flight" {
-				return invalid("配置项缺失：" + key)
-			}
-			if !strings.HasSuffix(text, "\n") {
-				text += "\n"
-			}
-			text += key + "=" + val + "\n"
-		case 1:
-			i := matches[0]
-			text = text[:i[0]] + key + "=" + val + text[i[1]:]
-		default:
-			return invalid("配置项重复：" + key)
-		}
-	}
-	if text == string(data) {
-		return nil
-	}
-	return atomicWrite(path, []byte(text))
-}
 
 var heapLine = regexp.MustCompile(`^([ \t]*)-Xm([sx])(\d+)([MmGg])([ \t]*(?:#[^\r\n]*)?)(\r?)$`)
 

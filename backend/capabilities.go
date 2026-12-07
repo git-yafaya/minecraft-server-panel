@@ -8,6 +8,7 @@ import (
 )
 
 type serverCapabilities struct {
+	Properties    bool `json:"properties"`
 	Players       bool `json:"players"`
 	PlayerNetwork bool `json:"playerNetwork"`
 	Worlds        bool `json:"worlds"`
@@ -85,15 +86,20 @@ func (p *panel) compatibilityFor(settings map[string]string, build serverBuild) 
 	c := serverCompatibility{Edition: p.serverEdition()}
 	if g, ok := p.control.(*localGame); ok {
 		c.Entry = g.entry
-		c.Capabilities.Players = g.query
+		c.Capabilities.Players = g.endpoint().query
 	} else {
 		c.Capabilities.Players = true
+	}
+	a := &c.Capabilities
+	if c.Edition == "java" || c.Edition == "bedrock" {
+		if info, err := os.Lstat(filepath.Join(p.game, "server.properties")); err == nil {
+			a.Properties = info.Mode().IsRegular()
+		}
 	}
 	if c.Edition != "java" {
 		c.WorldReason = "当前服务端使用独立存档格式"
 		return c
 	}
-	a := &c.Capabilities
 	c.WorldReason = p.worldLayout(settings["name"])
 	if local, ok := p.control.(*localGame); ok && runtime.GOOS == "windows" && c.WorldReason == "" {
 		c.WorldReason = local.observedWorldLock(filepath.Join(p.game, settings["name"]))

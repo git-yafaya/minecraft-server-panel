@@ -24,7 +24,6 @@ function drawOps(ops, ranks, world) {
   const canRank = hasCapability('ranks');
   byId('newRank').type = canRank ? 'submit' : 'button';
   byId('newRank').disabled = rankBusy || !canRank || !ranks.ready;
-  byId('grantOp').disabled = rankBusy || byId('grantOp').hasAttribute('aria-busy');
   const status = !connected ? '面板连接中断' : !canRank ? '指令授权需要 FTB Ranks'
     : ranks.ready ? 'FTB Ranks 已连接' : panelData.game.online ? '等待权限桥接同步' : '游戏服离线';
   setText('rankStatus', status);
@@ -59,10 +58,8 @@ function drawOps(ops, ranks, world) {
     revoke.dataset.blocked = String(Boolean(commands) && !canRank);
     revoke.disabled = rankBusy || (Boolean(commands) && !canRank);
     revoke.setAttribute('aria-label', '撤销 ' + name + ' 的管理员权限');
-    revoke.onclick = async () => {
-      if (commands) { openRankEditor(uuid, true); return; }
-      if (await confirmAction('撤销 OP 权限？', name + ' 将失去 OP 权限。', '撤销 OP', {danger:true})) submit({action:'deop', name}, revoke);
-    };
+    revoke.hidden = !commands;
+    revoke.onclick = () => openRankEditor(uuid, true);
     row.append(label, edit, revoke);
     rows.push(row);
   }
@@ -156,7 +153,7 @@ function setupRankEditor() {
   };
   byId('opForm').onsubmit = event => {
     event.preventDefault();
-    if (!hasCapability('ranks')) { byId('grantOp').click(); return; }
+    if (!hasCapability('ranks')) return;
     if (byId('newRank').disabled) return;
     const name = byId('opName').value.trim();
     const matches = Object.entries(rankState?.profiles || {}).filter(([, n]) => n.toLowerCase() === name.toLowerCase());

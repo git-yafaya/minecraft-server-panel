@@ -197,15 +197,24 @@ func bindSelected(root, override, selected string) (*localGame, error) {
 		}
 		return g, nil
 	}
+	g.address, err = configuredGameAddress(props, c.Edition)
+	if err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+func configuredGameAddress(props map[string]string, edition string) (string, error) {
 	port := 25565
-	if c.Edition == "bedrock" {
+	if edition == "bedrock" {
 		port = 19132
 	}
 	if value, ok := props["server-port"]; ok {
-		port, err = strconv.Atoi(value)
-		if err != nil || port < 1 || port > 65535 {
-			return nil, errors.New("server.properties 中的 server-port 须为 1–65535")
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > 65535 {
+			return "", errors.New("server.properties 中的 server-port 须为 1–65535")
 		}
+		port = n
 	}
 	host := props["server-ip"]
 	switch host {
@@ -216,11 +225,10 @@ func bindSelected(root, override, selected string) (*localGame, error) {
 	default:
 		ip := net.ParseIP(host)
 		if ip == nil || !localGameIP(ip) {
-			return nil, errors.New("server-ip 需要留空或指定本机 IP")
+			return "", errors.New("server-ip 需要留空或指定本机 IP")
 		}
 	}
-	g.address = net.JoinHostPort(host, strconv.Itoa(port))
-	return g, nil
+	return net.JoinHostPort(host, strconv.Itoa(port)), nil
 }
 
 func localGameIP(ip net.IP) bool {

@@ -82,3 +82,16 @@
   .world-savebar { flex-wrap: wrap; }
   .world-savebar .row { margin-inline-start: auto; }
 }
+
+.config-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.config-grid label:has(textarea) { grid-column: 1 / -1; }
+.config-grid textarea { width: 100%; min-height: 48px; resize: vertical; }
+.config-grid input[readonly], .config-grid small { color: var(--muted); }
+.config-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 24px; }
+.config-switches .world-switch { border-top: 1px solid var(--line); padding-block: 8px; }
+#propertyExtras { margin-top: 12px; }
+#propertyRulesLink { justify-self: start; }
+.config-list-scroll { overflow: auto; }
+#gameList { width: 100%; }
+#gameList td { overflow-wrap: anywhere; }
+#gameList button { white-space: nowrap; }

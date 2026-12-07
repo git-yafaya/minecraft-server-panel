@@ -211,6 +211,7 @@ async function poll() {
     }
     drawActivity();
     drawDashboard(data, entries);
+    window.paintListControls?.();
     cursor = log.cursor;
   } catch (error) {
     if (revision !== actionRevision || !hasPanelInstance()) return;
@@ -223,8 +224,9 @@ async function poll() {
     setText('connectionIssue', '暂时无法读取服务端状态，将自动重试。' + (error instanceof TypeError || error instanceof SyntaxError ? '' : error.message));
     byId('status').classList.remove('up','busy');
     drawDashboard(null, entries);
+    window.paintListControls?.();
     paintWorldControls();
-    byId('newRank').disabled = byId('grantOp').disabled = true;
+    byId('newRank').disabled = true;
     if (rankState) drawOps(rankOps, {...rankState, ready:false, message:'面板连接中断'}, {name:rankWorld, busy:true});
   } finally {
     polling = false;
@@ -500,12 +502,6 @@ command.onkeydown = event => {
   showPlayerPicker();
 };
 setupRankEditor();
-byId('grantOp').onclick = async event => {
-  const button = event.currentTarget, field = byId('opName'), name = field.value.trim();
-  if (!name || !field.reportValidity()) { field.focus(); return; }
-  if (await confirmAction('授予完整 OP 权限？', name + ' 将能使用完整的管理员指令。', '授予 OP', {danger:true}) &&
-      await submit({action:'op',name},button) && field.value.trim() === name) field.value = '';
-};
 function applyLogFilter() {
   clearTimeout(searchTimer);
   window.syncConsoleLevel?.();

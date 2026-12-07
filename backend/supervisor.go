@@ -135,18 +135,22 @@ func (g *localGame) checkBeforeLaunch() error {
 	return g.checkGamePort()
 }
 func (g *localGame) checkGamePort() error {
-	if g.address == "" {
+	return availableGamePort(g.edition, g.endpoint().address)
+}
+
+func availableGamePort(edition, address string) error {
+	if address == "" {
 		return nil
 	}
 	var listener io.Closer
 	var err error
-	if g.edition == "bedrock" {
-		listener, err = net.ListenPacket("udp", g.address)
+	if edition == "bedrock" {
+		listener, err = net.ListenPacket("udp", address)
 	} else {
-		listener, err = net.Listen("tcp", g.address)
+		listener, err = net.Listen("tcp", address)
 	}
 	if err != nil {
-		return fmt.Errorf("游戏地址 %s 无法绑定，请检查是否已有服务：%w", g.address, err)
+		return fmt.Errorf("游戏地址 %s 无法绑定，请检查是否已有服务：%w", address, err)
 	}
 	return listener.Close()
 }

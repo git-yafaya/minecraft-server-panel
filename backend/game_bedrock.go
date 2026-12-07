@@ -88,7 +88,7 @@ func (g *localGame) bedrockStatus() (gameStatus, bool) {
 	if g.tryRakNet {
 		probe = raknetStatus
 	}
-	status, ok := probe(g.address)
+	status, ok := probe(g.endpoint().address)
 	// 每次观测只发一次查询。已验证的协议沿用，启动中或传输发生变化时下轮再试另一种。
 	if !ok {
 		g.tryRakNet = !g.tryRakNet

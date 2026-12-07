@@ -33,7 +33,10 @@ function changedWorldKeys() {
   return Object.keys(worldDraft.base).filter(key => worldFieldValue(key) !== worldDraft.base[key]);
 }
 
-function hasWorldDraft() { return changedWorldKeys().length > 0; }
+function hasGenericProperties() {
+  return typeof profile !== 'undefined' && ['java','bedrock'].includes(profile?.edition) && profile.capabilities?.properties === true;
+}
+function hasWorldDraft() { return changedWorldKeys().length > 0 || byId('propertyPanel')?.dataset?.dirty === 'true'; }
 
 function beforeDraftUnload(event) { event.preventDefault(); event.returnValue = ''; }
 
@@ -50,7 +53,7 @@ function worldSource(world) {
     for (const key of worldSwitches) if (typeof world.rules[key] === 'boolean') data[key] = String(world.rules[key]);
   }
   if (hasCapability('startup')) {
-    if (world.view && world.simulation) {
+    if (!hasGenericProperties() && world.view && world.simulation) {
       data.viewDistance = String(world.view);
       data.simulationDistance = String(world.simulation);
     }
@@ -125,7 +128,7 @@ function paintWorldDraft() {
   setText('worldDraftStatus', hint);
   byId('discardWorld').disabled = Boolean(pendingWorld);
   save.disabled = !dirty || stale || unavailable || !connected || Boolean(pendingWorld || world.busy) ||
-    needsStartup && (!validHeap || !byId('viewDistance').validity.valid || !byId('simulationDistance').validity.valid);
+    needsStartup && (!validHeap || !hasGenericProperties() && (!byId('viewDistance').validity.valid || !byId('simulationDistance').validity.valid));
   syncUnloadGuard();
 }
 
@@ -156,6 +159,9 @@ function drawWorldPage({world, game, chunky}) {
   const heapHint = !connected ? liveHint : !world.heap ? '未读到 user_jvm_args.txt 中的初始和最大堆内存。' : startupHint;
   worldFieldset('heapFields','heapStatus',heapHint,busy || stale);
   worldFieldset('distances','distanceStatus',startupHint,busy || stale);
+  byId('worldDistanceCard').hidden = hasGenericProperties();
+  if (hasGenericProperties()) byId('distances').disabled = true;
+  paintPropertyPanel();
   worldMessage('heapHint', world.hostMiB > 0 ? '本机 ' + (world.hostMiB / 1024).toLocaleString('zh-CN', {maximumFractionDigits:2}) + ' GiB' : '');
   const newWorld = byId('newWorld');
   newWorld.hidden = Boolean(liveHint) || !hasCapability('worlds');
@@ -166,7 +172,7 @@ function drawWorldPage({world, game, chunky}) {
 }
 
 function startupRequest(world, game) {
-  const body = {action:'save-distances',current:world.name,view:byId('viewDistance').valueAsNumber,simulation:byId('simulationDistance').valueAsNumber};
+  const body = {action:'save-distances',current:world.name,view:hasGenericProperties() ? Number(world.view) : byId('viewDistance').valueAsNumber,simulation:hasGenericProperties() ? Number(world.simulation) : byId('simulationDistance').valueAsNumber};
   if (world.heap) Object.assign(body, {action:'save-startup',fromOffline:!game.processActive,heap:{
     initialMiB:Number(worldFieldValue('heapInitial')), maxMiB:Number(worldFieldValue('heapMax'))
   }});

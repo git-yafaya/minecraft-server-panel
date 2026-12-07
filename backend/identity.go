@@ -13,7 +13,6 @@ import (
 	"unicode/utf16"
 )
 
-var publicProperty = regexp.MustCompile(`^(motd|server-name|tick-distance|level-name|view-distance|simulation-distance|server-port|server-ip|enable-status|online-mode)(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+|$)(.*)$`)
 var propertyEscape = regexp.MustCompile(`(?:\\u[0-9a-fA-F]{4})+|\\.`)
 var gameStyle = regexp.MustCompile(`(?i)§[0-9a-fk-orx]`)
 var motdVersionSuffix = regexp.MustCompile(`(?i)\s*[|｜]\s*minecraft(?: java)?\s+\d[\w.+-]*\s*$`)
@@ -43,30 +42,26 @@ func unescapeProperty(s string) string {
 }
 
 func (p *panel) serverProperties() (map[string]string, error) {
-	b, err := os.ReadFile(filepath.Join(p.game, "server.properties"))
+	root, err := configRoot(p.game)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	raw, err := readConfigFile(root, "server.properties")
 	if os.IsNotExist(err) {
 		return map[string]string{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	doc, err := p.readPropertyFormat(raw)
+	if err != nil {
+		return nil, err
+	}
 	props := map[string]string{}
-	var pending string
-	var continued bool
-	for raw := range strings.SplitSeq(string(b)+"\n", "\n") {
-		line := strings.TrimLeft(strings.TrimSuffix(raw, "\r"), " \t\f")
-		if !continued && (strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!")) {
-			continue
-		}
-		line = pending + line
-		continued = (len(line)-len(strings.TrimRight(line, `\`)))%2 != 0
-		if continued {
-			pending = line[:len(line)-1]
-			continue
-		}
-		pending = ""
-		if m := publicProperty.FindStringSubmatch(line); m != nil {
-			props[m[1]] = unescapeProperty(m[2])
+	for _, key := range []string{"motd", "server-name", "tick-distance", "level-name", "view-distance", "simulation-distance", "server-port", "server-ip", "enable-status", "online-mode"} {
+		if value, ok := doc.values[key]; ok {
+			props[key] = value
 		}
 	}
 	return props, nil
