@@ -1,15 +1,22 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"path/filepath"
-
-	"mc-panel/web"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	"mc-panel/web"
 )
 
 func sendPanelResponse(w http.ResponseWriter, code int, kind string, data []byte) {
@@ -72,28 +79,71 @@ func panelBody(w http.ResponseWriter, r *http.Request) (object, bool) {
 	return b, true
 }
 
-func serveAsset(w http.ResponseWriter, path string) bool {
-	asset := strings.TrimPrefix(path, "/")
-	if path == "/" {
-		asset = "index.html"
-	}
-	// 自检模板只通过实例导出，公开页面资源均在嵌入目录顶层。
-	if strings.Contains(asset, "/") || asset == "joincheck.js" || asset != "favicon.png" && asset != "index.html" && !strings.HasSuffix(asset, ".js") && !strings.HasSuffix(asset, ".css") {
-		return false
-	}
-	data, err := web.Assets.ReadFile(asset)
+type panelAsset struct {
+	data    []byte
+	version string
+}
+
+// 哈希针对实际返回的字节，包括下拉组件引用的样式版本。
+func assetVersion(data []byte) string {
+	return fmt.Sprintf("%s-%x", panelVersion, sha256.Sum256(data))
+}
+
+var panelAssets = sync.OnceValue(func() map[string]panelAsset {
+	return buildPanelAssets(web.Assets)
+})
+
+func buildPanelAssets(source fs.FS) map[string]panelAsset {
+	files, err := fs.ReadDir(source, ".")
 	if err != nil {
+		panic(err)
+	}
+	assets := make(map[string]panelAsset)
+	for _, file := range files {
+		name := file.Name()
+		if file.IsDir() || name == "joincheck.js" || name == "joincheck.html" {
+			continue
+		}
+		data, err := fs.ReadFile(source, name)
+		if err != nil {
+			panic(err)
+		}
+		assets[name] = panelAsset{data, assetVersion(data)}
+	}
+	reference := regexp.MustCompile(`(?:href|src)="/([a-zA-Z0-9_.-]+\.(?:js|css|png))"`)
+	for _, name := range []string{"controls.js", "index.html"} {
+		data := reference.ReplaceAllFunc(assets[name].data, func(ref []byte) []byte {
+			target := string(reference.FindSubmatch(ref)[1])
+			asset, ok := assets[target]
+			if !ok {
+				panic("缺少嵌入资源 " + target)
+			}
+			return []byte(string(ref[:len(ref)-1]) + "?v=" + asset.version + "\"")
+		})
+		assets[name] = panelAsset{data, assetVersion(data)}
+	}
+	return assets
+}
+
+func serveAsset(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
-	kind := "text/javascript"
-	switch filepath.Ext(asset) {
-	case ".png":
-		kind = "image/png"
-	case ".html":
-		kind = "text/html"
-	case ".css":
-		kind = "text/css"
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	if name == "" {
+		name = "index.html"
 	}
-	sendPanelResponse(w, 200, kind, data)
+	asset, ok := panelAssets()[name]
+	if !ok {
+		return false
+	}
+	cache := "no-cache"
+	if name != "index.html" && r.URL.Query().Get("v") == asset.version {
+		cache = "public, max-age=31536000, immutable"
+	}
+	w.Header().Set("Cache-Control", cache)
+	w.Header().Set("ETag", strconv.Quote(asset.version))
+	w.Header().Set("Content-Type", mime.TypeByExtension(filepath.Ext(name)))
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.data))
 	return true
 }

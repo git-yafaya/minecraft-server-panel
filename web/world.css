@@ -95,3 +95,14 @@
 #gameList { width: 100%; }
 #gameList td { overflow-wrap: anywhere; }
 #gameList button { white-space: nowrap; }
+#gameList td:last-child { text-align: end; width: 1%; }
+@media (max-width: 560px) {
+  #gameList thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+  #gameList,#gameList tbody { display:block; }
+  #gameList tr { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:8px 0; }
+  #gameList tr+tr { border-top:1px solid var(--line); }
+  #gameList td { border:0; height:auto; padding:0; min-width:0; }
+  #gameList td[data-label] { color:var(--muted); }
+  #gameList td[data-label]::before { content:attr(data-label) " "; font-size:12px; }
+  #gameList td:last-child { width:auto; margin-inline-start:auto; }
+}

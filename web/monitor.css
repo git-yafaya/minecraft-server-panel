@@ -10,6 +10,8 @@
 .monitor-table th[scope=row],.monitor-table td { overflow-wrap:anywhere; }
 .monitor-table td.empty,.player-events .empty,#ops .empty { padding-block:20px; text-align:start; }
 .player-table tbody th { font-weight:500; }
+.player-identity { display:inline-flex; align-items:center; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.player-identity .dash-avatar { flex:none; }
 .player-table td:not(:last-child) { color:var(--muted); }
 .player-table :is(th,td):last-child:not([colspan]) { width:36px; text-align:end; }
 .player-more { width:32px; min-height:32px; padding:0; }

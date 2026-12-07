@@ -36,6 +36,7 @@ type addonInfo struct {
 	Dependencies []string `json:"dependencies"`
 	Homepage     string   `json:"homepage"`
 	Source       string   `json:"source"`
+	Issues       string   `json:"issues,omitempty"`
 	SHA1         string   `json:"sha1"`
 	Warning      string   `json:"warning"`
 	iconPath     string
@@ -181,13 +182,15 @@ func (a *addonInfo) readJSONMeta(data []byte, quilt bool) error {
 	a.Description, a.iconPath = str(metadata["description"]), addonIconPath(metadata["icon"])
 	contact, _ := metadata["contact"].(object)
 	a.Homepage, a.Source = addonURL(str(contact["homepage"])), addonURL(str(contact["sources"]))
+	a.Issues = addonURL(str(contact["issues"]))
 	return nil
 }
 
 func (a *addonInfo) readTOMLMeta(data []byte, manifest *zip.File) error {
 	var doc struct {
-		ClientSideOnly bool
-		Mods           []struct {
+		ClientSideOnly  bool
+		IssueTrackerURL string
+		Mods            []struct {
 			ModID, DisplayName, Version, Description, Authors, LogoFile, DisplayURL, SourceURL string
 		}
 		Dependencies map[string][]struct {
@@ -205,6 +208,7 @@ func (a *addonInfo) readTOMLMeta(data []byte, manifest *zip.File) error {
 	mod := doc.Mods[0]
 	a.ID, a.Name, a.Version, a.Description = mod.ModID, mod.DisplayName, mod.Version, mod.Description
 	a.Homepage, a.iconPath = addonURL(mod.DisplayURL), mod.LogoFile
+	a.Issues = addonURL(doc.IssueTrackerURL)
 	props := doc.ModProperties[mod.ModID]
 	a.Source = addonURL(cmp.Or(mod.SourceURL, props.Sources, props.SourceURL))
 	if mod.Authors != "" {
@@ -257,9 +261,9 @@ func (a *addonInfo) readTOMLMeta(data []byte, manifest *zip.File) error {
 
 func (a *addonInfo) readYAMLMeta(data []byte) error {
 	var doc struct {
-		Name, Version, Description, Website, Author, Source, Icon string
-		Authors, Depend, SoftDepend                               []string
-		Dependencies                                              map[string]map[string]struct {
+		Name, Version, Description, Website, Author, Source, Issues, Icon string
+		Authors, Depend, SoftDepend                                       []string
+		Dependencies                                                      map[string]map[string]struct {
 			Required *bool
 			Load     string
 		}
@@ -269,6 +273,7 @@ func (a *addonInfo) readYAMLMeta(data []byte) error {
 	}
 	a.ID, a.Name, a.Version, a.Description = doc.Name, doc.Name, doc.Version, doc.Description
 	a.Homepage, a.Source, a.iconPath = addonURL(doc.Website), addonURL(doc.Source), doc.Icon
+	a.Issues = addonURL(doc.Issues)
 	a.Authors = doc.Authors
 	if doc.Author != "" {
 		a.Authors = append(a.Authors, doc.Author)

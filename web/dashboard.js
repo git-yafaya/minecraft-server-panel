@@ -145,12 +145,7 @@ function dashboardUptime(seconds) {
       let row = playerNodes.get(name);
       if (!row) {
         row = make('li', undefined, 'dash-player-row');
-        const letters = Array.from(name);
-        const hash = letters.reduce((h, char) => (Math.imul(h, 31) + char.codePointAt(0)) | 0, 0);
-        const avatar = make('span', (letters[0] || '·').toLocaleUpperCase(), 'dash-avatar');
-        avatar.dataset.tone = Math.abs(hash) % 5;
-        avatar.setAttribute('aria-hidden', 'true');
-        row.append(avatar, make('span', name, 'dash-player-name'), make('span', '', 'dash-latency'));
+        row.append(initialAvatar(name), make('span', name, 'dash-player-name'), make('span', '', 'dash-latency'));
         playerNodes.set(name, row);
       }
       const latency = game.network?.[name]?.ms;

@@ -125,7 +125,7 @@ function paintWorldDraft() {
   byId('worldSaveBar').hidden = !dirty && !save.hasAttribute('aria-busy');
   const hint = stale ? '存档已切换，放弃旧草稿后可继续。' : unavailable || !connected ? '有未保存的修改，等待服务端设置就绪。' :
     needsStartup ? '有未保存的修改，保存后将' + (game.processActive ? '重启。' : '开服。') : '有未保存的修改';
-  setText('worldDraftStatus', hint);
+  setText('worldDraftStatus',dirty ? hint : '');
   byId('discardWorld').disabled = Boolean(pendingWorld);
   save.disabled = !dirty || stale || unavailable || !connected || Boolean(pendingWorld || world.busy) ||
     needsStartup && (!validHeap || !hasGenericProperties() && (!byId('viewDistance').validity.valid || !byId('simulationDistance').validity.valid));

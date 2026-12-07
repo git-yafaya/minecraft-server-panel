@@ -144,6 +144,7 @@ function startJoinCheck() {
   const copyTimers = new WeakMap();
   async function copyText(button, text, label, fallback) {
     clearTimeout(copyTimers.get(button));
+    el('copyFeedback').textContent = '';
     try {
       await navigator.clipboard.writeText(text);
       button.textContent = '已复制 ✓';
@@ -151,6 +152,7 @@ function startJoinCheck() {
       fallback();
       button.textContent = '已选中，请手动复制';
     }
+    el('copyFeedback').textContent = button.textContent;
     copyTimers.set(button, setTimeout(() => { button.textContent = label; }, 2400));
   }
   if (base.entries?.length) {
@@ -162,7 +164,6 @@ function startJoinCheck() {
       const copy = document.createElement('button');
       copy.type = 'button'; copy.className = 'copy-address'; copy.textContent = '复制地址';
       copy.setAttribute('aria-label', '复制' + name + '的地址');
-      copy.setAttribute('aria-live','polite');
       copy.onclick = () => copyText(copy,address,'复制地址',() => {
         const range = document.createRange(); range.selectNodeContents(code);
         const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);

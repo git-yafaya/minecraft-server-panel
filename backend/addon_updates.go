@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,8 @@ import (
 )
 
 const addonUpdateTTL = 6 * time.Hour
+
+var errAddonUpdatesChanged = errors.New("可更新文件已变化，请核对最新清单后重试")
 
 type modrinthService struct {
 	api, cdn string
@@ -131,6 +134,44 @@ type cachedAddonUpdate struct {
 	at                      time.Time
 }
 
+func (u cachedAddonUpdate) result(name string) addonResult {
+	return addonResult{File: name, State: u.state, Version: u.version, Message: u.message}
+}
+
+type addonUpdateSnapshot struct {
+	results             []addonResult
+	files               map[string]cachedAddonUpdate
+	checkedAt, revision string
+}
+
+func (cache *addonCache) snapshot(target addonTarget, items []addonInfo) addonUpdateSnapshot {
+	cache.updatesMu.Lock()
+	defer cache.updatesMu.Unlock()
+	snapshot := addonUpdateSnapshot{results: []addonResult{}, files: map[string]cachedAddonUpdate{}}
+	digest := sha256.New()
+	var oldest time.Time
+	now := time.Now()
+	for _, a := range items {
+		entry, ok := cache.updates[target.key(a.SHA1)]
+		if !ok || now.Sub(entry.at) >= addonUpdateTTL {
+			continue
+		}
+		snapshot.results = append(snapshot.results, entry.result(a.File))
+		snapshot.files[a.File] = entry
+		if entry.state == "available" {
+			fmt.Fprintf(digest, "%q %s %q %q %s\n", a.File, a.SHA1, entry.version, entry.download.Filename, entry.download.Hashes.SHA512)
+		}
+		if oldest.IsZero() || entry.at.Before(oldest) {
+			oldest = entry.at
+		}
+	}
+	if !oldest.IsZero() {
+		snapshot.checkedAt = oldest.Format(time.RFC3339)
+	}
+	snapshot.revision = hex.EncodeToString(digest.Sum(nil))
+	return snapshot
+}
+
 func (m *modrinthService) chooseUpdate(target addonTarget, hash string, v modrinthVersion, now time.Time) cachedAddonUpdate {
 	update := cachedAddonUpdate{state: "unknown", message: "Modrinth 未找到兼容版本", at: now}
 	if v.Version == "" || !slices.Contains(v.GameVersions, target.gameVersion) {
@@ -173,8 +214,10 @@ func (p *panel) checkAddonUpdates(ctx context.Context, root *os.Root, target add
 		return nil, err
 	}
 	cache := &p.addons
+	// 同时检查的页面共用查询结果，读取已有缓存无需等待网络。
+	cache.checkMu.Lock()
+	defer cache.checkMu.Unlock()
 	cache.updatesMu.Lock()
-	defer cache.updatesMu.Unlock()
 	now := time.Now()
 	if cache.updates == nil {
 		cache.updates = make(map[addonUpdateKey]cachedAddonUpdate)
@@ -198,10 +241,12 @@ func (p *panel) checkAddonUpdates(ctx context.Context, root *os.Root, target add
 			}
 		}
 	}
+	cache.updatesMu.Unlock()
 	service := p.modrinth()
 	failed := map[string]string{}
 	for chunk := range slices.Chunk(pending, 100) {
 		versions, err := service.lookup(ctx, target, chunk)
+		cache.updatesMu.Lock()
 		for _, hash := range chunk {
 			if err != nil {
 				failed[hash] = err.Error()
@@ -209,8 +254,13 @@ func (p *panel) checkAddonUpdates(ctx context.Context, root *os.Root, target add
 			}
 			cache.updates[target.key(hash)] = service.chooseUpdate(target, hash, versions[hash], now)
 		}
+		cache.updatesMu.Unlock()
 	}
-	checkedAt := now
+	snapshot := cache.snapshot(target, items)
+	checkedAt := snapshot.checkedAt
+	if checkedAt == "" {
+		checkedAt = now.Format(time.RFC3339)
+	}
 	results := make([]addonResult, 0, len(items))
 	for _, a := range items {
 		r := addonResult{File: a.File, State: "unknown"}
@@ -222,15 +272,13 @@ func (p *panel) checkAddonUpdates(ctx context.Context, root *os.Root, target add
 		case failed[a.SHA1] != "":
 			r.State, r.Message = "error", failed[a.SHA1]
 		default:
-			entry := cache.updates[target.key(a.SHA1)]
-			r.State, r.Version, r.Message = entry.state, entry.version, entry.message
-			if entry.at.Before(checkedAt) {
-				checkedAt = entry.at
+			if entry, ok := snapshot.files[a.File]; ok {
+				r = entry.result(a.File)
 			}
 		}
 		results = append(results, r)
 	}
-	return object{"results": results, "cached": knownTarget && len(seen) > 0 && len(pending) == 0, "checkedAt": checkedAt.Format(time.RFC3339)}, nil
+	return object{"results": results, "cached": knownTarget && len(seen) > 0 && len(pending) == 0, "checkedAt": checkedAt, "updateRevision": snapshot.revision}, nil
 }
 
 func verifyInstalledAddon(root *os.Root, path, expected string) error {
@@ -294,20 +342,25 @@ func (p *panel) installAddonUpdate(ctx context.Context, root *os.Root, target ad
 	return msg, nil
 }
 
-func (p *panel) applyAddonUpdates(ctx context.Context, root *os.Root, target addonTarget, name string, all bool) (object, error) {
+func (p *panel) applyAddonUpdates(ctx context.Context, root *os.Root, target addonTarget, name string, all bool, revision string) (object, error) {
 	items, err := p.addonList(root, target.kind)
 	if err != nil {
 		return nil, err
+	}
+	snapshot := p.addons.snapshot(target, items)
+	if revision != "" && revision != snapshot.revision {
+		return nil, errAddonUpdatesChanged
 	}
 	results := []addonResult{}
 	for _, a := range items {
 		if !all && a.File != name {
 			continue
 		}
+		entry, found := snapshot.files[a.File]
+		if all && revision != "" && entry.state != "available" {
+			continue
+		}
 		r := addonResult{File: a.File, State: "skipped"}
-		p.addons.updatesMu.Lock()
-		entry, found := p.addons.updates[target.key(a.SHA1)]
-		p.addons.updatesMu.Unlock()
 		switch {
 		case !found || time.Since(entry.at) >= addonUpdateTTL:
 			r.Message = "请先为此 JAR 检查更新"

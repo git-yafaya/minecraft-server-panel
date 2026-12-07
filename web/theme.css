@@ -9,7 +9,7 @@
   --accent-soft:color-mix(in oklab,var(--accent),var(--surface) 88%);
   --accent-ink:var(--bg); --ok:var(--accent); --warn:#C2871F; --danger:#B4473A;
   --input-focus:color-mix(in oklab,var(--bg),var(--ink) 45%);
-  --ring:color-mix(in oklab,var(--bg),var(--ink) 35%);
+  --ring:color-mix(in oklab,var(--bg),var(--ink) 55%);
   --shadow:0 8px 24px color-mix(in oklab,var(--ink) 13%,transparent);
   --scrim:color-mix(in oklab,var(--terminal) 35%,transparent);
   --terminal:#0E1210; --terminal-ink:#E4E7E2;

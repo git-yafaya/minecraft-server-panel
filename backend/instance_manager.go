@@ -392,7 +392,7 @@ func (m *instanceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		panelJSON(w, 200, b)
 		return
 	}
-	if r.Method == http.MethodGet && serveAsset(w, r.URL.Path) {
+	if serveAsset(w, r) {
 		return
 	}
 	if !m.matches(w, r, r.Method == http.MethodPost) {

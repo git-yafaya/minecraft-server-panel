@@ -34,6 +34,7 @@ type cachedAddon struct {
 type addonCache struct {
 	filesMu     sync.Mutex
 	files       map[string]map[string]cachedAddon
+	checkMu     sync.Mutex
 	updatesMu   sync.Mutex
 	updates     map[addonUpdateKey]cachedAddonUpdate
 	service     *modrinthService
@@ -507,6 +508,8 @@ func addonError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errAddonExists):
 		panelJSON(w, 409, object{"code": "exists", "error": err.Error()})
+	case errors.Is(err, errAddonUpdatesChanged):
+		panelJSON(w, 409, object{"code": "updates_changed", "error": err.Error()})
 	case errors.Is(err, errAddonTooLarge), errors.As(err, &tooLarge):
 		panelError(w, 413, errAddonTooLarge.Error())
 	case errors.Is(err, errFilesRunning):
@@ -602,7 +605,8 @@ func (p *panel) serveAddons(w http.ResponseWriter, r *http.Request) bool {
 			if err == nil {
 				var running bool
 				_, running, err = p.observedStatus(p.monitorFolder(settings["name"]), true)
-				result = object{"items": items, "running": running, "busy": p.busy(), "gameVersion": target.gameVersion, "loader": target.platform}
+				snapshot := p.addons.snapshot(target, items)
+				result = object{"items": items, "running": running, "busy": p.busy(), "gameVersion": target.gameVersion, "loader": target.platform, "updates": snapshot.results, "checkedAt": snapshot.checkedAt, "updateRevision": snapshot.revision}
 			}
 		}
 	case "/upload":
@@ -611,7 +615,7 @@ func (p *panel) serveAddons(w http.ResponseWriter, r *http.Request) bool {
 		if action == "/check" {
 			result, err = p.checkAddonUpdates(r.Context(), root, target)
 		} else {
-			result, err = p.applyAddonUpdates(r.Context(), root, target, name, body["all"] == true)
+			result, err = p.applyAddonUpdates(r.Context(), root, target, name, body["all"] == true, str(body["revision"]))
 		}
 	default:
 		if err = addonDirectory(root, kind, false); err == nil {

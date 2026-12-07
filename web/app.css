@@ -29,7 +29,18 @@ input:not([type=checkbox],[type=radio],[type=range]),textarea {
 }
 input::placeholder,textarea::placeholder { color:var(--faint); }
 input:not([type=checkbox],[type=radio],[type=range]):focus,textarea:focus { border-color:var(--input-focus); }
-input[type=checkbox],input[type=radio],input[type=range] { accent-color:var(--accent); }
+input[type=checkbox],input[type=radio] { accent-color:var(--accent); }
+input[type=range] { appearance:none; height:28px; padding:0; background:transparent; cursor:pointer; }
+input[type=range]:disabled { cursor:default; }
+input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:4px; background:var(--line); }
+input[type=range]::-moz-range-track { height:4px; border-radius:4px; background:var(--line); }
+input[type=range]::-moz-range-progress { background:transparent; }
+input[type=range]::-webkit-slider-thumb { appearance:none; box-sizing:border-box; width:14px; height:14px; margin-top:-5px; border:1px solid var(--line); border-radius:50%; background:var(--surface); }
+input[type=range]::-moz-range-thumb { box-sizing:border-box; width:14px; height:14px; border:1px solid var(--line); border-radius:50%; background:var(--surface); }
+@media (hover:hover) {
+  input[type=range]:enabled:hover::-webkit-slider-thumb { border-color:var(--input-focus); }
+  input[type=range]:enabled:hover::-moz-range-thumb { border-color:var(--input-focus); }
+}
 input[role=switch] { appearance:none; position:relative; width:32px; height:20px; background:var(--line); border-radius:999px; cursor:pointer; margin:0; vertical-align:middle; flex:none; }
 input[role=switch]::before { content:""; position:absolute; width:12px; height:12px; left:4px; top:4px; border-radius:999px; background:var(--surface); }
 input[role=switch]:checked { background:var(--accent); }
@@ -99,6 +110,7 @@ summary { cursor:pointer; color:var(--muted); }
 .head-title,.global-controls,#powerActions,.status { display:flex; align-items:center; gap:8px; }
 .global-controls { gap:12px; }
 .status { border:1px solid var(--line); padding:4px 8px; border-radius:999px; white-space:nowrap; font-size:12px; color:var(--muted); }
+.status:empty { visibility:hidden; }
 .status::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
 .status.up { color:var(--ok); }
 .status.busy { color:var(--warn); }

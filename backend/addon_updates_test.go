@@ -117,9 +117,21 @@ func TestAddonModrinthBatchAndApply(t *testing.T) {
 	defer once.Do(func() { close(release) })
 	p.addons.service = &modrinthService{srv.URL + "/v2", srv.URL, srv.Client()}
 	type response struct {
-		Results   []addonResult
-		Cached    bool
-		CheckedAt string
+		Results        []addonResult
+		Updates        []addonResult
+		Cached         bool
+		CheckedAt      string
+		UpdateRevision string
+	}
+	list := func() response {
+		res := h.call(http.MethodGet, "?kind=mods", "", nil)
+		addonStatus(t, res, 200)
+		var reply response
+		must(t, json.Unmarshal(res.Body.Bytes(), &reply))
+		return reply
+	}
+	if initial := list(); len(initial.Updates) != 0 || initial.CheckedAt != "" || checks.Load() != 0 {
+		t.Fatal("listing without cached updates", initial)
 	}
 	check := func() response {
 		res := h.post(t, "/check", object{"kind": "mods"})
@@ -137,6 +149,9 @@ func TestAddonModrinthBatchAndApply(t *testing.T) {
 			t.Error(reply.Results[i], want)
 		}
 	}
+	if cached := list(); !slices.Equal(cached.Updates, reply.Results) || cached.CheckedAt != reply.CheckedAt || cached.UpdateRevision != reply.UpdateRevision || checks.Load() != 1 {
+		t.Fatal("listing must reuse the existing check", cached)
+	}
 	if !check().Cached || checks.Load() != 1 {
 		t.Fatal("unexpected second lookup")
 	}
@@ -147,6 +162,14 @@ func TestAddonModrinthBatchAndApply(t *testing.T) {
 		p.addons.updates[key] = update
 	}
 	p.addons.updatesMu.Unlock()
+	if expired := list(); len(expired.Updates) != 0 || expired.CheckedAt != "" || expired.UpdateRevision == reply.UpdateRevision || checks.Load() != 1 {
+		t.Fatal("stale cache returned or checked remotely", expired)
+	}
+	conflict := h.post(t, "/update", object{"kind": "mods", "all": true, "revision": reply.UpdateRevision})
+	addonStatus(t, conflict, 409)
+	if !strings.Contains(conflict.Body.String(), "updates_changed") {
+		t.Fatal("old confirmation should require a fresh review", conflict.Body.String())
+	}
 	failed := check()
 	for _, res := range failed.Results {
 		if res.State != "error" || !strings.Contains(res.Message, "503") {

@@ -339,7 +339,7 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 
 func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p.serveAddons(w, r) || p.serveConfig(w, r) {
+		if serveAsset(w, r) || p.serveAddons(w, r) || p.serveConfig(w, r) {
 			return
 		}
 		h := w.Header()
@@ -394,9 +394,6 @@ func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 		default:
 			h.Set("Allow", "GET, POST")
 			fail(405, "不支持的请求方法")
-			return
-		}
-		if serveAsset(w, path) {
 			return
 		}
 		if path == "/api/binding" {

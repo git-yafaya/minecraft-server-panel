@@ -33,6 +33,7 @@
     #result { margin: 12px 0; }
     .copy-address { margin: 3px 0 3px 8px; padding: 3px 8px; font-size:12px; }
     .problem { color: var(--warn); }
+    .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
     ::selection { background:var(--accent-soft); }
     textarea { color:var(--ink); background:var(--surface); border:1px solid var(--line); display: block; width: 100%; min-height: 8rem; margin-top: 10px; }
@@ -53,11 +54,12 @@
     </section>
     <section aria-labelledby="resultTitle">
       <h2 id="resultTitle">检查结果</h2>
-      <p id="status" role="status">等待选择客户端文件</p>
+      <p id="status" role="status"></p>
       <div id="result"></div>
-      <button type="button" id="copy" aria-live="polite" hidden>复制检查摘要</button>
+      <button type="button" id="copy" hidden>复制检查摘要</button>
       <textarea id="manualCopy" readonly hidden aria-label="可复制的检查摘要"></textarea>
     </section>
+    <span id="copyFeedback" class="sr-only" role="status"></span>
   </main>
   <script id="baseline" type="application/json"><!-- SERVER_MODS --></script>
   <script>/* JOINCHECK_SCRIPT */</script>

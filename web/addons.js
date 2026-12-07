@@ -13,14 +13,36 @@ function addonSize(size) {
   return size < 1048576 ? Math.ceil(size / 1024) + ' KiB' : (size / 1048576).toFixed(1) + ' MiB';
 }
 function addonLink(value) {
-  try { const url = new URL(value); return ['https:','http:'].includes(url.protocol) ? url.href : ''; }
+  try { const url = new URL(value); return ['https:','http:'].includes(url.protocol) && !url.username && !url.password ? url.href : ''; }
   catch { return ''; }
+}
+function addonInFilter(item, filter, updates) {
+  if (filter === 'available') return updates.get(item.file)?.state === 'available';
+  if (filter === 'disabled') return !item.enabled;
+  return true;
+}
+function addonCheckedLabel(checkedAt, now = Date.now()) {
+  const time = Date.parse(checkedAt);
+  if (!Number.isFinite(time)) return '';
+  return '检查于 ' + Math.max(0,Math.floor((now - time) / 60000)) + ' 分钟前';
+}
+function addonRouteTarget(hash) {
+  const path = hash.split('?')[0];
+  if (!path.startsWith('#addons/')) return '';
+  const value = path.slice('#addons/'.length);
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+function findAddonTarget(items, target) {
+  const id = target.toLowerCase();
+  return items.find(item => item.file === target) || items.find(item => item.file === target + '.disabled') ||
+    items.find(item => item.enabled && item.id?.toLowerCase() === id) || items.find(item => item.id?.toLowerCase() === id);
 }
 
 if (typeof document !== 'undefined') (() => {
   const rows = byId('addonRows'), menu = byId('addonMenu'), detail = byId('addonDetail');
   const listPanel = byId('addonDrop'), search = byId('addonSearch'), input = byId('addonFiles');
   let kind = '', items = [], selected, anchor, listing, listed = false, working = false, controlsKey = '';
+  let filter = 'all', checkedAt = '', updateRevision = '', handledTarget = '';
   const updates = new Map();
   const status = (message, error = false) => {
     setText('addonStatus', message);
@@ -30,20 +52,28 @@ if (typeof document !== 'undefined') (() => {
   function locked() { return !connected || panelData?.game?.processActive || panelData?.game?.online || panelData?.world?.busy; }
   function controls(force = false) {
     if (!current()) return;
+    setText('addonChecked',addonCheckedLabel(checkedAt));
     const stop = locked(), blocked = working || stop || !listed;
     const key = [stop,working,listed].join('/');
     if (!force && controlsKey === key) return;
     controlsKey = key;
-    for (const el of [byId('addonUpload'), byId('addonTrash'), byId('addonUpdateAll'), ...rows.querySelectorAll('[data-stop]')]) {
+    for (const el of [byId('addonUpload'), byId('addonTrash'), byId('addonUpdateAll'), byId('addonMenuUpdate'), byId('addonDetailUpdate'), ...rows.querySelectorAll('[data-stop]')]) {
       el.disabled = blocked;
       el.title = stop ? '停服后可改' : '';
     }
     byId('addonCheck').disabled = working || !listed;
     for (const tab of byId('addonKinds').querySelectorAll('button')) tab.disabled = working;
   }
+  function updateButton(id, item) {
+    const update = updates.get(item.file);
+    byId(id).hidden = update?.state !== 'available';
+    if (update?.state === 'available') setText(id,'更新到 ' + update.version);
+  }
   function more(item, button) {
     if (menu.matches(':popover-open')) menu.hidePopover();
     selected = item; anchor = button;
+    updateButton('addonMenuUpdate',item);
+    button.setAttribute('aria-expanded','true');
     menu.showPopover();
     const box = button.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(box.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + 'px';
@@ -54,19 +84,17 @@ if (typeof document !== 'undefined') (() => {
     if (menu.matches(':popover-open')) menu.hidePopover();
     anchor?.focus();
   }
+  menu.addEventListener('beforetoggle', e => { if (e.newState === 'closed') anchor?.setAttribute('aria-expanded','false'); });
   menu.onkeydown = event => {
     if (event.key === 'Escape') { event.preventDefault(); closeMenu(); }
     if (['ArrowUp','ArrowDown'].includes(event.key)) {
       event.preventDefault();
-      const buttons = [...menu.querySelectorAll('button:not(:disabled)')];
+      const buttons = [...menu.querySelectorAll('button:not(:disabled,[hidden])')];
       buttons[(buttons.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
     }
   };
   function avatar(item) {
-    const letters = Array.from(item.name || item.file);
-    const box = make('span',(letters[0] || '·').toLocaleUpperCase(),'dash-avatar');
-    box.setAttribute('aria-hidden','true');
-    box.dataset.tone = Math.abs(letters.reduce((h,c) => (Math.imul(h,31) + c.codePointAt(0)) | 0,0)) % 5;
+    const box = initialAvatar(item.name || item.file);
     if (item.logo?.startsWith('/api/addons/')) {
       const image = make('img');
       image.alt = ''; image.loading = 'lazy'; image.onerror = () => image.replaceWith(box);
@@ -77,6 +105,7 @@ if (typeof document !== 'undefined') (() => {
   }
   function renderRow(item) {
     const row = make('tr'), name = make('td'), label = make('div',undefined,'addon-label'), wrap = make('div',undefined,'addon-name');
+    row.dataset.file = item.file;
     const title = make('strong',item.name || item.file);
     if (item.version) title.append(make('span',' ' + item.version,'addon-version'));
     const caption = [item.id && item.id !== item.file && item.id,item.file].filter(Boolean).join(' · ');
@@ -104,19 +133,24 @@ if (typeof document !== 'undefined') (() => {
     stateCell.append(toggle);
     const actions = make('td'), button = make('button','…','ghost');
     button.type = 'button'; button.setAttribute('aria-label',(item.name || item.file) + '的操作'); button.setAttribute('aria-haspopup','menu');
+    button.setAttribute('aria-controls','addonMenu'); button.setAttribute('aria-expanded','false');
     button.onclick = () => more(item,button); actions.append(button);
     row.append(name,side,make('td',addonSize(item.size),'numeric'),stateCell,actions);
     return row;
   }
   function draw() {
-    const visible = items.filter(item => addonMatches(item,search.value));
-    setText('addonCount', items.length + ' 个 · 已禁用 ' + items.filter(item => !item.enabled).length);
+    const visible = items.filter(item => addonInFilter(item,filter,updates) && addonMatches(item,search.value));
+    const available = items.filter(item => addonInFilter(item,'available',updates)).length;
+    setText('addonCount',items.length + (kind === 'plugins' ? ' 个插件' : ' 个模组'));
+    setText('addonTotal',String(items.length)); setText('addonAvailable',String(available));
+    setText('addonDisabled',String(items.filter(item => !item.enabled).length));
     rows.replaceChildren(...visible.map(renderRow));
     if (!visible.length) {
-      const row = make('tr'), cell = make('td',items.length ? '没有匹配的文件' : '目录中还没有文件','empty');
+      const empty = !items.length ? '目录中还没有文件' : !checkedAt && filter === 'available' && !search.value ? '尚未检查更新' : '没有匹配的文件';
+      const row = make('tr'), cell = make('td',empty,'empty');
       cell.colSpan = 5; row.append(cell); rows.append(row);
     }
-    byId('addonUpdateAll').hidden = !items.some(item => updates.get(item.file)?.state === 'available');
+    byId('addonUpdateAll').hidden = !available;
     controls(true);
   }
   async function read(response) {
@@ -127,6 +161,11 @@ if (typeof document !== 'undefined') (() => {
   async function post(name, body) {
     return read(await panelRequest('/api/addons/' + name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,...body})}));
   }
+  function loadUpdates(results, data) {
+    updates.clear();
+    for (const row of results || []) updates.set(row.file,row);
+    checkedAt = data.checkedAt || ''; updateRevision = data.updateRevision || '';
+  }
   async function list() {
     listing?.abort();
     const request = new AbortController();
@@ -134,7 +173,11 @@ if (typeof document !== 'undefined') (() => {
     try {
       const data = await read(await panelRequest('/api/addons?kind=' + kind,{signal:request.signal}));
       if (listing !== request) return;
-      items = data.items || []; listed = true; draw();
+      items = data.items || [];
+      loadUpdates(data.updates,data);
+      listed = true; draw();
+      if (byId('addonStatus').textContent === '读取文件中…') status('');
+      consumeRoute();
     } catch (error) { if (!request.signal.aborted) { listed = false; controls(true); status(error.message,true); } }
     finally { if (listing === request) listing = null; }
   }
@@ -144,7 +187,7 @@ if (typeof document !== 'undefined') (() => {
     byId('addonResults').hidden = true;
     try { await run(); }
     catch (error) { status(error.message,true); }
-    finally { working = false; controls(true); }
+    finally { working = false; controls(true); window.updateAddonView(); }
   }
   function results(entries) {
     const list = byId('addonResults');
@@ -153,11 +196,22 @@ if (typeof document !== 'undefined') (() => {
   }
   function applyUpdates(file) {
     if (locked()) return;
+    const pending = items.filter(item => (!file || item.file === file) && addonInFilter(item,'available',updates));
+    if (!pending.length) return;
+    const noun = kind === 'mods' ? '模组' : '插件';
+    const count = pending.length + ' 个' + noun;
+    const changes = pending.map(item => (item.name || item.file) + ' · ' + (item.version || '版本未知') + ' → ' + updates.get(item.file).version);
+    const hint = '下载并校验新文件后，旧文件将移到废纸篓。' + (kind === 'mods' ? '请提醒玩家同步更新客户端需要的模组。' : '');
+    const revision = updateRevision;
     void action(async () => {
-      if (!await confirmAction(file ? '更新这个文件？' : '更新所有可更新的文件？','下载并校验新文件后，旧文件将移到废纸篓。','更新')) return;
+      if (!await confirmAction('更新 ' + count + '？',hint,'更新 ' + count,{items:changes})) return;
+      if (locked()) { status('停服后可更新',true); return; }
       status('正在下载并校验…');
-      const data = await post('update',file ? {file} : {all:true});
+      let data;
+      try { data = await post('update',file ? {file,revision} : {all:true,revision}); }
+      catch (error) { if (error.code === 'updates_changed') { if (detail.open) detail.close(); await list(); } throw error; }
       for (const row of data.results) if (row.state === 'updated') updates.delete(row.file);
+      if (detail.open) detail.close();
       status('更新结束'); results(data.results); await list();
     });
   }
@@ -201,29 +255,67 @@ if (typeof document !== 'undefined') (() => {
       status(data.message || '已移到废纸篓'); updates.delete(item.file); await list();
     });
   };
-  byId('addonDetails').onclick = () => {
-    closeMenu();
-    const item = selected, info = byId('addonInfo');
+  function openDetail(item) {
+    selected = item;
+    const info = byId('addonInfo'), links = byId('addonLinks');
+    byId('addonIcon').replaceChildren(avatar(item));
     setText('addonTitle',item.name || item.file);
+    setText('addonVersion',item.version || '版本未知');
     setText('addonDescription',item.description || item.warning || '');
-    info.replaceChildren();
-    for (const [key,value] of [['文件',item.file],['ID',item.id],['版本',item.version],['大小',addonSize(item.size)],['适用端',{client:'仅客户端',server:'仅服务端',both:'客户端与服务端'}[item.environment]],
-      ['作者',item.authors?.join('、')],['依赖声明',item.dependencies?.join('\n')],['主页',addonLink(item.homepage)],['源码',addonLink(item.source)],['SHA-1',item.sha1]]) {
-      if (!value) continue;
-      const group = make('div'), dd = make('dd');
-      if (key === '主页' || key === '源码') { const link = make('a',value); link.href = value; link.target = '_blank'; link.rel = 'noopener noreferrer'; dd.append(link); }
-      else dd.textContent = value;
-      group.append(make('dt',key),dd); info.append(group);
+    links.replaceChildren();
+    for (const [label,raw] of [['主页',item.homepage],['源码',item.source],['问题反馈',item.issues]]) {
+      const href = addonLink(raw);
+      if (!href) continue;
+      const domain = new URL(href).hostname;
+      const group = make('div'), link = make('a',domain);
+      link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      link.setAttribute('aria-label',label + ' · ' + domain);
+      group.append(make('small',label),link); links.append(group);
     }
-    detail.showModal(); byId('addonClose').focus();
-  };
+    info.replaceChildren();
+    for (const [key,value] of [['文件',item.file],['ID',item.id],['大小',addonSize(item.size)],['适用端',{client:'仅客户端',server:'仅服务端',both:'客户端与服务端'}[item.environment]],
+      ['作者',item.authors?.join('、')],['加载器',item.loader],['依赖声明',item.dependencies?.join('\n')],['SHA-1',item.sha1]]) {
+      if (!value) continue;
+      const group = make('div');
+      group.append(make('dt',key),make('dd',value)); info.append(group);
+    }
+    updateButton('addonDetailUpdate',item);
+    if (!detail.open) detail.showModal();
+    byId('addonClose').focus();
+  }
+  function consumeRoute() {
+    if (!current() || !listed) return;
+    const target = addonRouteTarget(location.hash);
+    if (target === handledTarget) return;
+    handledTarget = target;
+    if (!target) { if (detail.open) detail.close(); return; }
+    const item = findAddonTarget(items,target);
+    if (!item) {
+      if (detail.open) detail.close();
+      status('当前目录未找到 ' + target,true); return;
+    }
+    const row = [...rows.rows].find(row => row.dataset.file === item.file);
+    anchor = row?.querySelector('[aria-haspopup]') || search;
+    row?.scrollIntoView({block:'nearest'});
+    openDetail(item);
+  }
+  byId('addonDetails').onclick = () => { closeMenu(); openDetail(selected); };
+  byId('addonMenuUpdate').onclick = () => { closeMenu(); applyUpdates(selected.file); };
+  byId('addonDetailUpdate').onclick = () => applyUpdates(selected.file);
   byId('addonClose').onclick = () => detail.close();
-  detail.addEventListener('close',() => anchor?.focus());
+  detail.addEventListener('close',() => {
+    if (!current() || detail.open) return;
+    if (handledTarget && handledTarget === addonRouteTarget(location.hash)) {
+      const query = location.hash.split('?')[1];
+      window.history.replaceState(null,'','#addons' + (query ? '?' + query : ''));
+      handledTarget = '';
+    }
+    (anchor?.isConnected ? anchor : search).focus();
+  });
   byId('addonCheck').onclick = () => action(async () => {
     status('正在检查 Modrinth 更新…');
     const data = await post('check',{});
-    updates.clear();
-    for (const row of data.results) updates.set(row.file,row);
+    loadUpdates(data.results,data);
     const available = data.results.filter(row => row.state === 'available').length;
     const errors = [...new Set(data.results.filter(row => row.state === 'error').map(row => row.message))];
     const summary = available + ' 个可更新' + (data.cached ? ' · 6 小时内缓存' : '');
@@ -241,20 +333,42 @@ if (typeof document !== 'undefined') (() => {
   listPanel.ondrop = e => { e.preventDefault(); listPanel.removeAttribute('data-dragging'); void upload([...e.dataTransfer.files]); };
   search.oninput = draw;
   byId('addonKinds').onclick = e => { const key = e.target.closest('button')?.value; if (key) location.hash = 'addons?kind=' + key; };
+  byId('addonFilters').onclick = e => {
+    const value = e.target.closest('button[value]')?.value;
+    if (!value || value === filter) return;
+    const params = new URLSearchParams(location.hash.split('?')[1]);
+    if (value === 'all') params.delete('filter'); else params.set('filter',value);
+    location.hash = 'addons' + (params.size ? '?' + params : '');
+  };
   window.paintAddonControls = controls;
   window.updateAddonView = () => {
-    if (!current()) { listing?.abort(); listing = null; if (!working) kind = ''; return; }
+    if (!current()) {
+      listing?.abort(); listing = null; handledTarget = '';
+      if (detail.open) detail.close();
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      if (!working) kind = '';
+      return;
+    }
     const kinds = addonKindsFor(panelData?.identity?.platform);
     if (!kinds.length) return;
     byId('addonKinds').hidden = kinds.length !== 2;
-    const requested = new URLSearchParams(location.hash.split('?')[1]).get('kind');
+    const params = new URLSearchParams(location.hash.split('?')[1]), requested = params.get('kind');
     const next = kinds.includes(requested) ? requested : kinds[0];
-    if (kind === next || working) return;
-    kind = next; listed = false; items = []; updates.clear();
+    const wanted = ['available','disabled'].includes(params.get('filter')) ? params.get('filter') : 'all';
+    if (filter !== wanted) {
+      filter = wanted; markMonitorSegment('addonFilters',filter);
+      if (kind === next && listed) draw();
+    }
+    if (kind === next) { consumeRoute(); return; }
+    if (working) return;
+    kind = next; listed = false; items = []; checkedAt = ''; updates.clear(); handledTarget = '';
+    if (detail.open) detail.close();
+    if (menu.matches(':popover-open')) menu.hidePopover();
     search.value = ''; rows.replaceChildren(); setText('addonCount','');
+    for (const id of ['addonTotal','addonAvailable','addonDisabled']) setText(id,'—');
     byId('addonResults').hidden = true; byId('addonUpdateAll').hidden = true;
     markMonitorSegment('addonKinds',kind);
     status('读取文件中…'); controls(true);
-    void list().then(() => { if (listed && kind === next && byId('addonStatus').textContent === '读取文件中…') status(''); });
+    void list();
   };
 })();

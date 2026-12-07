@@ -94,7 +94,7 @@
 <main id="mainContent" tabindex="-1" hidden>
   <header class="page-head"><div class="head-inner">
     <div class="head-title"><button id="menuButton" class="ghost" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-menu"></use></svg></button><h1 id="viewTitle" tabindex="-1">概览</h1></div>
-    <div class="global-controls"><span id="status" class="status" role="status">连接中</span>
+    <div class="global-controls"><span id="status" class="status" role="status"></span>
       <div id="powerActions" role="group" aria-label="服务器控制">
         <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" hidden>停服</button>
       </div>
@@ -315,7 +315,7 @@
         <a class="ghost" href="#players?tab=lists&amp;list=ops">管理 OP 名单</a>
       </div>
     </form>
-    <div class="row rank-hint"><p class="hint" id="rankStatus" role="status">正在同步权限…</p>
+    <div class="row rank-hint"><p class="hint" id="rankStatus" role="status"></p>
       <a class="ghost" id="rankExtensionLink" href="#settings?section=extensions" hidden>查看扩展</a></div>
     <p id="offlineLoginHint" class="hint" hidden>离线登录允许同名玩家使用授权。</p>
   </section>
@@ -329,7 +329,7 @@
   </div>
   <form id="propertyPanel" class="card world-group" data-capability="properties" aria-labelledby="propertiesTitle" hidden>
     <div class="card-head"><h2 id="propertiesTitle">服务器属性</h2><button type="button" id="propertyReload" class="ghost">重新载入</button></div>
-    <p id="propertyStatus" class="world-note" role="status">正在读取 server.properties…</p>
+    <p id="propertyStatus" class="world-note" role="status"></p>
     <fieldset id="propertyFields" class="world-fields" disabled>
       <div id="propertyCommon" class="world-pair config-grid"></div>
       <div id="propertySwitches" class="config-switches"></div>
@@ -346,7 +346,7 @@
     <div class="world-column">
     <section id="worldRules" class="card world-group" data-capability="rules" aria-labelledby="worldRulesTitle">
       <div class="card-head"><h2 id="worldRulesTitle">游戏规则</h2><small class="world-caption">在线生效</small></div>
-      <p id="ruleStatus" class="world-note" role="status">正在读取游戏规则…</p>
+      <p id="ruleStatus" class="world-note" role="status"></p>
       <fieldset id="rules" class="world-fields" aria-labelledby="worldRulesTitle" hidden disabled>
         <div class="world-pair">
           <label for="ruleMode">默认游戏模式<mc-select id="ruleMode" name="ruleMode"><option value="survival">生存</option><option value="creative">创造</option><option value="adventure">冒险</option><option value="spectator">旁观</option></mc-select></label>
@@ -364,7 +364,7 @@
     </div><div class="world-column">
     <section class="card world-group" data-capability="startup" aria-labelledby="worldHeapTitle">
       <div class="card-head"><h2 id="worldHeapTitle">启动内存</h2><small id="heapHint" class="world-caption"></small></div>
-      <p id="heapStatus" class="world-note" role="status">正在读取 JVM 设置…</p>
+      <p id="heapStatus" class="world-note" role="status"></p>
       <fieldset id="heapFields" class="world-fields" aria-labelledby="worldHeapTitle" hidden disabled>
         <div class="world-pair world-memory">
           <label for="heapInitial">初始堆内存<input id="heapInitial" name="heapInitial" type="number" step="any" min="0" aria-describedby="heapError" required></label>
@@ -376,7 +376,7 @@
     </section>
     <section id="worldDistanceCard" class="card world-group" data-capability="startup" aria-labelledby="worldDistancesTitle">
       <div class="card-head"><h2 id="worldDistancesTitle">区块距离</h2><small class="world-caption">3–32 区块</small></div>
-      <p id="distanceStatus" class="world-note" role="status">正在读取区块设置…</p>
+      <p id="distanceStatus" class="world-note" role="status"></p>
       <fieldset id="distances" class="world-fields" aria-labelledby="worldDistancesTitle" hidden disabled>
         <div class="world-pair">
           <label for="viewDistance">视距<input type="number" id="viewDistance" name="viewDistance" min="3" max="32" step="1" required></label>
@@ -388,7 +388,7 @@
   </form>
   <section id="worldChunky" class="card world-group" data-capability="chunky" aria-labelledby="chunkyTitle">
     <div class="card-head"><h2 id="chunkyTitle">区块预生成</h2><small class="world-caption">Chunky · 主世界</small></div>
-    <p id="chunkyStatus" class="world-note" role="status">正在读取 Chunky 状态…</p>
+    <p id="chunkyStatus" class="world-note" role="status"></p>
     <form id="chunkyForm" hidden><fieldset id="chunkyFields" class="world-fields" aria-labelledby="chunkyTitle" disabled>
       <div class="world-pair chunky-fields">
         <label for="chunkyX">中心 X<input id="chunkyX" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
@@ -415,27 +415,35 @@
   </div>
   <section class="card stack" id="addonDrop">
     <div class="addon-toolbar"><label class="addon-search"><span class="sr-only">按名称、ID 或文件名搜索</span><input type="search" id="addonSearch" placeholder="搜索名称、ID 或文件名" autocomplete="off"></label>
-      <span class="hint" id="addonCount"></span><div class="row"><button type="button" id="addonUpload" class="secondary">上传</button>
+      <div class="row"><button type="button" id="addonUpload" class="secondary">上传</button>
       <input type="file" id="addonFiles" multiple accept=".jar" hidden>
       <button type="button" id="addonCheck" class="secondary">检查更新</button><button type="button" id="addonUpdateAll" class="secondary" hidden>全部更新</button></div>
     </div>
+    <div class="addon-filters"><span class="hint" id="addonCount"></span><div class="segments" id="addonFilters" role="group" aria-label="筛选文件">
+      <button type="button" value="all" aria-pressed="true">全部 <span id="addonTotal">0</span></button>
+      <button type="button" value="available" aria-pressed="false">可更新 <span id="addonAvailable">0</span></button>
+      <button type="button" value="disabled" aria-pressed="false">已禁用 <span id="addonDisabled">0</span></button>
+    </div><span class="hint" id="addonChecked"></span></div>
     <p class="hint" id="addonStatus" role="status"></p>
     <ul class="addon-results" id="addonResults" aria-live="polite" hidden></ul>
     <table class="addon-table monitor-table"><thead><tr><th scope="col">名称与版本</th><th scope="col">适用端</th><th class="numeric" scope="col">大小</th><th scope="col">启用</th><th scope="col" aria-label="文件操作"></th></tr></thead><tbody id="addonRows"></tbody></table>
   </section>
-  <div id="addonMenu" class="player-row-menu" role="menu" aria-label="文件操作" popover="auto"><button role="menuitem" type="button" id="addonDetails">查看详情</button><button role="menuitem" type="button" id="addonTrash">移到废纸篓</button></div>
-  <dialog id="addonDetail" closedby="any" aria-labelledby="addonTitle"><div class="card-head"><h2 id="addonTitle"></h2><button class="ghost" type="button" id="addonClose">关闭</button></div><p id="addonDescription"></p><dl class="about-data" id="addonInfo"></dl></dialog>
+  <div id="addonMenu" class="player-row-menu" role="menu" aria-label="文件操作" popover="auto"><button role="menuitem" type="button" id="addonDetails">查看详情</button><button role="menuitem" type="button" id="addonMenuUpdate" hidden></button><button role="menuitem" type="button" id="addonTrash">移到废纸篓</button></div>
+  <dialog id="addonDetail" closedby="any" aria-labelledby="addonTitle"><div class="card-head"><div class="addon-name"><span id="addonIcon"></span><div><h2 id="addonTitle"></h2><small id="addonVersion"></small></div></div><button class="ghost" type="button" id="addonClose">关闭</button></div>
+    <div class="addon-links" id="addonLinks"></div><p id="addonDescription"></p><dl class="about-data" id="addonInfo"></dl>
+    <button class="secondary" type="button" id="addonDetailUpdate" hidden></button>
+  </dialog>
 </section>
 
 <section class="stack backup-view" data-views="backups" aria-label="存档备份" hidden>
   <section class="card world-group" aria-labelledby="createBackupTitle">
     <div class="card-head"><h2 id="createBackupTitle">创建备份</h2><small class="world-caption" id="backupCurrent"></small></div>
-    <p id="backupPlanStatus" class="world-note" role="status">正在读取备份状态…</p>
+    <p id="backupPlanStatus" class="world-note" role="status"></p>
     <div class="row backup-actions"><button type="button" id="backupWorld" class="primary" hidden>立即备份</button><button type="button" id="scheduleBackup" class="secondary" hidden>等空服再备份</button><button type="button" id="cancelBackup" class="secondary" hidden>取消空服备份</button></div>
   </section>
   <section class="card world-group" aria-labelledby="recoveryTitle">
     <div class="card-head"><h2 id="recoveryTitle">恢复点</h2><small id="backupCount" class="world-caption"></small></div>
-    <p id="recoveryStatus" class="world-note" role="status">正在读取恢复点…</p>
+    <p id="recoveryStatus" class="world-note" role="status"></p>
     <table id="backupTable" class="backup-table" aria-labelledby="recoveryTitle" hidden>
       <thead><tr><th scope="col">备份时间</th><th scope="col">存档</th><th scope="col">大小</th><th scope="col">类型</th><th class="restore-cell" scope="col">操作</th></tr></thead>
       <tbody id="backupList"></tbody>
@@ -490,7 +498,7 @@
   </section>
   <section class="card stack profile-card" data-capability="profile" aria-labelledby="profileTitle">
     <div class="card-head"><h2 id="profileTitle">卡顿诊断</h2><button class="secondary" type="button" id="profileServer" disabled>采样 10 秒</button></div>
-    <p class="hint" id="profileHint" role="status">正在读取诊断记录…</p>
+    <p class="hint" id="profileHint" role="status"></p>
     <div class="row profile-choice" id="profileChoice" hidden><label for="profileSelect">查看采样</label><mc-select id="profileSelect" aria-label="查看诊断采样"></mc-select></div>
     <div id="profileReport" class="stack" hidden>
       <p id="profileStats"></p><p class="hint" id="profileTiming"></p>
@@ -550,7 +558,7 @@
 </template>
 <section id="extensionsSection" class="card world-group" aria-labelledby="extensionsTitle">
   <div class="card-head"><h2 id="extensionsTitle">可选扩展</h2></div>
-  <p id="extensionStatus" class="world-note" role="status">正在检测扩展…</p>
+  <p id="extensionStatus" class="world-note" role="status"></p>
   <div id="extensionList" hidden>
     <div class="extension-row" data-extension="network"><div><strong>KubeJS 玩家网络桥</strong><small>玩家延迟与入口</small></div><span class="extension-state"></span></div>
     <div class="extension-row" data-extension="rules"><div><strong>KubeJS 规则桥</strong><small>游戏规则、TPS 与 MSPT</small></div><span class="extension-state"></span></div>
@@ -590,11 +598,11 @@
   </form></dialog>
 <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
   <form method="dialog" id="confirmForm">
-    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p>
+    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p><ul id="confirmItems" aria-label="待更新文件" tabindex="0" hidden></ul>
     <label id="confirmMatchLabel" hidden><span></span><input id="confirmMatch" type="text" autocomplete="off" spellcheck="false"></label>
     <div class="world-actions confirm-actions"><button type="button" id="confirmCancel" autofocus>取消</button>
       <button type="submit" id="confirmAccept" value="accept"></button></div>
   </form>
 </dialog>
-<div id="notice" role="status" hidden><span id="noticeText"></span><button type="button" id="dismissNotice" class="ghost" aria-label="关闭通知"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
+<div id="notice" hidden><span id="noticeText" role="status"></span><button type="button" id="dismissNotice" class="ghost" aria-label="关闭通知"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
 </body></html>

@@ -28,7 +28,7 @@
     const el = make('div', undefined, 'route-row'), caption = make('div', undefined, 'route-caption');
     const actions = make('div', undefined, 'route-actions');
     const row = {el, name:make('strong'), provider:make('small'), address:make('code'), copy:button('复制地址'),
-      probe:button('测速'), reading:make('small', '待测', 'reading'), note:make('p', '', 'entry-note'),
+      probe:button('测速'), reading:make('small', '', 'reading'), note:make('p', '', 'entry-note'),
       abort:new AbortController(), timer:0};
     el.dataset.route = entry.id;
     row.copy.className = 'secondary'; row.probe.className = 'secondary probe';

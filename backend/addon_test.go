@@ -44,23 +44,23 @@ func fabricJar(t *testing.T, id, version string) []byte {
 func TestAddonMetadataFormats(t *testing.T) {
 	var icon bytes.Buffer
 	must(t, png.Encode(&icon, image.NewRGBA(image.Rect(0, 0, 220, 110))))
-	toml := "modLoader='javafml'\n[[mods]]\nmodId='sample'\ndisplayName='样例'\nauthors='A, B'\nversion='${file.jarVersion}'\ndescription=\"\"\"第一行\n第二行\"\"\"\ndisplayURL='https://sample.test'\nlogoFile='img.png'\n[modproperties.sample]\nsources='https://sample.test/source'\n[[dependencies.sample]]\nmodId='lib'\nversionRange='[2,3)'\nside='CLIENT'\n"
+	toml := "modLoader='javafml'\nissueTrackerURL='https://sample.test/issues'\n[[mods]]\nmodId='sample'\ndisplayName='样例'\nauthors='A, B'\nversion='${file.jarVersion}'\ndescription=\"\"\"第一行\n第二行\"\"\"\ndisplayURL='https://sample.test'\nlogoFile='img.png'\n[modproperties.sample]\nsources='https://sample.test/source'\n[[dependencies.sample]]\nmodId='lib'\nversionRange='[2,3)'\nside='CLIENT'\n"
 	tests := []struct {
 		manifest, kind, loader, content, side, dependency string
 	}{
-		{"fabric.mod.json", "mods", "Fabric", `{"id":"sample","name":"样例","version":"1.2","description":"第一行\n第二行","authors":["A",{"name":"B"}],"environment":"*","depends":{"lib":[">=2","~3"]},"contact":{"homepage":"https://sample.test","sources":"https://sample.test/source"},"icon":{"16":"missing.png","128":"img.png"}}`, "both", "lib >=2 或 ~3（必需）"},
-		{"quilt.mod.json", "mods", "Quilt", `{"quilt_loader":{"id":"sample","version":"1.2","metadata":{"name":"样例","description":"第一行\n第二行","contributors":{"A":"Owner","B":"Developer"},"contact":{"homepage":"https://sample.test","sources":"https://sample.test/source"},"icon":"img.png"},"depends":[{"id":"lib","versions":{"all":[">=2","<3"]},"optional":true}]},"minecraft":{"environment":"dedicated_server"}}`, "server", "lib (>=2 且 <3)（可选）"},
+		{"fabric.mod.json", "mods", "Fabric", `{"id":"sample","name":"样例","version":"1.2","description":"第一行\n第二行","authors":["A",{"name":"B"}],"environment":"*","depends":{"lib":[">=2","~3"]},"contact":{"homepage":"https://sample.test","sources":"https://sample.test/source","issues":"https://sample.test/issues"},"icon":{"16":"missing.png","128":"img.png"}}`, "both", "lib >=2 或 ~3（必需）"},
+		{"quilt.mod.json", "mods", "Quilt", `{"quilt_loader":{"id":"sample","version":"1.2","metadata":{"name":"样例","description":"第一行\n第二行","contributors":{"A":"Owner","B":"Developer"},"contact":{"homepage":"https://sample.test","sources":"https://sample.test/source","issues":"https://sample.test/issues"},"icon":"img.png"},"depends":[{"id":"lib","versions":{"all":[">=2","<3"]},"optional":true}]},"minecraft":{"environment":"dedicated_server"}}`, "server", "lib (>=2 且 <3)（可选）"},
 		{"META-INF/mods.toml", "mods", "Forge", toml + "mandatory=false\n", "", "lib [2,3)（可选，CLIENT）"},
 		{"META-INF/neoforge.mods.toml", "mods", "NeoForge", "clientSideOnly=true\n" + toml + "type='required'\n", "client", "lib [2,3)（必需，CLIENT）"},
-		{"plugin.yml", "plugins", "Bukkit", "name: sample\nversion: '1.2'\ndescription: |-\n  第一行\n  第二行\nauthors: [A, B]\nwebsite: https://sample.test\nsource: https://sample.test/source\nicon: img.png\ndepend: [base]\nsoftdepend: [lib]\n", "", "lib（可选）"},
-		{"paper-plugin.yml", "plugins", "Paper", "name: sample\nversion: 1.2\ndescription: |-\n  第一行\n  第二行\nauthor: A\nauthors: [B]\nwebsite: https://sample.test\nsource: https://sample.test/source\nicon: img.png\ndependencies:\n  server:\n    lib:\n      required: false\n      load: BEFORE\n", "", "lib（可选，server，BEFORE）"},
+		{"plugin.yml", "plugins", "Bukkit", "name: sample\nversion: '1.2'\ndescription: |-\n  第一行\n  第二行\nauthors: [A, B]\nwebsite: https://sample.test\nsource: https://sample.test/source\nissues: https://sample.test/issues\nicon: img.png\ndepend: [base]\nsoftdepend: [lib]\n", "", "lib（可选）"},
+		{"paper-plugin.yml", "plugins", "Paper", "name: sample\nversion: 1.2\ndescription: |-\n  第一行\n  第二行\nauthor: A\nauthors: [B]\nwebsite: https://sample.test\nsource: https://sample.test/source\nissues: https://sample.test/issues\nicon: img.png\ndependencies:\n  server:\n    lib:\n      required: false\n      load: BEFORE\n", "", "lib（可选，server，BEFORE）"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.loader, func(t *testing.T) {
 			raw := addonJar(t, map[string]string{tc.manifest: tc.content, "img.png": icon.String(), "META-INF/MANIFEST.MF": "Manifest-Version: 1.0\r\nImplementation-Version: 1.\r\n 2\r\n\r\n"})
 			a, err := addonArchive(bytes.NewReader(raw), int64(len(raw)), tc.kind)
 			must(t, err)
-			if a.ID != "sample" || a.Version != "1.2" || a.Loader != tc.loader || a.Environment != tc.side || a.Description != "第一行\n第二行" || !slices.Contains(a.Authors, "A") || !slices.Contains(a.Authors, "B") || !slices.Contains(a.Dependencies, tc.dependency) || a.Warning != "" || a.Homepage != "https://sample.test" || a.Source != "https://sample.test/source" {
+			if a.ID != "sample" || a.Version != "1.2" || a.Loader != tc.loader || a.Environment != tc.side || a.Description != "第一行\n第二行" || !slices.Contains(a.Authors, "A") || !slices.Contains(a.Authors, "B") || !slices.Contains(a.Dependencies, tc.dependency) || a.Warning != "" || a.Homepage != "https://sample.test" || a.Source != "https://sample.test/source" || a.Issues != "https://sample.test/issues" {
 				t.Fatalf("metadata: %+v", a)
 			}
 			pic, err := png.Decode(bytes.NewReader(a.icon))
@@ -70,10 +70,10 @@ func TestAddonMetadataFormats(t *testing.T) {
 			}
 		})
 	}
-	raw := addonJar(t, map[string]string{"fabric.mod.json": `{"id":"x","version":"1","icon":"../outside.svg","contact":{"homepage":"javascript:alert(1)","sources":"file:///outside"}}`})
+	raw := addonJar(t, map[string]string{"fabric.mod.json": `{"id":"x","version":"1","icon":"../outside.svg","contact":{"homepage":"javascript:alert(1)","sources":"file:///outside","issues":"https://name:password@sample.test/issues"}}`})
 	a, err := addonArchive(bytes.NewReader(raw), int64(len(raw)), "mods")
 	must(t, err)
-	if a.Environment != "" || a.Homepage != "" || a.Source != "" || a.icon != nil {
+	if a.Environment != "" || a.Homepage != "" || a.Source != "" || a.Issues != "" || a.icon != nil {
 		t.Fatal("untrusted metadata", a)
 	}
 }

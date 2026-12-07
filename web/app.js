@@ -15,6 +15,14 @@ const make = (tag, text, className) => {
   if (className) element.className = className;
   return element;
 };
+function initialAvatar(name) {
+  const letters = Array.from(name || '');
+  const avatar = make('span',(letters[0] || '·').toLocaleUpperCase(),'dash-avatar');
+  const hash = letters.reduce((n,c) => (Math.imul(n,31) + c.codePointAt(0)) | 0,0);
+  avatar.dataset.tone = Math.abs(hash) % 5;
+  avatar.setAttribute('aria-hidden','true');
+  return avatar;
+}
 const managed = game => game.managed !== false;
 
 function dismissNotice() {
@@ -27,17 +35,20 @@ function notice(text, error = false) {
   const box = byId('notice'), message = byId('noticeText');
   clearTimeout(noticeTimer);
   box.classList.toggle('error', error);
-  box.setAttribute('role', error ? 'alert' : 'status');
+  message.setAttribute('role', error ? 'alert' : 'status');
   box.hidden = false;
   message.textContent = text;
   noticeTimer = setTimeout(dismissNotice, error ? 9000 : 4500);
 }
 
-function confirmAction(title, message, action, {danger = false, match = ''} = {}) {
+function confirmAction(title, message, action, {danger = false, match = '', items = []} = {}) {
   const dialog = byId('confirmDialog'), field = byId('confirmMatch'), accept = byId('confirmAccept');
   if (dialog.open) return Promise.resolve(false);
   byId('confirmTitle').textContent = title;
   byId('confirmMessage').textContent = message;
+  const list = byId('confirmItems');
+  list.replaceChildren(...items.map(text => make('li',text)));
+  list.hidden = !items.length;
   const label = byId('confirmMatchLabel');
   label.hidden = !match;
   label.firstElementChild.textContent = match ? '输入当前存档名 ' + match + ' 以确认' : '';

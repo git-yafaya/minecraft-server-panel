@@ -151,7 +151,7 @@ function paintPropertyPanel() {
   byId('propertyRestart').hidden = !propertiesSaved || !game.processActive || dirty;
   byId('propertyRestart').disabled = busy || !game.online || !managed(game);
   setText('propertyFeedback',conflict ? '开服状态已变化。请放弃该草稿，再到游戏规则修改。' :
-    dirty ? '有未保存的属性修改' : '服务器属性已保存，重启后生效。');
+    dirty ? '有未保存的属性修改' : propertiesSaved ? '服务器属性已保存，重启后生效。' : '');
   syncUnloadGuard();
 }
 
@@ -191,17 +191,24 @@ function drawGameList() {
   setText('listStatus',snapshot?.error || (!rows ? '正在读取名单…' : rows.length ? rows.length + ' 条记录' : '名单为空'));
   if (!rows?.length) return;
   const head = make('tr');
-  for (const label of [...cols.map(([,label]) => label),'操作']) {
+  for (const [,label] of cols) {
     const cell = make('th',label); cell.scope = 'col'; head.append(cell);
   }
+  const actionHead = make('th'); actionHead.scope = 'col'; actionHead.setAttribute('aria-label','名单操作'); head.append(actionHead);
   byId('listHead').replaceChildren(head);
   byId('listRows').replaceChildren(...rows.map(entry => {
     const row = make('tr'), target = entry.name || entry.ip;
-    for (const [key] of cols) {
+    for (const [key,label] of cols) {
       const text = entry[key] === 'forever' ? '永久' : entry[key] ?? '—';
-      row.append(make('td',String(text)));
+      const cell = make('td');
+      if (key === 'name') cell.append(playerIdentity(text));
+      else {
+        cell.textContent = String(text);
+        if (key !== 'ip') cell.dataset.label = label;
+      }
+      row.append(cell);
     }
-    const cell = make('td'), remove = make('button',listKind.startsWith('banned-') ? '解封' : '移除','secondary');
+    const cell = make('td'), remove = make('button',listKind.startsWith('banned-') ? '解封' : '移除','ghost');
     remove.type = 'button'; remove.setAttribute('aria-label',remove.textContent + ' ' + target);
     remove.onclick = () => changeGameList('remove',target,remove);
     cell.append(remove); row.append(cell); return row;

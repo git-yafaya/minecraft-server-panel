@@ -164,8 +164,14 @@ function playerDuration(joined, now) {
   return Math.floor(minutes / 60) + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分' : '');
 }
 
+function playerIdentity(name) {
+  const who = make('span',undefined,'player-identity');
+  who.append(initialAvatar(name),make('span',name));
+  return who;
+}
 function makePlayerRow(name) {
-  const row = make('tr'), who = make('th', name);
+  const row = make('tr'), who = make('th');
+  who.append(playerIdentity(name));
   row.dataset.player = name;
   who.scope = 'row';
   const route = make('td'), latency = make('td', undefined, 'numeric latency');
