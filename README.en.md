@@ -22,9 +22,13 @@ The header and browser tab use the server name confirmed during setup. The panel
 - **Players → Lists.** Manage the Java whitelist, operators, player bans and IP bans. The panel verifies changes made by live commands and edits the game JSON files while stopped.
 
 
+**计划 → 新建任务 (Schedules)** runs power actions, backups or a sequence of console commands daily, weekly, at hourly intervals or once. Preview the next three occurrences in the panel host’s local time, and optionally wait for an empty server or announce a shutdown or restart. Occurrences missed while the panel was closed are recorded.
+
+**诊断 → 崩溃 (Crash reports)** lists the latest 50 game, JVM and managed-process exit reports. Open a report to inspect matching evidence, suspected mods and stack frames, or search, copy and download its text. Reports over 5 MiB show the first and last 1 MiB.
+
 **备份 → 空服维护** queues one restart after 60 seconds with zero players. A join resets the countdown. The game checks for players again in the command that stops it. The plan can be cancelled while waiting and survives closing the browser. Exiting the panel process or switching game processes cancels the pending plan.
 
-**性能 → 卡顿诊断** starts Minecraft's built-in 10-second `perf start` capture. Its report shows average tick work, next-tick waiting time, maximum tick cycle length (including waits), and the most expensive leaf sections of the tick workload. The panel retains summaries for 24 hours and shows up to 12 in the chosen time window. A historical lag warning shows only captures that overlapped its delay. Minecraft keeps the original ZIP under `debug/profiling/`.
+**诊断 → 卡顿 → 卡顿诊断** starts Minecraft's built-in 10-second `perf start` capture. Its report shows average tick work, next-tick waiting time, maximum tick cycle length (including waits), and the most expensive leaf sections of the tick workload. The panel retains summaries for 24 hours and shows up to 12 in the chosen time window. A historical lag warning shows only captures that overlapped its delay. Minecraft keeps the original ZIP under `debug/profiling/`.
 
 Under **备份 → 恢复点**, back up the world while online or offline. Online backups use `save-all flush`, which can cause a short hitch. The panel copies the whole world on the same disk, retries if it changes during the copy, and verifies the ZIP before listing it. Fresh bindings use `.mc-panel/存档恢复点/` inside the game folder. Choose Restore on a point and confirm. The panel validates the archive and saves a separate copy of the current progress before switching. Online restores stop and reopen the game. Offline restores leave it stopped.
 
@@ -41,11 +45,11 @@ Under **设置 → 联机入口 → 编辑入口**, add, edit or remove game add
 
 **设置 → 隧道** checks the local self-hosted and Sakura frpc processes every ten seconds, with manual refresh. It shows their PIDs and established external TCP connections independently of the game server. Associate one entry per client to identify player connections. Live readings use the current name and historical samples keep the name at the time of capture. Configure the actual tunnel in its client.
 
-Use the sidebar for the console, players, world, backups, performance and settings. The overview groups recent logs with addresses and the online roster. Switching views preserves command drafts and unsaved settings.
+Use the sidebar for the console, players, world, mods or plugins, backups, schedules, diagnostics and settings. The overview groups recent logs with addresses and the online roster. Switching views preserves command drafts and unsaved settings.
 
-**Performance history** samples TPS, mean tick time and Java resident memory every 15 seconds while the panel process runs, even with the browser closed. Samples are kept for 24 hours in the bound server's `performance.sqlite3`. Choose 15 minutes, one hour or one day. Click the chart or use the time slider to inspect an individual sample. The axis spans the recorded times and missing readings produce gaps. The table shows up to 20 of the latest Minecraft `Can't keep up!` warnings in the selected window, with seconds and ticks behind.
+**诊断 → 性能 (performance history)** samples TPS, mean tick time and Java resident memory every 15 seconds while the panel process runs, even with the browser closed. Samples are kept for 24 hours in the bound server's `performance.sqlite3`. Choose 15 minutes, one hour or one day. Click the chart or use the time slider to inspect an individual sample. The axis spans the recorded times and missing readings produce gaps. The **卡顿** tab shows up to 20 of the latest Minecraft `Can't keep up!` warnings in the selected window, with seconds and ticks behind.
 
-**Warning details** open when you select a warning row. The chart covers two minutes on each side and marks the warning time. The log shows up to five lines on each side, expandable to thirty. It reads the current log or its dated gzip archive and reports missing readings. Each warning has a direct link during the 24-hour retention period.
+**诊断 → 卡顿 (warning details)** open when you select a warning row. The chart covers two minutes on each side and marks the warning time. The log shows up to five lines on each side, expandable to thirty. It reads the current log or its dated gzip archive and reports missing readings. Each warning has a direct link during the 24-hour retention period.
 
 **Command favorites** are stored in the current browser. Type a command, open 指令栏 → 指令收藏 and choose 收藏当前输入. Click a saved command to fill the console draft, then press 发送 to execute. 移除 deletes a favorite.
 
