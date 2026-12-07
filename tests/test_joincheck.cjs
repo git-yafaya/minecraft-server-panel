@@ -54,7 +54,7 @@ test('reads renamed compressed top-level JAR with multiple mod IDs and manifest 
     '[[mods]]', 'modId = "second"', 'version = "1"'].join('\n');
   writeFileSync(join(dir, 'META-INF/neoforge.mods.toml'), mods);
   writeFileSync(join(dir, 'META-INF/MANIFEST.MF'), 'Manifest-Version: 1.0\r\nImplementation-Version: 2.1\r\n');
-  const bytes = execFileSync('/usr/bin/zip', ['-q', '-', 'META-INF/neoforge.mods.toml', 'META-INF/MANIFEST.MF'], {cwd:dir});
+  const bytes = execFileSync('go', ['run', './scripts/zipdir.go', dir], {cwd:join(__dirname, '..')});
   assert.deepEqual(await jarManifest(new File([bytes], '随便重命名.jar')),
     [{id:'common', name:'common', version:'2.1'}, {id:'second', name:'second', version:'1'}]);
   await assert.rejects(jarManifest(new Blob(['broken'])));
