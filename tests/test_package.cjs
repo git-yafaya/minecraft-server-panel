@@ -42,9 +42,15 @@ test('分发包首次接入、同窗口换服、退出后重开，按自定义�
     const {stdout} = await exec('bash', [script, tmp.split(path.sep).join('/')], {cwd:path.join(__dirname, '..')});
     archive = path.join(tmp, path.basename(stdout.trim()));
   }
+  await exec('go', ['run', './tests/check_package_zip.go', path.resolve(archive)], {cwd:path.join(__dirname, '..')});
   if (mac) await exec('/usr/bin/ditto', ['-x', '-k', archive, tmp]);
-  else if (windows) await exec(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', tmp]);
+  else if (windows) await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Expand-Archive -LiteralPath $env:MC_PANEL_TEST_ARCHIVE -DestinationPath . -ErrorAction Stop'],
+    {cwd:tmp, env:{...process.env, MC_PANEL_TEST_ARCHIVE:path.resolve(archive)}});
   else await exec('unzip', ['-q', archive, '-d', tmp]);
+  for (const file of ['使用说明.md', '可选桥接/panel_player_network.js', '可选桥接/panel_rank_bridge.js', '可选桥接/panel_chunky.js']) {
+    assert.ok((await fs.stat(path.join(dir, file))).isFile(), file);
+  }
 
   const port = await freePort(Number(process.env.MC_PANEL_TEST_PORT) || 0);
   const url = 'http://127.0.0.1:' + port;
