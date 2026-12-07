@@ -64,9 +64,29 @@ function fakeServer() {
 }
 
 function testStep(name) {
+  const ids = ['status', 'serverName', document.activeElement?.id];
+  if (window.managerFixture) ids.push('chooseInstance', 'instanceDir', 'instanceProfile', 'instanceEntry', 'instanceName', 'retryInstances', 'instanceChanged');
+  const elements = {};
+  for (const id of ids.filter(Boolean)) {
+    const el = document.getElementById(id);
+    if (el) elements[id] = {hidden:el.hidden, disabled:el.disabled, open:el.open,
+      value:el.type === 'password' ? undefined : el.value, text:el.childElementCount ? undefined : el.textContent.slice(0,120)};
+  }
+  const messages = [...document.querySelectorAll('[role="alert"], .field-error, #instanceFeedback, #connectionIssue, #noticeText')]
+    .filter(el => el.textContent.trim() && el.getClientRects().length).map(el => el.textContent.trim());
+  const state = JSON.stringify({entry:performance.getEntriesByType('navigation')[0]?.name, url:location.href,
+    phase:sessionStorage.getItem('browserStep'), session:document.documentElement.dataset.session,
+    binding:document.documentElement.dataset.binding, elements, messages, errors:window.fixture?.errors,
+    requests:window.managerFixture?.events.slice(-5).map(event => event.url), browser:navigator.userAgent});
   document.body.dataset.testStep = name;
-  // 进程被宿主强制超时终止时可能没有 DOM 输出，保留最后一次阶段回执。
-  navigator.sendBeacon('/test-step?name=' + encodeURIComponent(name));
+  document.body.dataset.testState = encodeURIComponent(state);
+  // 进程被宿主强制超时终止时可能没有 DOM 输出，保留最后一次现场。
+  navigator.sendBeacon('/test-step?' + new URLSearchParams({name,state}));
+}
+
+function browserFailure(error) {
+  document.body.dataset.testResult = error.message;
+  testStep(document.body.dataset.testStep);
 }
 
 async function checkInteractions() {
@@ -223,7 +243,7 @@ async function checkInteractions() {
     check(requests.length > hiddenCount,'回到面板应立即重新同步');
     check(!errors.length, '浏览器错误 ' + errors.join(' / '));
     document.body.dataset.testResult = 'passed';
-  } catch (error) { document.body.dataset.testResult = [...window.fixture.errors,error.message].join(' / '); }
+  } catch (error) { browserFailure(error); }
 }
 
 function fakeManager() {
@@ -238,7 +258,8 @@ function fakeManager() {
     const body = options.body && JSON.parse(options.body);
     events.push({url,pin,body});
     if (url === '/api/instances' || url === '/api/instances?versions=1') {
-      await new Promise(resolve => setTimeout(resolve, 50));
+      // 首次发现刻意慢于旧测试的 100 ms，覆盖延迟响应及重载。
+      await new Promise(resolve => setTimeout(resolve, 250));
       const recent = Object.values(stored.profiles).map(({dir,name}) => {
         const identity = dir === other ? {platform:'paper',minecraftVersion:'1.21.1',software:'Minecraft Java 1.21.1 · Paper 1.21.1-133-ver/1.21.1@3cb8529'} : {software:'NeoForge'};
         return {dir,name,identity:url.includes('?versions=1') ? identity : undefined};
@@ -273,23 +294,32 @@ function fakeManager() {
 async function checkInstances() {
   const get = id => document.getElementById(id), wait = ms => new Promise(resolve => setTimeout(resolve,ms));
   const check = (ok, message) => { if (!ok) throw Error(message); };
+  const waitFor = async (ready, message) => {
+    const deadline = performance.now() + 3000;
+    while (!ready()) {
+      check(get('retryInstances').hidden && !window.fixture.errors.length && performance.now() < deadline, message);
+      await wait(20);
+    }
+  };
+  const waitForForm = () => waitFor(() => get('instanceDialog').getAttribute('aria-busy') === 'false', '等待接入表单操作完成');
   try {
     testStep('发现当前服务端');
     const {first,other,stored,events} = window.managerFixture;
-    await wait(100);
-    check(!window.fixture.errors.length,'初始化错误 ' + window.fixture.errors.join(' / '));
     const phase = sessionStorage.getItem('browserStep');
+    const root = document.documentElement;
+    await waitFor(() => phase ? root.dataset.binding === 'ready' : root.dataset.session === 'unbound', '等待服务端发现和页面初始化');
+    check(!window.fixture.errors.length && get('retryInstances').hidden,'初始化失败');
     if (!phase) {
       testStep('首次接入与取消选择');
       check(events.length===1 && events[0].url==='/api/instances','首次确认前应只发服务端列表请求');
       check(!get('chooseInstance').hidden && get('instanceDir').value==='/test/启动器建议','启动器目录应进入待确认表单');
       get('closeInstance').click(); check(get('chooseInstance').hidden && get('mainContent').hidden,'取消接入不能管理未确认目录');
-      get('openSetup').click(); get('browseInstance').click(); await wait(20);
-      check(get('instanceDir').value===first && !events.some(e=>e.url.endsWith('/inspect')),'取消原生选目录应保留原输入');
+      get('openSetup').click(); get('browseInstance').click(); await waitForForm();
+      check(get('instanceDir').value===first && events.some(e=>e.url.endsWith('/browse')) && !events.some(e=>e.url.endsWith('/inspect')),'取消原生选目录应保留原输入');
       testStep('目录错误与手动入口');
-      get('instanceDir').value='/test/不存在'; get('inspectInstance').click(); await wait(20);
+      get('instanceDir').value='/test/不存在'; get('inspectInstance').click(); await waitForForm();
       check(get('instanceFeedback').textContent.includes('找不到') && get('instanceDir').value.endsWith('不存在'),'错误应保留目录');
-      get('instanceDir').value=first; get('inspectInstance').click(); await wait(20);
+      get('instanceDir').value=first; get('inspectInstance').click(); await waitForForm();
       check(!get('manualEntryLabel').hidden && !get('instanceProfile').hidden && !events.some(e=>e.url.endsWith('/select')),'缺少识别信息应允许手填并等待确认');
       testStep('长路径布局');
       const path = get('inspectedDir'), prefix = path.firstElementChild, choose = get('chooseAgain');
@@ -300,7 +330,7 @@ async function checkInstances() {
         '长路径应在中间省略，保留末尾，重选目录保持单行');
       testStep('首次提交失败后重试');
       get('manualEntry').value='start.sh'; get('instanceName').value='模拟失败'; get('instancePack').value='稻谷'; get('instancePackVersion').value='2.0';
-      get('selectInstance').click(); await wait(20);
+      get('selectInstance').click(); await waitForForm();
       check(get('instanceFeedback').textContent.includes('入口暂时不可用') && get('instancePackVersion').value==='2.0','提交失败应保留编辑');
       testStep('确认接入并重载');
       get('instanceName').value='云杉服'; sessionStorage.setItem('browserStep','edit'); get('selectInstance').click();
@@ -310,9 +340,10 @@ async function checkInstances() {
     if (phase === 'edit') {
       testStep('重载接入资料并编辑');
       check(last.pin==='' && last.body.entry==='start.sh' && get('instanceLanding').hidden,'首次确认应使用空实例头并完整重载');
-      location.hash='overview?section=setup'; await wait(40);
+      location.hash='overview?section=setup';
+      await waitFor(() => get('workspace').dataset.view === 'settings', '等待接入资料显示');
       check(get('bindingName').textContent==='云杉服' && get('bindingPack').textContent==='稻谷' && get('bindingPackVersion').textContent==='2.0' && get('bindingSoftware').textContent==='NeoForge','服名、整合包、版本和运行端应分别显示');
-      get('editInstance').click(); await wait(20);
+      get('editInstance').click(); await waitForForm();
       check(get('inspectedDir').textContent===first && get('instanceEntry').value==='start.sh','已确认资料应能重新编辑');
       get('instanceName').value='云杉二服'; get('instancePack').value=''; get('instancePackVersion').value='';
       testStep('保存资料并重载');
@@ -321,11 +352,12 @@ async function checkInstances() {
     if (phase === 'switch') {
       testStep('切换菜单与未保存草稿');
       check(last.pin===encodeURIComponent(first) && get('serverName').textContent==='云杉二服' && last.body.packName==='' && last.body.packVersion==='','已确认资料可保存为空整合包并刷新');
-      location.hash='console'; await wait(20);
+      location.hash='console'; await waitFor(() => get('workspace').dataset.view === 'console', '等待控制台显示');
       get('command').value='say 未提交草稿'; get('switchInstance').click();
       check(!get('instanceDraftWarning').hidden,'切换前应提示草稿清空');
-      await wait(90);
-      const version = get('recentInstances').querySelector('small[title]');
+      const otherVersion = () => get('recentInstances').querySelector('li:first-child small[title]');
+      await waitFor(otherVersion, '等待最近服务端版本载入');
+      const version = otherVersion();
       check(version.textContent==='Paper 1.21.1 · #133' && version.title.endsWith('@3cb8529'),'切换器应显示短版本并保留完整来源');
       testStep('选择最近服务端并重载');
       sessionStorage.setItem('browserStep','stale');
@@ -342,7 +374,7 @@ async function checkInstances() {
     await panelRequest('/api/action',{method:'POST',body:'{}'}).then(()=>{throw Error('旧页不应发送操作');},()=>{});
     check(events.length===count && !window.fixture.errors.length,'旧页须在发出请求前阻止写入');
     document.body.dataset.testResult = 'passed';
-  } catch(error) { document.body.dataset.testResult = [...window.fixture.errors,error.message].join(' / '); }
+  } catch(error) { browserFailure(error); }
 }
 
 function fakeAddons() {
@@ -423,7 +455,7 @@ async function checkAddons() {
     require(rows.querySelector('input').disabled && get('addonUpload').title === '停服后可改','运行中禁止写入');
     require(!window.fixture.errors.length,window.fixture.errors.join('/'));
     document.body.dataset.testResult = 'passed';
-  } catch (e) { document.body.dataset.testResult = e.message; }
+  } catch (e) { browserFailure(e); }
 }
 
 function fakeConfig() {
@@ -504,34 +536,40 @@ async function checkConfig() {
     check(!visible(get('listPanel')) && !visible(get('playerTabs').querySelector('[value=lists]')),'基岩版隐藏 Java 名单');
     check(!window.fixture.errors.length,window.fixture.errors.join('/'));
     document.body.dataset.testResult='passed';
-  } catch(e) { document.body.dataset.testResult=[...window.fixture.errors,e.message].join(' / '); }
+  } catch(e) { browserFailure(e); }
 }
 
-function assertBrowserResult(dom, lastStep, error) {
+function assertBrowserResult(dom, last = {}, error) {
   const body = dom.match(/<body\b(?:[^>"']|"[^"]*"|'[^']*')*>/i)?.[0] || '';
-  const step = body.match(/\sdata-test-step="([^"]*)"/)?.[1] || lastStep || '等待检查脚本载入';
+  const step = body.match(/\sdata-test-step="([^"]*)"/)?.[1] || last.step || '等待检查脚本载入';
+  const encoded = body.match(/\sdata-test-state="([^"]*)"/)?.[1];
+  const state = encoded ? decodeURIComponent(encoded) : last.state;
   const result = body.match(/\sdata-test-result="([^"]*)"/)?.[1];
-  if (error) assert.fail(`浏览器进程未完成（最后阶段：${step}）：${error.message}`);
-  assert.equal(result, 'passed', `最后阶段：${step}；${result || '虚拟时间结束时未收到检查结果'}`);
+  const context = state ? '\n页面现场 ' + state : '';
+  if (error) assert.fail(`浏览器进程未完成（最后阶段：${step}）：${error.message}${context}`);
+  assert.equal(result, 'passed', `最后阶段：${step}；${result || '虚拟时间结束时未收到检查结果'}${context}`);
 }
 
 test('浏览器检查失败和超时报告 DOM 中的最后阶段，未输出 DOM 时保留步骤回执', () => {
   assertBrowserResult('<body data-test-result="passed">');
+  const last = {step:'首次重载',state:'目录尚未载入'};
+  const state = encodeURIComponent('{"instanceDir":"/test/启动器建议","messages":["目录错误"]}');
   for (const result of ['', ' data-test-result="断言失败"']) {
-    assert.throws(() => assertBrowserResult('<body data-test-step="恢复连接"' + result + '>', '旧阶段'), /最后阶段：恢复连接/);
+    assert.throws(() => assertBrowserResult('<body data-test-step="恢复连接" data-test-state="' + state + '"' + result + '>', last),
+      /最后阶段：恢复连接[\s\S]*"instanceDir":"\/test\/启动器建议"[\s\S]*目录错误/);
   }
-  assert.throws(() => assertBrowserResult('<body data-test-step="选择目录">', '旧阶段', Error('超时')), /最后阶段：选择目录.*超时/);
-  assert.throws(() => assertBrowserResult('', '首次重载', Error('超时')), /最后阶段：首次重载.*超时/);
+  assert.throws(() => assertBrowserResult('<body data-test-step="选择目录">', last, Error('超时')), /最后阶段：选择目录.*超时/);
+  assert.throws(() => assertBrowserResult('', last, Error('超时')), /最后阶段：首次重载.*超时[\s\S]*目录尚未载入/);
 });
 
 async function runBrowserTest(t, manager = false, addons = false, config = false) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(),'mc-panel-ui-test-'));
   t.after(()=>fs.rmSync(profile,{recursive:true,force:true}));
-  let lastStep = '';
+  let last = {};
   const server = http.createServer((req,res) => {
     const url = req.url, parsed = new URL(url,'http://localhost');
     if (parsed.pathname === '/test-step' && req.method === 'POST') {
-      lastStep = parsed.searchParams.get('name');
+      last = {step:parsed.searchParams.get('name'),state:parsed.searchParams.get('state')};
       res.writeHead(204); return res.end();
     }
     if (parsed.pathname === '/') {
@@ -545,7 +583,7 @@ async function runBrowserTest(t, manager = false, addons = false, config = false
     if (url === '/favicon.png') { res.setHeader('Content-Type','image/png'); return res.end(fs.readFileSync(path.join(webDir,'favicon.png'))); }
     res.setHeader('Content-Type',url.endsWith('.css')?'text/css':'application/javascript');
     if (url === '/fixture.js') return res.end('('+fakeServer+')();' + (manager ? '('+fakeManager+')();' : addons ? '('+fakeAddons+')();' : config ? '('+fakeConfig+')();' : ''));
-    if (url === '/check.js') return res.end(testStep.toString()+'\n;('+(manager ? checkInstances : addons ? checkAddons : config ? checkConfig : checkInteractions)+')()');
+    if (url === '/check.js') return res.end(testStep.toString()+'\n'+browserFailure.toString()+'\n;('+(manager ? checkInstances : addons ? checkAddons : config ? checkConfig : checkInteractions)+')()');
     const file = path.join(webDir,url.slice(1));
     if (['.js','.css'].includes(path.extname(file)) && fs.existsSync(file)) return res.end(fs.readFileSync(file));
     res.writeHead(404); res.end();
@@ -559,9 +597,9 @@ async function runBrowserTest(t, manager = false, addons = false, config = false
   try {
     ({stdout:dom} = await promisify(execFile)(chrome,args,{timeout:25000,maxBuffer:4*1024*1024}));
   } catch (error) {
-    assertBrowserResult(error.stdout || '',lastStep,error);
+    assertBrowserResult(error.stdout || '',last,error);
   }
-  assertBrowserResult(dom,lastStep);
+  assertBrowserResult(dom,last);
 }
 const browserOptions = {skip: process.env.MC_PANEL_SKIP_BROWSER_TESTS === '1'
   ? 'MC_PANEL_SKIP_BROWSER_TESTS=1，真实浏览器交互由沙箱外验收'
