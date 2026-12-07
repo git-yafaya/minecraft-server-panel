@@ -25,17 +25,18 @@ type rankSnapshot struct {
 	Profiles map[string]string   `json:"profiles"`
 }
 
-func (p *panel) operators() ([]object, error) {
-	var ops []object
-	e := readJSON(filepath.Join(p.game, "ops.json"), &ops)
-	if os.IsNotExist(e) {
-		return []object{}, nil
+func (p *panel) gameListRows(file string) ([]object, error) {
+	root, err := configRoot(p.game)
+	if err != nil {
+		return nil, err
 	}
-	if e == nil && ops == nil {
-		e = errors.New("管理员名单格式无效")
-	}
-	return ops, e
+	defer root.Close()
+	rows, _, err := loadGameList(root, file)
+	return rows, err
 }
+
+func (p *panel) operators() ([]object, error) { return p.gameListRows("ops.json") }
+
 func (p *panel) readRankBridge(world string, online bool) rankSnapshot {
 	path := filepath.Join(p.game, "local/panel-ranks.json")
 	var s rankSnapshot
@@ -69,8 +70,7 @@ func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot 
 		s.Members = []rankMember{}
 	}
 	s.Profiles = map[string]string{}
-	var cache []object
-	_ = readJSON(filepath.Join(p.game, "usercache.json"), &cache)
+	cache, _ := p.gameListRows("usercache.json")
 	for _, rows := range [][]object{cache, ops} {
 		for _, m := range rows {
 			if id, name := str(m["uuid"]), str(m["name"]); id != "" && name != "" {

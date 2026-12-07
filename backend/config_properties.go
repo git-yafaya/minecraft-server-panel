@@ -213,6 +213,9 @@ var propertyDefaults = map[string]string{
 
 func secretProperty(key string) bool {
 	key = strings.ToLower(key)
+	if key == "text-filtering-config" || strings.HasSuffix(key, "apikey") || strings.HasSuffix(key, "privatekey") || strings.HasSuffix(key, "accesskey") {
+		return true
+	}
 	return strings.Contains(key, "password") || strings.Contains(key, "passcode") || strings.Contains(key, "secret") ||
 		strings.Contains(key, "token") || strings.Contains(key, "credential") ||
 		strings.HasSuffix(key, "-key") || strings.HasSuffix(key, ".key") || strings.HasSuffix(key, "_key") || key == "key"
