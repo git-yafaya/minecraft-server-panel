@@ -18,6 +18,9 @@ func main() {
 	}
 	defer r.Close()
 	for _, f := range r.File {
+		if f.Name == "MC-Server-Panel/start-panel.sh" && f.Mode().Perm()&0o100 == 0 {
+			log.Fatal("ZIP 中的 start-panel.sh 缺少所有者可执行权限")
+		}
 		if strings.Contains(f.Name, `\`) {
 			log.Fatalf("ZIP 中央目录路径含反斜杠：%q", f.Name)
 		}

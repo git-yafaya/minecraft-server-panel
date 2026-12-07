@@ -1,4 +1,4 @@
-# 在 GitHub 的 Mac 和 Windows 机器上打包安装包。发布 Release 时自动上传；
+# 在 GitHub 的 macOS、Windows 和 Linux 机器上打包。发布 Release 时自动上传。
 # 手动触发时填写 tag 则上传到该 Release，留空只构建并保存为工作流产物，用于试跑。
 name: 安装包
 
@@ -25,6 +25,10 @@ jobs:
             asset: MC-Server-Panel-macOS-arm64.zip
           - os: windows-latest
             asset: MC-Server-Panel-Windows-amd64.zip
+          - os: ubuntu-latest
+            asset: MC-Server-Panel-Linux-amd64.zip
+          - os: ubuntu-24.04-arm
+            asset: MC-Server-Panel-Linux-arm64.zip
     runs-on: ${{ matrix.os }}
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -46,9 +50,21 @@ jobs:
             echo "C:/ProgramData/mingw64/mingw64/bin" >> "$GITHUB_PATH"
           fi
 
+      - name: 准备 Info-ZIP 写入 UTF-8 文件名所需的 locale
+        if: runner.os == 'Linux'
+        run: |
+          locale -a | grep -Fxi en_US.utf8 || sudo locale-gen en_US.UTF-8
+          echo 'LC_ALL=en_US.UTF-8' >> "$GITHUB_ENV"
+
       - name: 打包
         shell: bash
         run: bash scripts/package.sh dist
+
+      - name: 验证 Linux 发行包
+        if: runner.os == 'Linux'
+        env:
+          MC_PANEL_TEST_ARCHIVE: dist/${{ matrix.asset }}
+        run: node --test tests/test_package.cjs
 
       - name: 上传到 Release
         if: env.TAG != ''

@@ -47,7 +47,10 @@ test('分发包首次接入、同窗口换服、退出后重开，按自定义�
   else if (windows) await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     'Expand-Archive -LiteralPath $env:MC_PANEL_TEST_ARCHIVE -DestinationPath . -ErrorAction Stop'],
     {cwd:tmp, env:{...process.env, MC_PANEL_TEST_ARCHIVE:path.resolve(archive)}});
-  else await exec('unzip', ['-q', archive, '-d', tmp]);
+  else {
+    await exec('unzip', ['-q', archive, '-d', tmp]);
+    await fs.access(path.join(dir, 'start-panel.sh'), fs.constants.X_OK);
+  }
   for (const file of ['使用说明.md', '可选桥接/panel_player_network.js', '可选桥接/panel_rank_bridge.js', '可选桥接/panel_chunky.js']) {
     assert.ok((await fs.stat(path.join(dir, file))).isFile(), file);
   }
