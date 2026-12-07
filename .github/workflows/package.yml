@@ -1,0 +1,66 @@
+# 在 GitHub 的 Mac 和 Windows 机器上打包安装包。发布 Release 时自动上传；
+# 手动触发时填写 tag 则上传到该 Release，留空只构建并保存为工作流产物，用于试跑。
+name: 安装包
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 上传到哪个 Release（如 v0.6.0），留空则只构建不上传
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            asset: MC-Server-Panel-macOS-arm64.zip
+          - os: windows-latest
+            asset: MC-Server-Panel-Windows-amd64.zip
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      # 发布 Release 时用该 tag 的代码；手动触发时用所选分支的代码
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      # 面板的 SQLite 需要 CGO，Windows 镜像里没有 gcc 时再装 MinGW
+      - name: 准备 C 编译器
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if ! command -v gcc >/dev/null; then
+            choco install mingw -y --no-progress
+            echo "C:/ProgramData/mingw64/mingw64/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: 打包
+        shell: bash
+        run: bash scripts/package.sh dist
+
+      - name: 上传到 Release
+        if: env.TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "dist/${{ matrix.asset }}" --clobber
+
+      - name: 保存为工作流产物
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
