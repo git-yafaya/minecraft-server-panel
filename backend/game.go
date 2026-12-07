@@ -29,6 +29,7 @@ import (
 type gameStatus struct {
 	Online, Managed, PlayersKnown bool
 	AwaitingReady                 bool
+	StartFailure                  string
 	StartedAt                     int64
 	LastInactiveAtMS              int64
 	Count, Limit                  int
@@ -42,6 +43,8 @@ func (s gameStatus) availability(active bool) string {
 	switch {
 	case s.Online:
 		return "online"
+	case s.StartFailure != "":
+		return "startup-failed"
 	case !active:
 		return "offline"
 	case s.AwaitingReady:
@@ -241,6 +244,10 @@ func (g *localGame) Status() gameStatus {
 	status.Managed = r.PID > 0
 	status.StartedAt = r.StartedAt
 	status.AwaitingReady = r.AwaitingReady
+	status.StartFailure = r.StartFailure
+	if status.StartFailure != "" {
+		return status
+	}
 	if !status.Managed {
 		if g.edition != "java" {
 			return status

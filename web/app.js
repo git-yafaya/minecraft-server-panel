@@ -260,6 +260,7 @@ async function poll() {
     lastDisconnects = null;
     drawActivity();
     setText('status', '面板未同步');
+    byId('status').title = '';
     const issue = byId('connectionIssue');
     issue.hidden = false;
     setText('connectionIssue', '暂时无法读取服务端状态，将自动重试。' + (error instanceof TypeError || error instanceof SyntaxError ? '' : error.message));
@@ -404,19 +405,21 @@ function paintWorldControls() {
   const starting = !stopping && (game.state === 'starting' || world.busy && /开服|启动|载入/.test(world.progress));
   const label = stopping ? '停服中' : starting ? '开服中' : game.online ? '运行中' : game.processActive ? '服务端未响应' : '已停服';
   const status = byId('status');
+  status.title = game.startFailure || '';
   if (waiting) {
     status.dataset.state = 'restart-pending';
     drawRestartCountdown();
   } else {
     if (starting) status.dataset.state = 'starting';
     else delete status.dataset.state;
-    setText('status', label);
+    setText('status', game.startFailure ? '启动失败' : label);
   }
   status.classList.toggle('up', !waiting && label === '运行中');
   status.classList.toggle('busy', waiting || stopping || starting);
   const steady = !world.busy && ((game.online && ['服务端已启动','服务端进程已启动，可在控制台查看加载进度'].includes(world.progress)) ||
     (!game.processActive && world.progress === '服务端已停服'));
-  setText('worldProgress', steady ? '' : world.progress || '');
+  const overview = byId('workspace').dataset.view === 'overview';
+  setText('worldProgress', game.startFailure ? (overview ? '' : game.startFailure) : steady ? '' : world.progress || '');
 }
 async function submitWorld(body, button, feedback, perform = postAction) {
   if (pendingWorld || !connected || button.matches(':disabled') || body.current !== panelData?.world.name) return false;

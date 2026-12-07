@@ -20,6 +20,7 @@ function instanceChanged() {
   connected = false;
   clearTimeout(pollTimer);
   byId('status').textContent = '服务端已切换';
+  byId('status').title = '';
   byId('status').classList.remove('up','busy');
   delete byId('status').dataset.state;
   byId('cancelCrashRestart').hidden = true;
@@ -240,7 +241,7 @@ async function openInstanceMenu(event) {
       }
       const use = li.firstElementChild, [,label,dot] = use.children, [name,version] = label.children;
       const state = record.dir === pageInstance && connected ? panelData?.game.state : data.states?.[record.dir];
-      const stateText = {online:'运行中',starting:'开服中','restart-pending':'即将重启',offline:'已停服',unresponsive:'服务端未响应'}[state] || '状态未知';
+      const stateText = {online:'运行中',starting:'开服中','startup-failed':'启动失败','restart-pending':'即将重启',offline:'已停服',unresponsive:'服务端未响应'}[state] || '状态未知';
       dot.dataset.state = state || ''; dot.title = stateText;
       putMonitorText(name,record.name || record.dir);
       const identity = (record.dir === pageInstance && panelData?.identity) || record.identity;

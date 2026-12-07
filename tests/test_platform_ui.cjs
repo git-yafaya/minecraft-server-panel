@@ -169,6 +169,11 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
     }
     assert.ok(cards.every(c => c.querySelector('strong').textContent === '—'));
   }
+  Object.assign(data.game,{managed:false,processActive:false,startFailure:'启动脚本仍在等待输入'});
+  ctx.window.drawDashboard(data,[]);
+  assert.equal(byId('controlHint').hidden,false);
+  assert.equal(byId('controlHint').textContent,data.game.startFailure);
+  assert.equal(byId('controlHint').title,'');
 });
 
 test('玩家表在人数不变时也会刷新停服、开服中和未响应提示', () => {
@@ -535,6 +540,23 @@ test('控制台记住采集开关，导出的原文跟随当前选择', async ()
   assert.equal(openConsole().byId('showCollection').checked,true);
   byId('exportLog').onclick();
   assert.equal(await exported.text(),(ctx.raw + '\n').repeat(2));
+});
+
+test('开服失败后页头显示原因，下一次启动清除旧提示', () => {
+  const {ctx,load,run,byId,data} = page('paper');
+  load('console_tools','app','instances');
+  Object.assign(ctx,{state:data, trendData:null, paintWorldViews() {}});
+  run("panelData = state; connected = true; pageInstance = '/game'");
+  Object.assign(data.game,{online:false,processActive:false,state:'startup-failed',startFailure:'找不到 Java'});
+  byId('workspace').dataset.view = 'settings';
+  ctx.paintWorldControls();
+  assert.equal(byId('status').textContent,'启动失败');
+  assert.equal(byId('status').title,'找不到 Java');
+  assert.equal(byId('worldProgress').textContent,'找不到 Java');
+  Object.assign(data.game,{processActive:true,state:'starting',startFailure:''});
+  ctx.paintWorldControls();
+  assert.equal(byId('status').textContent,'开服中');
+  assert.equal(byId('status').title,'');
 });
 
 test('从面板移除需要停服并输入完整服名', async () => {

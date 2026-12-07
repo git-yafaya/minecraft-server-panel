@@ -19,10 +19,11 @@ const crashRestartWindow = 10 * time.Minute
 const crashRestartLimit = 3
 
 type managedExit struct {
-	LaunchID string
-	At       int64
-	ReportID string
-	Normal   bool
+	LaunchID      string
+	At            int64
+	ReportID      string
+	Normal        bool
+	StartupFailed bool `json:",omitempty"`
 }
 
 // 只有持有监管锁、实际等到游戏进程退出的一方能给面板留下重启依据。
@@ -36,6 +37,7 @@ func recordManagedExit(path, id string, at time.Time, run *crashRun, code int, s
 	event := managedExit{LaunchID: id, At: at.UnixMilli(), Normal: normal}
 	if run != nil {
 		event.ReportID = run.reportID
+		event.StartupFailed = !run.ready.Load() && !run.intentional && !stop.direct
 	}
 	raw, err := json.Marshal(event)
 	if err == nil {
@@ -86,6 +88,8 @@ func (p *panel) loadCrashRestart() error {
 	r.path = path + ".exit"
 	// 面板程序关闭期间、移除前或重新接入前的退出不补开服。
 	r.seen, err = r.readExit()
+	// 旧回执仍用于重启限流，但不能把重新接入的实例标为本次启动失败。
+	r.seen.StartupFailed = false
 	if err == nil && r.seen.Normal {
 		err = p.resetCrashStreak()
 	}
@@ -193,6 +197,9 @@ func (p *panel) crashRestartStatus(now time.Time) object {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	status := object{"enabled": !r.stored.Disabled}
+	if r.seen.StartupFailed {
+		status["startupReport"] = r.seen.ReportID
+	}
 	if r.pending {
 		status["id"] = r.seen.LaunchID
 		status["remainingMs"] = max(int64(0), r.seen.At+crashRestartDelay.Milliseconds()-now.UnixMilli())
@@ -256,6 +263,7 @@ func (p *panel) clearCrashRestartWait() {
 	defer r.mu.Unlock()
 	if event, err := r.readExit(); err == nil {
 		r.seen = event
+		r.seen.StartupFailed = false
 	} else {
 		log.Printf("清除待重启回执：%v", err)
 	}

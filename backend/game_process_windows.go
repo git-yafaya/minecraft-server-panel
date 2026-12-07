@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -39,13 +41,7 @@ func serverCommand(args []string) (*exec.Cmd, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /s /c "` + strings.Join(quoted, " ") + `"`, HideWindow: true}
 	return cmd, nil
 }
-func processBelongs(pid, ancestor string) bool {
-	if !validPID(pid) || !validPID(ancestor) {
-		return false
-	}
-	if pid == ancestor {
-		return true
-	}
+func windowsProcesses(visit func(*syscall.ProcessEntry32)) bool {
 	handle, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return false
@@ -53,9 +49,90 @@ func processBelongs(pid, ancestor string) bool {
 	defer syscall.CloseHandle(handle)
 	var e syscall.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
-	parents := map[uint32]uint32{}
 	for err = syscall.Process32First(handle, &e); err == nil; err = syscall.Process32Next(handle, &e) {
+		visit(&e)
+	}
+	return errors.Is(err, syscall.ERROR_NO_MORE_FILES)
+}
+
+func windowsPausePrompt() *launcherPrompt {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "cmd.exe", "/d", "/c", "pause")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.Stdin = strings.NewReader("\n")
+	out, err := cmd.Output()
+	text := bytes.TrimSpace(out)
+	if err != nil || len(text) == 0 || len(text) > 256 {
+		return nil
+	}
+	return &launcherPrompt{text: text}
+}
+
+func launcherWaitingForInput(pid int, stdin *os.File, promptPrinted bool) bool {
+	names := map[int]string{}
+	children := map[int][]int{}
+	if !windowsProcesses(func(e *syscall.ProcessEntry32) {
+		id, parent := int(e.ProcessID), int(e.ParentProcessID)
+		names[id] = syscall.UTF16ToString(e.ExeFile[:])
+		children[parent] = append(children[parent], id)
+	}) {
+		return false
+	}
+	if !onlyLauncherShells(pid, func(id int) (string, []int) { return names[id], children[id] }) {
+		return false
+	}
+	if promptPrinted {
+		return true
+	}
+	input, err := stdin.SyscallConn()
+	if err != nil {
+		return false
+	}
+	waiting := false
+	err = input.Control(func(fd uintptr) {
+		// NPFS 的挂起读取也会占用配额。尝试切换写端的等待模式能区分它和未读数据。
+		var info struct {
+			pipeType, configuration, maxInstances, instances uint32
+			inbound, readAvailable, outbound, writeAvailable uint32
+			state, end                                       uint32
+		}
+		var result [2]uintptr
+		const filePipeLocalInformation = 24
+		status, _, _ := queryPipeInformation.Call(fd, uintptr(unsafe.Pointer(&result[0])), uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), filePipeLocalInformation)
+		quota := info.inbound
+		if info.end == 1 { // FILE_PIPE_SERVER_END
+			quota = info.outbound
+		}
+		if status != 0 || info.writeAvailable >= quota {
+			return
+		}
+		mode := uint32(1) // PIPE_NOWAIT
+		ok, _, _ := setPipeState.Call(fd, uintptr(unsafe.Pointer(&mode)), 0, 0)
+		if ok != 0 {
+			mode = 0 // 新建的标准输入管道使用 PIPE_WAIT。
+			ok, _, _ = setPipeState.Call(fd, uintptr(unsafe.Pointer(&mode)), 0, 0)
+			waiting = ok != 0
+		}
+	})
+	return err == nil && waiting
+}
+
+var queryPipeInformation = systemLibrary("ntdll.dll").NewProc("NtQueryInformationFile")
+var setPipeState = systemLibrary("kernel32.dll").NewProc("SetNamedPipeHandleState")
+
+func processBelongs(pid, ancestor string) bool {
+	if !validPID(pid) || !validPID(ancestor) {
+		return false
+	}
+	if pid == ancestor {
+		return true
+	}
+	parents := map[uint32]uint32{}
+	if !windowsProcesses(func(e *syscall.ProcessEntry32) {
 		parents[e.ProcessID] = e.ParentProcessID
+	}) {
+		return false
 	}
 	p, _ := strconv.ParseUint(pid, 10, 32)
 	owner, _ := strconv.ParseUint(ancestor, 10, 32)

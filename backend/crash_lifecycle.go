@@ -21,6 +21,7 @@ type crashRun struct {
 	id          string
 	reportID    string
 	intentional bool
+	tailWait    bool
 	before      map[string]fileMark
 	previousLog fileMark
 	ready       atomic.Bool
@@ -225,26 +226,28 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 			break
 		}
 	}
-	if id == "" {
-		tail, cp := r.output, consoleCodePage
-		if len(tail) == 0 || !r.ready.Load() {
-			gameLog, err := r.currentLog()
-			if err != nil {
-				log.Printf("读取本次游戏日志：%v", err)
-			}
-			if !r.ready.Load() && (startupComplete(gameLog, fileCodePage) || startupComplete(tail, consoleCodePage)) {
-				r.markReady()
-			}
-			if len(bytes.TrimSpace(tail)) == 0 {
-				tail, cp = gameLog, fileCodePage
-			}
+	tail, cp := r.output, consoleCodePage
+	if !r.ready.Load() || id == "" && len(tail) == 0 {
+		gameLog, err := r.currentLog()
+		if err != nil {
+			log.Printf("读取本次游戏日志：%v", err)
 		}
+		if !r.ready.Load() && (startupComplete(gameLog, fileCodePage) || startupComplete(tail, consoleCodePage)) {
+			r.markReady()
+		}
+		if len(bytes.TrimSpace(tail)) == 0 {
+			tail, cp = gameLog, fileCodePage
+		}
+	}
+	if id == "" {
 		if r.ready.Load() && code == 0 && exitErr == nil {
 			return r.clearAlert()
 		}
 		kind, description := "startup", "启动完成前进程已退出"
 		if r.ready.Load() {
 			kind, description = "exit", "运行中的服务端异常退出"
+		} else if r.tailWait {
+			description = pausedLauncherReason
 		}
 		exit := fmt.Sprintf("退出码 %d", code)
 		if code < 0 && exitErr != nil {

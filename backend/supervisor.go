@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -52,6 +53,7 @@ type supervisorReply struct {
 	StartedAt       int64
 	LaunchID, Error string
 	AwaitingReady   bool
+	StartFailure    string
 }
 
 func (g *localGame) managed(command string) (supervisorReply, error) {
@@ -207,6 +209,9 @@ func (g *localGame) launchSupervisor() (string, error) {
 	for {
 		select {
 		case err := <-done:
+			if report := (&panel{game: g.root}).latestCrashAlert(); report != nil && report.ID == "startup/startup-"+id+".txt" {
+				return id, errors.New(report.Summary)
+			}
 			if err == nil {
 				err = errors.New("服务端入口已退出")
 			}
@@ -286,6 +291,17 @@ func supervise(root, configPath, id string) error {
 		combined := io.MultiWriter(output, crashes)
 		cmd.Stdout, cmd.Stderr = combined, combined
 	}
+	waits := g.waitsForKey()
+	if crashes != nil {
+		crashes.tailWait = waits
+	}
+	var prompt *launcherPrompt
+	if waits {
+		if prompt = windowsPausePrompt(); prompt != nil {
+			cmd.Stdout = io.MultiWriter(cmd.Stdout, prompt)
+			cmd.Stderr = cmd.Stdout
+		}
+	}
 	if isBedrockBinary(g.entry) && runtime.GOOS == "linux" {
 		path := root
 		if prior := os.Getenv("LD_LIBRARY_PATH"); prior != "" {
@@ -326,6 +342,15 @@ func supervise(root, configPath, id string) error {
 		l.Close()
 	}()
 	var writing sync.Mutex
+	var stalled atomic.Bool
+	var watch sync.WaitGroup
+	if input, ok := stdin.(*os.File); ok && waits {
+		watch.Add(1)
+		go func() {
+			defer watch.Done()
+			releaseWaitingLauncher(cmd.Process.Pid, input, &writing, done, prompt, &stalled, 2*time.Second, 4*time.Second)
+		}()
+	}
 	encodeInput := g.consoleInputEncoder(cmd)
 	var stopIntent crashStopIntent
 	var handles sync.WaitGroup
@@ -343,6 +368,9 @@ func supervise(root, configPath, id string) error {
 			crashes.markReady()
 		}
 		reply := supervisorReply{PID: cmd.Process.Pid, LaunchID: id, StartedAt: startedAt, AwaitingReady: crashes != nil && !crashes.ready.Load()}
+		if stalled.Load() && (crashes == nil || !crashes.ready.Load()) {
+			reply.AwaitingReady, reply.StartFailure = false, waitingLauncherReason
+		}
 		if req.Command != "" {
 			line, err := consoleCommand(object{"action": "command", "command": req.Command})
 			if req.CommandLaunchID != "" && req.CommandLaunchID != id {
@@ -385,6 +413,7 @@ func supervise(root, configPath, id string) error {
 	}
 	handles.Wait()
 	<-done
+	watch.Wait()
 	return errors.Join(exitErr, recordManagedExit(path, id, exitedAt, crashes, cmd.ProcessState.ExitCode(), stopIntent, exitErr))
 }
 

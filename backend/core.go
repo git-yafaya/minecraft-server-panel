@@ -37,6 +37,7 @@ type panel struct {
 	operation       chan struct{}
 	progressMu      sync.RWMutex
 	progress        string
+	startFailure    atomic.Pointer[string]
 	plan            maintenancePlan
 	backupPlan      maintenancePlan
 	schedules       scheduleBook

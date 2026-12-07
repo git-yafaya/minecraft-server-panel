@@ -288,6 +288,7 @@ func (p *panel) launchWorldAttempt(folder string) (func() error, error) {
 		return nil, err
 	}
 	var stop func() error
+	p.startFailure.Store(nil)
 	if g, ok := p.control.(*localGame); ok {
 		id, err := g.launch(p.game)
 		if id != "" {
@@ -402,7 +403,10 @@ func (p *panel) performPower(name, action string, automatic bool) error {
 		}
 	}
 	p.setProgress("正在开服")
+	p.startFailure.Store(nil)
 	if err = p.control.Launch(p.game); err != nil {
+		reason := err.Error()
+		p.startFailure.Store(&reason)
 		return err
 	}
 	// 进程确认后即释放操作槽，长时间加载的整合包仍能从面板正常停服。

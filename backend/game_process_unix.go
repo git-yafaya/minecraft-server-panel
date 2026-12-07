@@ -11,6 +11,7 @@ import (
 
 func detachSupervisor(cmd *exec.Cmd)                 { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
 func serverCommand(args []string) (*exec.Cmd, error) { return exec.Command(args[0], args[1:]...), nil }
+func windowsPausePrompt() *launcherPrompt            { return nil }
 
 func configureInstallerProcess(cmd *exec.Cmd) {
 	detachSupervisor(cmd)

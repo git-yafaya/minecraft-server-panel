@@ -83,11 +83,11 @@ function dashboardUptime(seconds) {
     const uptime = running && Number.isFinite(game.uptimeSeconds) && game.uptimeSeconds >= 0;
     byId('dashboardUptime').hidden = !uptime;
     setText('dashboardUptime', uptime ? '运行时长 ' + dashboardUptime(game.uptimeSeconds) : '');
-    const hint = game.processActive && game.managed === false ? '服务端由其他控制台运行' :
-      game.processActive && !game.online ? '正在等待服务端响应' : '';
+    const hint = game.startFailure || (game.processActive && game.managed === false ? '服务端由其他控制台运行' :
+      game.processActive && !game.online ? '正在等待服务端响应' : '');
     setText('controlHint', hint);
     byId('controlHint').hidden = !hint;
-    byId('controlHint').title = game.managed === false ? '请在原控制台正常停服，再从面板开服以接管。' : '';
+    byId('controlHint').title = !game.startFailure && game.processActive && game.managed === false ? '请在原控制台正常停服，再从面板开服以接管。' : '';
   }
 
   function drawMetrics() {

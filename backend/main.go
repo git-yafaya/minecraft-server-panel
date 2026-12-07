@@ -208,9 +208,21 @@ func (p *panel) state(q url.Values) (object, error) {
 	}
 	identity := p.displayIdentity(build, serverName, g.Version)
 	state := object{"compatibility": compat, "identity": identity, "world": world, "game": game, "log": logData, "maintenance": p.plan.snapshot()}
-	state["crashAlert"] = p.latestCrashAlert()
+	alert := p.latestCrashAlert()
+	state["crashAlert"] = alert
 	restart := p.crashRestartStatus(time.Now())
 	state["crashRestart"] = restart
+	failure := g.StartFailure
+	if !active && !p.busy() {
+		if reason := p.startFailure.Load(); reason != nil {
+			failure = *reason
+		} else if alert != nil && restart["startupReport"] == alert.ID {
+			failure = alert.Summary
+		}
+	}
+	if failure != "" {
+		game["state"], game["startFailure"] = "startup-failed", failure
+	}
 	if restart["id"] != nil {
 		game["state"] = "restart-pending"
 	}
@@ -271,6 +283,10 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 	case "start-server", "stop-server", "restart-server":
 		if g, ok := p.control.(*localGame); ok && action != "stop-server" {
 			if _, err := g.preflightJava(ctx); err != nil {
+				if action == "start-server" {
+					reason := err.Error()
+					p.startFailure.Store(&reason)
+				}
 				return 0, "", err
 			}
 		}
