@@ -1,56 +1,80 @@
 <div align="center">
 
-<img src="web/favicon.png" width="72" height="72" alt="">
+<img src="web/favicon.png" width="88" alt="Panel icon">
 
 # Minecraft Server Panel
 
-Create, run and maintain Minecraft servers on your Mac.
+A local web panel for creating, running and managing Minecraft servers on a Mac.
 
-[中文](README.md) | English | [Changelog](NOTICE.md)
+[中文](README.md) | English | [Changelog (Chinese)](NOTICE.md)
 
-[![Latest release](https://img.shields.io/github/v/release/git-yafaya/minecraft-server-panel)](https://github.com/git-yafaya/minecraft-server-panel/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)
+[![Version](https://img.shields.io/github/v/release/git-yafaya/minecraft-server-panel?color=2F7A4F)](https://github.com/git-yafaya/minecraft-server-panel/releases)
+[![License](https://img.shields.io/badge/license-MIT-2F7A4F)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-1B1E1C)](#requirements)
+
+<img src="docs/images/overview.png" width="860" alt="Overview page: a running server with performance metrics and online players">
 
 </div>
 
-![A running survival server with its players and 15-minute performance trends](docs/images/overview.png)
+Running your own server usually means finding the right server files, installing a matching Java version, writing a start script and watching a terminal. This panel moves all of that into the browser: create a server in a few clicks, then start it, back it up, read logs and track down lag in one panel.
 
-The panel runs on the Mac that hosts your games. Use a browser to manage multiple servers, inspect logs during a lag spike or schedule a backup for when everyone has logged off. The interface is in Chinese.
+The panel interface is in Simplified Chinese.
 
 ## Features
 
-- Create a Paper, Fabric, NeoForge or vanilla server and match Java to the game version.
-- Start, stop or restart a server. After a crash, let the panel restart it or cancel the countdown.
-- Filter logs and send commands in the console. Compare lag warnings with performance samples and logs.
-- See who is online and manage the allowlist, operators (OPs) and bans.
-- Back up and restore worlds. Schedule backups, restarts or commands.
-- Manage mods and plugins, check for compatible updates and copy a join address for players.
+- **Create a server**: Choose Paper, Fabric, NeoForge, or Vanilla and select a game version. Accept the Minecraft EULA to create the server. The panel downloads the server files from official sources and uses a compatible local Java runtime when available.
+- **Add an existing server**: Select the server's root folder and confirm the start file, type and version the panel detects. Switch between servers from the sidebar.
+- **Start and supervise**: Start, stop and restart from the page header. Crashed servers restart automatically; after repeated crashes the panel keeps the server stopped and links to the crash report.
+- **Console**: View live logs, filter by level or search for keywords. After sending a command, press the up and down arrow keys to recall recent commands on the page.
+- **Diagnostics**: Track TPS, average tick time and memory charts, review lag history, and read crash reports with likely causes and suggested fixes.
+- **Players**: Check online players, join and leave history and disconnect reasons. Manage the whitelist, OP and ban lists.
+- **Backups**: Back up the world while the server is running or stopped. Select a backup and confirm the restore. The panel backs up the current world before replacing it.
+- **Schedules**: Start, stop, restart, back up or run commands on a schedule. Every task except starting can wait until no players are online.
+- **Mods and plugins**: Check Modrinth for compatible updates. Stop the server to upload, enable, disable, remove or update mods and plugins.
+- **Server properties**: Edit `server.properties` and startup memory in grouped forms.
+
+<img src="docs/images/new-server.png" width="49%" alt="New server wizard"> <img src="docs/images/console.png" width="49%" alt="Console">
 
 ## Requirements
 
-The release binary targets macOS 13.0 or later on Apple Silicon. Creating a server or downloading Java requires an internet connection. The ZIP includes the panel binary. Building from source requires Go 1.25 or later with CGO enabled and the Xcode Command Line Tools.
+- A Mac with Apple Silicon running macOS 13.0 or later.
+- The panel uses a compatible local Java runtime when available and can download one if needed. To create an older server that requires Java 8, install an ARM64 Java 8 runtime first.
 
 ## Quick start
 
-**Download.** Get `MC-Server-Panel-macOS-arm64.zip` from [GitHub Releases](https://github.com/git-yafaya/minecraft-server-panel/releases), extract the entire archive and double-click **启动面板.command**. The launcher opens the local panel in your browser.
+1. Download `MC-Server-Panel-macOS-arm64.zip` from [Releases](https://github.com/git-yafaya/minecraft-server-panel/releases) and unzip it.
+2. Double-click `启动面板.command` (Start Panel). The panel opens in your browser. If macOS says it cannot verify the developer on first launch, open System Settings → Privacy & Security, click Open Anyway, and confirm.
+3. To create a server, click **新建服务端** (New Server). Complete the wizard, then click **开服** (Start) in the confirmation window.
+4. To add an existing server, click **接入已有目录** (Add Existing Folder). Select the server's root folder, click **确认接入** (Confirm), then click **开服** (Start) in the page header.
 
-**Build from source.** Run the following command from the repository root. The launcher builds the panel and opens it in your browser.
+Closing the browser does not stop the server. To quit the panel, double-click `退出面板.command` (Quit Panel).
 
-```sh
-./启动面板.command
+### Run from source
+
+Requires Go 1.25 or later and the Xcode Command Line Tools. The web interface is compiled into the binary, so Node.js is not needed. From the repository root:
+
+```bash
+CGO_ENABLED=1 go build -o .build/mc-panel ./backend
+./.build/mc-panel -open
 ```
 
-## Start your first server
+The panel runs at `http://127.0.0.1:8765` and only accepts connections from the same Mac.
 
-1. Click **新建服务端** (Create server). Choose the type and version, enter the name, location, memory and port, then read and accept the Minecraft EULA to create the server.
-2. For an existing server, choose **接入已有目录** (Add existing directory). Select the folder you normally start the server from, check its launch entry and name, then click **确认接入** (Confirm).
-3. Click **开服** (Start) in the header. Open **控制台** (Console) in the sidebar to follow startup, or **备份** (Backups) to save the current world.
+## Configuration
 
-The panel listens on port `8765` by default. Set `MC_PANEL_PORT` for the launcher to use another panel port, or `MC_PANEL_HOME` to change the panel data directory. Choose the game port separately during server creation.
+| Item | Description |
+| --- | --- |
+| `-port` | Panel port when running from source. Default: `8765`. |
+| `MC_PANEL_PORT` | Panel port when starting with `启动面板.command`. Default: `8765`. |
+| `MC_PANEL_HOME` | Panel data folder. Default: `~/Library/Application Support/MC Server Panel`. |
 
-See the [user manual](docs/manual_en.md) for page-by-page instructions, storage locations and server compatibility. Screenshots show the [server wizard](docs/images/new-server.png), [console](docs/images/console.png) and [backup records](docs/images/backups.png).
+Each server's `.mc-panel/` folder holds its profile and, by default, its world backups. The panel data folder stores schedules, history and per-server Java selections.
+
+## More
+
+- [User manual](docs/manual_en.md): every page in detail.
+- [Server compatibility](docs/服务端适配.md) (Chinese): supported features and data sources per platform.
 
 ## License
 
-Released under the [MIT License](LICENSE).
+[MIT](LICENSE)

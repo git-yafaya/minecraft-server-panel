@@ -1,56 +1,78 @@
 <div align="center">
 
-<img src="web/favicon.png" width="72" height="72" alt="">
+<img src="web/favicon.png" width="88" alt="面板图标">
 
 # Minecraft 服务端面板
 
-在 Mac 上新建、运行和维护 Minecraft 服务端。
+在 Mac 上新建、运行和管理 Minecraft 服务端的本地网页面板。
 
 中文 | [English](README_en.md) | [更新公告](NOTICE.md)
 
-[![最新版本](https://img.shields.io/github/v/release/git-yafaya/minecraft-server-panel)](https://github.com/git-yafaya/minecraft-server-panel/releases)
-[![许可证](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![平台](https://img.shields.io/badge/platform-macOS-lightgrey)
+[![版本](https://img.shields.io/github/v/release/git-yafaya/minecraft-server-panel?color=2F7A4F)](https://github.com/git-yafaya/minecraft-server-panel/releases)
+[![许可证](https://img.shields.io/badge/license-MIT-2F7A4F)](LICENSE)
+[![平台](https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-1B1E1C)](#运行环境)
+
+<img src="docs/images/overview.png" width="860" alt="概览页：运行中的服务端、性能指标和在线玩家">
 
 </div>
 
-![生存服概览：运行状态、在线玩家和最近十五分钟的性能趋势](docs/images/overview.png)
+自己开服通常要找服务端文件、装对版本的 Java、写启动脚本，再守着终端看日志。这个面板把这些步骤放进浏览器：点几下就能建好一台服务端，开服、备份、看日志和排查卡顿都在同一个面板完成。
 
-面板在开服的 Mac 上运行。用浏览器就能照看多台服务端，查日志、找卡顿原因，也能在玩家下线后安排备份。
+## 功能
 
-## 主要功能
+- **新建服务端**：选择 Paper、Fabric、NeoForge 或原版及所需的游戏版本，同意 Minecraft EULA 后创建。面板从官方来源下载服务端，并优先使用本机兼容的 Java。
+- **接入已有服务端**：选择服务端根目录，核对面板识别的启动入口、类型和版本。接入后可在侧栏切换服务端。
+- **开服与守护**：在页头开服、停服和重启。服务端崩溃后自动重新开服，连续崩溃时保持停服并给出报告。
+- **控制台**：实时查看日志，按级别筛选或搜索关键词。发送指令后，可用上下方向键调出本页最近发送的指令。
+- **诊断**：查看 TPS、平均 tick 用时和内存曲线，回看卡顿记录。崩溃报告会列出可能原因和处理建议。
+- **玩家**：查看在线玩家、进出记录和掉线原因，管理白名单、OP 和封禁名单。
+- **备份**：运行中或停服时均可备份存档。选择备份并确认恢复后，面板会先备份当前存档。
+- **计划任务**：按时间开服、停服、重启、备份或执行指令。除开服外，其余任务可等到空服再执行。
+- **模组与插件**：通过 Modrinth 检查兼容更新。停服后可上传、启用、禁用、移除或更新模组和插件。
+- **服务端属性**：分组编辑 `server.properties` 和启动内存。
 
-- 新建 Paper、Fabric、NeoForge 或原版服务端，按游戏版本匹配 Java。
-- 一键开服、停服或重启。服务端崩溃后可自动重启，也可取消倒计时。
-- 在控制台筛选日志、发送指令，在诊断页对照卡顿时的性能曲线和日志。
-- 查看在线玩家，管理白名单、管理员（OP）和封禁名单。
-- 备份或恢复存档，按计划备份、重启或执行指令。
-- 管理模组和插件，检查兼容更新，复制联机地址给玩家。
+<img src="docs/images/new-server.png" width="49%" alt="新建服务端向导"> <img src="docs/images/console.png" width="49%" alt="控制台">
 
-## 运行条件
+## 运行环境
 
-分发包面向 Apple Silicon Mac，最低系统版本为 macOS 13.0。新建服务端和下载 Java 需要联网。使用分发包无需安装 Go；从源码运行需要启用 CGO 的 Go 1.25 或更高版本，以及 Xcode 命令行工具。
+- 搭载 Apple Silicon、运行 macOS 13.0 或更高版本的 Mac。
+- 面板优先使用本机兼容的 Java，缺少时可下载。创建需要 Java 8 的旧版服务端前，请先安装 ARM64 Java 8。
 
 ## 快速开始
 
-**下载运行。** 在 [GitHub Releases](https://github.com/git-yafaya/minecraft-server-panel/releases) 下载 `MC-Server-Panel-macOS-arm64.zip`，完整解压，双击「启动面板.command」。启动器会打开本机面板。
+1. 在 [Releases](https://github.com/git-yafaya/minecraft-server-panel/releases) 下载 `MC-Server-Panel-macOS-arm64.zip` 并解压。
+2. 双击「启动面板.command」，浏览器会打开面板。首次打开时，若 macOS 提示无法验证开发者，请在「系统设置 → 隐私与安全性」中点「仍要打开」，再按提示确认。
+3. 新建：点「新建服务端」，按向导完成后，在弹窗中点「开服」。
+4. 接入：点「接入已有目录」，选择服务端根目录并点「确认接入」，再在页头点「开服」。
 
-**从源码运行。** 在仓库根目录执行以下命令，启动器会构建面板并打开网页。
+关闭浏览器不会停止服务端。要退出面板，双击「退出面板.command」。
 
-```sh
-./启动面板.command
+### 从源码运行
+
+需要 Go 1.25 或更高版本，以及 Xcode 命令行工具。网页随程序一起编译，无需 Node.js。在仓库根目录执行：
+
+```bash
+CGO_ENABLED=1 go build -o .build/mc-panel ./backend
+./.build/mc-panel -open
 ```
 
-## 第一次开服
+面板地址为 `http://127.0.0.1:8765`，只接受本机访问。
 
-1. 点「新建服务端」，选择类型和版本，填写服名、位置、内存和端口，阅读并同意 Minecraft EULA 后创建。
-2. 已有服务端可点「接入已有目录」。选择平时开服的根目录，核对启动入口和服名，点「确认接入」。
-3. 在页头点「开服」。从侧栏进入「控制台」查看启动日志，或进入「备份」保存当前存档。
+## 配置
 
-面板默认端口为 `8765`。启动器通过 `MC_PANEL_PORT` 更改面板端口，通过 `MC_PANEL_HOME` 指定面板数据目录。游戏端口在建服时单独设置。
+| 项目 | 说明 |
+| --- | --- |
+| `-port` | 从源码运行时的面板端口，默认 `8765`。 |
+| `MC_PANEL_PORT` | 双击「启动面板.command」时的面板端口，默认 `8765`。 |
+| `MC_PANEL_HOME` | 面板数据目录，默认 `~/Library/Application Support/MC Server Panel`。 |
 
-各页面的操作、数据位置和适配范围见[使用手册](docs/使用手册.md)。也可直接查看[建服向导](docs/images/new-server.png)、[控制台](docs/images/console.png)和[备份记录](docs/images/backups.png)的截图。
+服务端目录下的 `.mc-panel/` 保存接入资料，默认也存放该服务端的备份。计划任务、历史记录和 Java 选择保存在面板数据目录。
+
+## 更多说明
+
+- [使用手册](docs/使用手册.md)：各页面的完整说明。
+- [服务端适配](docs/服务端适配.md)：各平台支持的功能和数据来源。
 
 ## 许可证
 
-本项目采用 [MIT 许可证](LICENSE)。
+[MIT](LICENSE)
