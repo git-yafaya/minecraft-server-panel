@@ -181,9 +181,25 @@ func metricValue(value string) *float64 {
 }
 
 type metricReply struct {
-	command         string
-	header, running bool
-	target          *float64
+	command                 string
+	header, running, normal bool
+	target                  *float64
+}
+
+func (r *metricReply) estimatedTPS(mspt float64, printed string) *float64 {
+	if !r.running || r.target == nil || *r.target <= 0 {
+		return nil
+	}
+	if mspt > 0 {
+		estimate := math.Min(*r.target, 1000/mspt)
+		return &estimate
+	}
+	// 正常运行且目标周期不小于毫秒显示步长时，舍入到零的耗时仍能支持目标 TPS。
+	_, fraction, _ := strings.Cut(strings.ReplaceAll(printed, ",", "."), ".")
+	if r.normal && *r.target <= 1000*math.Pow10(len(fraction)) {
+		return r.target
+	}
+	return nil
 }
 
 func (r *metricReply) observe(raw string) (m tickMetrics) {
@@ -249,9 +265,8 @@ func (r *metricReply) observe(raw string) (m tickMetrics) {
 			}
 			if f != nil {
 				m.mspt = metricValue(f[1])
-				if r.running && m.mspt != nil && *m.mspt > 0 && *r.target > 0 {
-					estimate := math.Min(*r.target, 1000 / *m.mspt)
-					m.tps, m.tpsSource = &estimate, "tick query（估算）"
+				if m.mspt != nil {
+					m.tps = r.estimatedTPS(*m.mspt, f[1])
 				}
 			}
 		}
@@ -265,10 +280,12 @@ func (r *metricReply) observe(raw string) (m tickMetrics) {
 				r.target = metricValue(f[1])
 			} else {
 				switch msg {
-				case "The game is running normally", "The game is running, but can't keep up with the target tick rate", "游戏正在以正常速度运行", "游戏正在运行，但无法达到目标速率", "游戏正在运行，但无法维持目标速率":
-					r.running = true
+				case "The game is running normally", "游戏正在以正常速度运行":
+					r.running, r.normal = true, true
+				case "The game is running, but can't keep up with the target tick rate", "游戏正在运行，但无法达到目标速率", "游戏正在运行，但无法维持目标速率":
+					r.running, r.normal = true, false
 				default:
-					r.running = false
+					r.running, r.normal = false, false
 				}
 			}
 		}
@@ -281,9 +298,9 @@ func (r *metricReply) observe(raw string) (m tickMetrics) {
 		label = "tps / mspt"
 	}
 	if m.tps != nil {
-		m.tpsAt = time.Now()
-		if m.tpsSource == "" {
-			m.tpsSource = label
+		m.tpsAt, m.tpsSource = time.Now(), label
+		if r.command == "tick query" {
+			m.tpsSource = "tick query（估算）"
 		}
 	}
 	if m.mspt != nil {

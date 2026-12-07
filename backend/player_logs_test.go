@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,6 +47,32 @@ func TestJavaConnectionLogFormats(t *testing.T) {
 		row, ok := parseEventAt(tc.raw, day)
 		if ok != (tc.name != "") || row.name != tc.name || row.reason != tc.reason || ok && time.UnixMilli(row.at).Day() != tc.date {
 			t.Fatalf("%q -> %+v (%v)", tc.raw, row, ok)
+		}
+	}
+}
+
+func TestPlayerEventsWithCapturedServerPrefixes(t *testing.T) {
+	// 两台裸服均无真人登录。沿用各自真实命令回执的行前缀，玩家与事件正文为人工夹具。
+	day := time.Date(2026, 12, 7, 23, 59, 59, 0, time.Local)
+	for _, tc := range []struct{ file, world string }{
+		{"testdata/paper-1.21.1-133-ticks.log", "[world]"},
+		{"testdata/fabric-0.20.1-tick-query.log", ""},
+	} {
+		first, _, _ := strings.Cut(read(t, tc.file), "\n")
+		prefix, _, ok := strings.Cut(first, "]: ")
+		if !ok {
+			t.Fatal(tc.file, first)
+		}
+		for _, event := range []struct{ message, reason string }{
+			{"Alex[/127.0.0.1:50101] logged in with entity id 37 at (" + tc.world + "100.0, 64.0, 1.5)", ""},
+			{"Alex joined the game", ""},
+			{"Alex lost connection: Timed out", "Timed out"},
+			{"Alex left the game", leaveWithoutReason},
+		} {
+			got, ok := parseEventAt(prefix+"]: "+event.message, day)
+			if !ok || got.name != "Alex" || got.reason != event.reason || time.UnixMilli(got.at).Day() != day.Day() {
+				t.Fatalf("%s %q → %+v", tc.file, event.message, got)
+			}
 		}
 	}
 }

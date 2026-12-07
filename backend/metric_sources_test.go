@@ -56,6 +56,37 @@ func TestNeoForgeCapturedTPS(t *testing.T) {
 	}
 }
 
+func TestCapturedPaperAndFabricMetrics(t *testing.T) {
+	// 2026-12-07，以下裸服命令回执从两份测试服的 logs/ 原样摘取。
+	for _, tc := range []struct {
+		file                  string
+		commands              []string
+		lines                 int
+		tps, mspt             float64
+		tpsSource, msptSource string
+	}{
+		{"paper-1.21.1-133-ticks.log", []string{"tps", "mspt"}, 3, 20, .5, "tps / mspt", "tps / mspt"},
+		{"fabric-0.20.1-tick-query.log", []string{"tick query"}, 4, 20, .1, "tick query（估算）", "tick query"},
+		{"fabric-0.20.1-idle-tick-query.log", []string{"tick query"}, 4, 20, 0, "tick query（估算）", "tick query"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			lines := strings.Split(strings.TrimSuffix(read(t, filepath.Join("testdata", tc.file)), "\n"), "\n")
+			if len(lines) != tc.lines {
+				t.Fatal(len(lines))
+			}
+			var m tickMetrics
+			for _, cmd := range tc.commands {
+				m.fill(readMetrics(cmd, lines...))
+			}
+			checkMetric(t, m.tps, tc.tps)
+			checkMetric(t, m.mspt, tc.mspt)
+			if m.tpsSource != tc.tpsSource || m.msptSource != tc.msptSource {
+				t.Fatal(m.tpsSource, m.msptSource)
+			}
+		})
+	}
+}
+
 func TestMetricSourceTemplates(t *testing.T) {
 	for _, tc := range []struct {
 		name, command string
@@ -88,6 +119,10 @@ func TestMetricSourceTemplates(t *testing.T) {
 		{"vanilla lagging custom tick rate", "tick query", []string{consoleInfo + "游戏正在运行，但无法达到目标速率", consoleInfo + "目标速率：40.0刻每秒。", "每刻平均时间：40.0毫秒（目标：25.0毫秒）"}, 25, 40},
 		{"vanilla current zh_cn", "tick query", []string{consoleInfo + "游戏正在运行，但无法维持目标速率", consoleInfo + "目标速率：20.0刻每秒。", "每刻平均时间：80.0毫秒（目标：50.0毫秒）"}, 12.5, 80},
 		{"vanilla frozen", "tick query", []string{consoleInfo + "The game is frozen", consoleInfo + "Target tick rate: 20.0 per second.", "Average time per tick: 4.3ms (Target: 50.0ms)"}, -1, 4.3},
+		{"rounded zero at unresolved target", "tick query", []string{consoleInfo + "The game is running normally", consoleInfo + "Target tick rate: 50000.0 per second.", "Average time per tick: 0.0ms (Target: 0.0ms)"}, -1, 0},
+		{"rounded zero while lagging", "tick query", []string{consoleInfo + "The game is running, but can't keep up with the target tick rate", consoleInfo + "Target tick rate: 20.0 per second.", "Average time per tick: 0.0ms (Target: 50.0ms)"}, -1, 0},
+		{"rounded zero while frozen", "tick query", []string{consoleInfo + "The game is frozen", consoleInfo + "Target tick rate: 20.0 per second.", "Average time per tick: 0.0ms (Target: 50.0ms)"}, -1, 0},
+		{"rounded zero without status", "tick query", []string{consoleInfo + "Target tick rate: 20.0 per second.", "Average time per tick: 0.0ms (Target: 50.0ms)"}, -1, 0},
 		{"vanilla sprinting", "tick query", []string{consoleInfo + "游戏加速运行中", consoleInfo + "目标速率：20.0刻每秒（已忽略，仅供参考）。", "每刻平均时间：3.7毫秒"}, -1, 3.7},
 		{"chat cannot inject packet", "neoforge tps", []string{consoleInfo + "<Alex> Overall: 20.000 TPS (4.297 ms/tick)", "Overall: 20.000 TPS (4.297 ms/tick)"}, -1, -1},
 		{"plugin cannot impersonate summary", "neoforge tps", []string{"[12:00:00] [Server thread/INFO] [example/Logger]: Overall: 20.000 TPS (4.297 ms/tick)"}, -1, -1},
@@ -127,11 +162,13 @@ func TestMetricFallbackAndStateUsesCache(t *testing.T) {
 	if m.tpsSource != "spark" || m.msptSource != "neoforge tps" || !slices.Equal(g.sent, []string{"spark tps", "neoforge tps"}) {
 		t.Fatal(m, g.sent)
 	}
+	rss := 256.0
+	p.rss, p.rssAt, p.rssFolder = &rss, time.Now(), g.folder
 	got, err := p.state(nil)
 	must(t, err)
 	perf := got["game"].(object)["performance"].(object)
 	checkMetric(t, perf["tps"].(*float64), 18)
-	if perf["source"] != "spark" || perf["msptSource"] != "neoforge tps" || len(g.sent) != 2 {
+	if perf["source"] != "spark" || perf["msptSource"] != "neoforge tps" || perf["rssSource"] != "系统进程" || len(g.sent) != 2 {
 		t.Fatal(perf, g.sent)
 	}
 	now := time.Now().UnixMilli()

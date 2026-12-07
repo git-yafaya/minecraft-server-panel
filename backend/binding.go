@@ -150,13 +150,15 @@ func bindSelected(root, override, selected string) (*localGame, error) {
 		}
 	}
 	proxy := engine == "Velocity" || engine == "BungeeCord"
+	g := &localGame{software: engine, root: root, configPath: override, args: args}
+	javaFiles := (c.Edition == "" || c.Edition == "java") && g.hasJavaServerFiles()
 	if c.Edition == "" {
 		switch {
 		case proxy:
 			c.Edition = "custom"
 		case engine == "Nukkit" || isBedrockBinary(entry) || props["server-name"] != "" && props["tick-distance"] != "":
 			c.Edition = "bedrock"
-		case (c.Command == nil && !ordinary) || jar != "" || exists(filepath.Join(root, "server.properties")):
+		case (c.Command == nil && !ordinary) || jar != "" || javaFiles:
 			c.Edition = "java"
 		default:
 			c.Edition = "custom"
@@ -177,7 +179,7 @@ func bindSelected(root, override, selected string) (*localGame, error) {
 		return nil, fmt.Errorf("stopCommand：%w", err)
 	}
 	if jar != "" && c.Command == nil && c.Edition != "java" && len(args) > 0 && args[len(args)-1] == "nogui" {
-		args = args[:len(args)-1]
+		g.args = args[:len(args)-1]
 	}
 	if jar != "" {
 		entry = filepath.Base(jar)
@@ -186,7 +188,8 @@ func bindSelected(root, override, selected string) (*localGame, error) {
 	if ordinary {
 		label = selected
 	}
-	g := &localGame{software: engine, root: root, configPath: override, edition: c.Edition, entry: label, args: args, stopCommand: c.StopCommand, query: c.Edition == "java" && exists(filepath.Join(root, "server.properties")) && !strings.EqualFold(props["enable-status"], "false")}
+	g.edition, g.entry, g.stopCommand = c.Edition, label, c.StopCommand
+	g.query = c.Edition == "java" && javaFiles && !strings.EqualFold(props["enable-status"], "false")
 	if c.Edition == "custom" {
 		if engine == "Velocity" {
 			addr, err := velocityAddress(root)
@@ -202,6 +205,15 @@ func bindSelected(root, override, selected string) (*localGame, error) {
 		return nil, err
 	}
 	return g, nil
+}
+
+func (g *localGame) hasJavaServerFiles() bool {
+	if exists(filepath.Join(g.root, "server.properties")) {
+		return true
+	}
+	// 首次启动前没有属性文件，按用户选中的脚本或 JAR 判断能否使用 Java 默认状态协议。
+	b := (&panel{game: g.root, control: g}).launchBuild()
+	return b.loader != "" || b.vanilla
 }
 
 func configuredGameAddress(props map[string]string, edition string) (string, error) {

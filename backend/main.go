@@ -190,7 +190,11 @@ func (p *panel) state(q url.Values) (object, error) {
 		rss = p.resident(folder)
 	}
 	metrics := p.currentMetrics(name, g, reading)
-	game["processActive"], game["performance"] = active, object{"tps": metrics.tps, "mspt": metrics.mspt, "rssMiB": rss, "source": metrics.primarySource(), "tpsSource": metrics.tpsSource, "msptSource": metrics.msptSource}
+	performance := object{"tps": metrics.tps, "mspt": metrics.mspt, "rssMiB": rss, "source": metrics.primarySource(), "tpsSource": metrics.tpsSource, "msptSource": metrics.msptSource}
+	if rss != nil {
+		performance["rssSource"] = "系统进程"
+	}
+	game["processActive"], game["performance"] = active, performance
 	world["heap"] = nil
 	if compat.Capabilities.Startup {
 		if b, e := os.ReadFile(filepath.Join(p.game, "user_jvm_args.txt")); e == nil {

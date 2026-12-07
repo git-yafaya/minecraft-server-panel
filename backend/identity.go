@@ -169,7 +169,7 @@ func (p *panel) displayIdentity(build serverBuild, name string) serverIdentity {
 var launchArgFile = regexp.MustCompile(`(?:^|[ \t"'])@["']?(?:\./)?(libraries/net/(neoforged/neoforge|minecraftforge/forge)/([A-Za-z0-9][A-Za-z0-9._+-]*)/(?:unix|win)_args\.txt)(?:[ \t"']|$)`)
 var fmlVersion = regexp.MustCompile(`--fml\.(mcVersion|neoForgeVersion|forgeVersion)(?:[\s,=]+)["']?([A-Za-z0-9][A-Za-z0-9._+-]*)`)
 var fabricStartup = regexp.MustCompile(`^Loading Minecraft (\S+) with (Fabric|Quilt) Loader (\S+)`)
-var paperStartup = regexp.MustCompile(`^Loading (Paper|Purpur) ([A-Za-z0-9][A-Za-z0-9._+@-]*)[^\n]*? for Minecraft ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
+var paperStartup = regexp.MustCompile(`^Loading (Paper|Purpur) ([A-Za-z0-9][A-Za-z0-9._+@/-]*)(?: [^\n]*?)? for Minecraft ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
 var bukkitStartup = regexp.MustCompile(`^This server is running (Spigot|Paper|Purpur) version ([^ ]+).*?\(MC: ([A-Za-z0-9][A-Za-z0-9._+-]*)\)`)
 var vanillaStartup = regexp.MustCompile(`^Starting minecraft server version ([A-Za-z0-9][A-Za-z0-9._+-]*)`)
 

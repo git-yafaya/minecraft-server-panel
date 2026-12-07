@@ -200,7 +200,7 @@ func (g *localGame) loadConfiguredEndpoint() error {
 	if err != nil {
 		return err
 	}
-	query := g.edition == "java" && exists(filepath.Join(g.root, "server.properties")) && !strings.EqualFold(props["enable-status"], "false")
+	query := g.edition == "java" && g.hasJavaServerFiles() && !strings.EqualFold(props["enable-status"], "false")
 	g.activeEndpoint.Store(&gameEndpoint{address, query})
 	return nil
 }

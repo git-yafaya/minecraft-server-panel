@@ -8,6 +8,49 @@ import (
 	"testing"
 )
 
+func TestFirstBootJavaServerScript(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("POSIX 启动脚本")
+	}
+	for _, tc := range []struct{ loader, jar, startup, version string }{
+		{"Paper", "paper-1.21.1-133.jar", "[16:16:27] [ServerMain/INFO]: [bootstrap] Loading Paper 1.21.1-133-ver/1.21.1@3cb8529 (2025-03-28T16:14:36Z) for Minecraft 1.21.1", "1.21.1-133-ver/1.21.1@3cb8529"},
+		{"Fabric", "fabric-server-launch.jar", "[16:17:46] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.20.1", "0.20.1"},
+	} {
+		t.Run(tc.loader, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "[1.21.1]"+tc.loader+"测试服")
+			put(t, filepath.Join(root, tc.jar), "")
+			put(t, filepath.Join(root, "start.sh"), "#!/bin/bash\nexec \"/服务端/[1.21.1]整合服/java21/Contents/Home/bin/java\" -Xms1G -Xmx2G -jar "+tc.jar+" nogui\n")
+			profile, err := inspectInstance(root)
+			must(t, err)
+			if profile.Entry != "start.sh" {
+				t.Fatal(profile.Entry)
+			}
+			g, err := prepareInstance(profile)
+			must(t, err)
+			p := &panel{game: root, control: g}
+			if g.edition != "java" || p.configuredBuild().loader != tc.loader || !g.query {
+				t.Fatal(g.edition, p.configuredBuild(), g.endpoint())
+			}
+			must(t, g.loadConfiguredEndpoint())
+			if ep := g.endpoint(); !ep.query || ep.address != "127.0.0.1:25565" {
+				t.Fatal(ep)
+			}
+			put(t, filepath.Join(root, "server.properties"), "motd="+tc.loader+" 测试服\nenable-status=false\n")
+			put(t, filepath.Join(root, "logs/latest.log"), tc.startup+"\n")
+			profile, err = inspectInstance(root)
+			must(t, err)
+			build := p.configuredBuild()
+			if profile.Name != tc.loader+" 测试服" || build.loader != tc.loader || build.version != tc.version || build.minecraft != "1.21.1" {
+				t.Fatal(profile.Name, build)
+			}
+			must(t, g.loadConfiguredEndpoint())
+			if g.endpoint().query {
+				t.Fatal("显式关闭状态协议后仍启用查询")
+			}
+		})
+	}
+}
+
 // 启动器声明的文件名和启动日志可分别对应实际安装项目：
 // https://github.com/FabricMC/fabric-loader/blob/cb9523bc29ef775c50b6aef5e43bc56927cd8e67/src/main/java/net/fabricmc/loader/impl/launch/knot/Knot.java
 // https://github.com/QuiltMC/quilt-loader/blob/3492f6601e0c0bc86d53eb5cd988160db3b39703/src/main/java/org/quiltmc/loader/impl/launch/knot/Knot.java

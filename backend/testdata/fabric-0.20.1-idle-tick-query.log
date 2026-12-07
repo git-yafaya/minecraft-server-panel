@@ -1,0 +1,4 @@
+[16:18:39] [Server thread/INFO]: The game is running normally
+[16:18:39] [Server thread/INFO]: Target tick rate: 20.0 per second.
+Average time per tick: 0.0ms (Target: 50.0ms)
+[16:18:39] [Server thread/INFO]: Percentiles: P50: 0.0ms P95: 0.1ms P99: 0.2ms, sample: 100
