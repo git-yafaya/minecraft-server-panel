@@ -2,13 +2,19 @@
 
 [简体中文](README.md)
 
-Extract the ZIP for the game host. On macOS double-click **启动面板.command**, on Windows double-click **start-panel.cmd**, or on Linux run `./start-panel.sh`. In the browser, choose or enter the game server's root directory. Check the launch entry, server name and optional modpack name and version, then click **确认接入**. Start the game from the page header. For a headless host, run `ssh -N -L 8765:127.0.0.1:8765 user@server` from your computer and open [the local panel](http://127.0.0.1:8765).
+Extract the ZIP for the game host. On macOS double-click **启动面板.command**, on Windows double-click **start-panel.cmd**, or on Linux run `./start-panel.sh`. Choose **新建服务端** to create a server or **接入已有目录** to connect an existing directory. For an existing server, select its root directory. Check the launch entry, server name and optional modpack name and version, then click **确认接入**. Start the game from the page header. For a headless host, run `ssh -N -L 8765:127.0.0.1:8765 user@server` from your computer and open [the local panel](http://127.0.0.1:8765).
+
+On an Apple Silicon Mac, **添加服务端 → 新建服务端** offers Paper, Fabric, NeoForge and Vanilla releases. Choose a version, parent folder, memory limit and port. The wizard creates a folder named after the server. Read and accept the Minecraft EULA to start creation, then click **开服**.
+
+For Fabric 26.3, the wizard reuses Loader 0.20.1 from a connected server or reads a verified local copy from the panel data directory. On a fresh Mac without that file, creation stops and shows the required filename and location. [Fabric files and checksums](docs/服务端适配.md)
+
+Under **设置 → 服务端资料 → Java**, check the runtime version and source, keep automatic selection by Minecraft version, or select a detected runtime. Missing macOS ARM64 Temurin JREs can be downloaded into the panel data directory and shared between servers.
 
 Reopening the panel restores the last confirmed server for that panel port. Use the **server switcher** in the sidebar to return to a recent server or add another directory. The previous server's game and active jobs continue when you switch.
 
 Automatic crash restart is enabled per server under **Settings → Server details**. After an abnormal managed process exit, the header shows a 10-second countdown with a cancel button. If three automatic starts within ten minutes end in another crash, the server stays offline and Overview links to its report. A normal stop ends the restart sequence.
 
-Java servers, Bedrock executables and custom foreground programs can be managed on their native hosts. Logs, process status, memory, stdin commands and graceful shutdown are available for managed processes. If the launch file is in a subdirectory, enter its path relative to the game directory. For custom arguments, a different Java executable or a proxy, create `.mc-panel/launch.json` inside the game directory.
+Java servers, Bedrock executables and custom foreground programs can be managed on their native hosts. Logs, process status, memory, stdin commands and graceful shutdown are available for managed processes. If the launch file is in a subdirectory, enter its path relative to the game directory. Advanced launch commands and proxy shutdown commands can still be set in `.mc-panel/launch.json`.
 
 ```json
 {"edition":"custom","command":["java","-Xmx512M","-jar","velocity.jar"],"stopCommand":"shutdown"}
