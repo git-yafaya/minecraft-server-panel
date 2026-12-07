@@ -19,4 +19,7 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...
+      - name: 准备 Info-ZIP 写入 UTF-8 文件名所需的 locale
+        if: runner.os == 'Linux'
+        run: locale -a | grep -Fxi en_US.utf8 || sudo locale-gen en_US.UTF-8
       - run: node --test tests/test_*.cjs
