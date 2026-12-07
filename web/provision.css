@@ -3,6 +3,13 @@
 #setupChoices,.java-setting { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .java-setting mc-select { max-width:100%; }
 .provision-dialog { overscroll-behavior:contain; }
+#createDialog { flex-direction:column; height:min(520px,calc(100dvh - 32px)); }
+#createDialog[open] { display:flex; }
+#createForm { display:flex; flex:1; flex-direction:column; min-height:0; }
+.provision-body { flex:1; min-height:64px; overflow:auto; margin:-4px; padding:4px; overscroll-behavior:contain; }
+#createDialog :is(.card-head,.provision-steps,.provision-footer) { flex-shrink:0; }
+#instanceLanding { gap:12px; }
+#instanceLanding #panelAbout { width:min(440px,calc(100vw - 32px)); }
 .provision-dialog .card-head { margin-bottom:20px; }
 .provision-steps { display:flex; gap:4px; margin-bottom:24px; list-style:none; }
 .provision-steps li { flex:1; min-width:0; }

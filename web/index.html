@@ -664,37 +664,40 @@
     <ul><li>玩家网络和游戏规则共用 <code>panel_player_network.js</code>。</li><li>指令授权需要 FTB Ranks 和 <code>panel_rank_bridge.js</code>。</li><li>区块预生成需要 Chunky 和 <code>panel_chunky.js</code>。</li></ul>
   </div></details>
 </section>
-<section class="card"><div class="card-head"><h2>关于</h2></div>
+<section class="card" id="panelAbout"><div class="card-head"><h2>关于</h2></div>
 <dl class="about-data"><div><dt>面板版本</dt><dd class="panel-version">—</dd></div><div><dt>数据位置</dt><dd><button type="button" class="ghost copy-path" id="dataLocation">—</button></dd></div></dl></section>
 </section></div></main>
-<dialog id="createDialog" class="provision-dialog" closedby="any" aria-labelledby="createTitle">
+<dialog id="createDialog" class="provision-dialog" closedby="closerequest" aria-labelledby="createTitle">
   <div class="card-head"><h2 id="createTitle">新建服务端</h2><button id="closeCreate" class="ghost" type="button" aria-label="关闭新建服务端窗口">关闭</button></div>
   <ol id="createSteps" class="provision-steps" aria-label="创建步骤">
     <li><button type="button">类型</button></li><li><button type="button">版本</button></li><li><button type="button">名称与位置</button></li><li><button type="button">EULA</button></li><li><button type="button">创建</button></li>
   </ol>
   <form id="createForm" novalidate>
+    <div class="provision-body">
     <fieldset id="createType"><legend>服务端类型</legend><div class="provision-types">
-      <label><input type="radio" name="serverType" value="paper" checked><span><strong>Paper（插件服）</strong><small>可安装 Bukkit 和 Paper 插件，原版客户端即可加入。</small></span></label>
-      <label><input type="radio" name="serverType" value="fabric"><span><strong>Fabric（轻量模组）</strong><small>适合使用 Fabric 模组的服务端和整合包。</small></span></label>
-      <label><input type="radio" name="serverType" value="neoforge"><span><strong>NeoForge（模组）</strong><small>用于需要 NeoForge 加载器的模组和整合包。</small></span></label>
-      <label><input type="radio" name="serverType" value="vanilla"><span><strong>原版</strong><small>直接运行 Mojang 发布的服务端。</small></span></label>
+      <label for="createPaper"><input id="createPaper" type="radio" name="serverType" value="paper" checked><span><strong>Paper（插件服）</strong><small>可安装 Bukkit 和 Paper 插件，原版客户端即可加入。</small></span></label>
+      <label for="createFabric"><input id="createFabric" type="radio" name="serverType" value="fabric"><span><strong>Fabric（轻量模组）</strong><small>适合使用 Fabric 模组的服务端和整合包。</small></span></label>
+      <label for="createNeoForge"><input id="createNeoForge" type="radio" name="serverType" value="neoforge"><span><strong>NeoForge（模组）</strong><small>用于需要 NeoForge 加载器的模组和整合包。</small></span></label>
+      <label for="createVanilla"><input id="createVanilla" type="radio" name="serverType" value="vanilla"><span><strong>原版</strong><small>直接运行 Mojang 发布的服务端。</small></span></label>
     </div></fieldset>
     <section id="createVersionPane" class="provision-fields" aria-label="版本" tabindex="-1" hidden>
-      <label>游戏版本<mc-select id="createVersion" aria-label="游戏正式版"></mc-select></label>
-      <details id="createMore" hidden><summary>更多选项</summary><div class="disclosure-body"><label>加载器版本<mc-select id="createLoader" aria-label="加载器版本"></mc-select></label></div></details>
+      <label for="createVersion">游戏版本<mc-select id="createVersion" aria-label="游戏正式版" aria-describedby="createVersionHint"></mc-select></label>
+      <small class="muted" id="createVersionHint" hidden></small>
+      <details id="createMore" hidden><summary>更多选项</summary><div class="disclosure-body"><label for="createLoader">加载器版本<mc-select id="createLoader" aria-label="加载器版本"></mc-select></label></div></details>
     </section>
     <section id="createLocationPane" class="provision-fields" aria-label="名称与位置" tabindex="-1" hidden>
-      <label>服名<input id="createName" value="我的服务器" required autocomplete="off"></label>
+      <label for="createName">服名<input id="createName" value="我的服务器" required autocomplete="off"></label>
       <div><label for="createParent">位置</label><div class="instance-path"><input id="createParent" required autocomplete="off" spellcheck="false" placeholder="输入父目录的完整路径" aria-describedby="createTarget"><button id="browseCreate" type="button">选择文件夹</button></div><small class="muted" id="createTarget"></small></div>
       <div><div class="provision-memory"><label id="createMemoryLabel" for="createMemory">内存</label><output id="createMemoryValue" for="createMemory"></output></div><button id="createMemory" type="button" aria-labelledby="createMemoryLabel" aria-describedby="createMemoryLimit"></button><small class="muted" id="createMemoryLimit"></small></div>
-      <label>端口<input id="createPort" type="number" min="1" max="65535" step="1" required inputmode="numeric"></label>
+      <label for="createPort">端口<input id="createPort" type="number" min="1" max="65535" step="1" required inputmode="numeric"></label>
     </section>
     <section id="createEulaPane" aria-label="Minecraft EULA" tabindex="-1" hidden>
       <dl class="provision-summary" id="createSummary"></dl>
-      <label class="provision-agree"><input id="createEula" type="checkbox"><span>我已阅读并同意 <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener noreferrer">Minecraft EULA</a></span></label>
+      <label class="provision-agree" for="createEula"><input id="createEula" type="checkbox"><span>我已阅读并同意 <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener noreferrer">Minecraft EULA</a></span></label>
     </section>
     <div id="createProgress" tabindex="-1" hidden></div>
     <p id="createFeedback" class="hint" role="status"></p>
+    </div>
     <div class="row provision-footer"><button id="createBack" type="button" hidden>上一步</button><button id="cancelCreate" type="button" hidden>取消创建</button><button id="retryCreate" type="button" hidden>重试</button><button id="createNext" type="submit" class="primary">下一步</button></div>
   </form>
 </dialog>

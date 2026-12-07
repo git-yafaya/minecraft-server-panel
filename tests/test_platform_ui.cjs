@@ -796,6 +796,120 @@ function provisionPage() {
   return {...p,streams,stored,stepButtons,flush:() => new Promise(setImmediate),submit:() => form.onsubmit({preventDefault() {}})};
 }
 
+test('四类版本从打开时并发预取，切换后丢弃旧回包，版本和加载器可分别重试', async () => {
+  const {ctx,byId,load,stepButtons,flush,submit} = provisionPage();
+  const waiting = new Map(), requests = [], version = byId('createVersion'), loader = byId('createLoader');
+  ctx.panelRequest = url => new Promise(resolve => {
+    const endpoint = url.slice('/api/provision/'.length);
+    requests.push(endpoint); waiting.set(endpoint, (body,status = 200) => resolve(Response.json(body,{status})));
+  });
+  load('create_server'); ctx.window.openCreateServer();
+  assert.deepEqual(requests.slice().sort(), ['fabric','neoforge','paper','vanilla'].map(type => 'versions?type=' + type));
+  await submit(); assert.equal(version.getAttribute('aria-busy'),'true');
+  const selectType = async type => {
+    stepButtons[0].onclick(); byId('createForm').elements.serverType.value = type; await submit();
+  };
+  await selectType('fabric');
+  waiting.get('versions?type=paper')({versions:['1.19']}); await flush();
+  assert.equal(version.value,''); assert.equal(version.getAttribute('aria-busy'),'true');
+  waiting.get('versions?type=fabric')({versions:['1.16.5','1.21.1','1.20.1'],disabledVersions:['1.16.5'],loaders:['仅适用于首项']});
+  await flush();
+  assert.equal(version.value,'1.21.1'); assert.equal(version.getAttribute('aria-busy'),'false');
+  assert.equal(version.children[0].disabled,true); assert.equal(version.children[0].title,'需要 Java 8，当前系统无法自动安装');
+  assert.match(version.getAttribute('aria-description'),/1\.16\.5/); assert.equal(byId('createVersionHint').hidden,false);
+  assert.equal(loader.getAttribute('aria-busy'),'true'); assert.equal(byId('createNext').disabled,true);
+  version.value = '1.20.1'; const changed = version.onchange();
+  const selected = 'loaders?type=fabric&version=1.20.1';
+  waiting.get(selected)({error:'加载器暂不可用'},503); await changed;
+  waiting.get('loaders?type=fabric&version=1.21.1')({loaders:['旧回复']}); await flush();
+  assert.equal(loader.value,''); assert.equal(loader.getAttribute('aria-busy'),'false');
+  assert.equal(byId('retryCreate').hidden,false); assert.match(byId('createFeedback').textContent,/暂不可用/);
+  const retry = byId('retryCreate').onclick(); waiting.get(selected)({loaders:['0.19']}); await retry;
+  assert.equal(loader.value,'0.19'); assert.equal(byId('createNext').disabled,false);
+  await selectType('vanilla');
+  waiting.get('versions?type=vanilla')({error:'官方列表暂不可用'},503); await flush();
+  assert.equal(byId('retryCreate').hidden,false); assert.equal(version.getAttribute('aria-busy'),'false');
+  const reread = byId('retryCreate').onclick();
+  waiting.get('versions?type=vanilla')({versions:['1.16.5','1.15'],disabledVersions:['1.16.5','1.15']}); await reread;
+  assert.equal(version.value,''); assert.equal(byId('createNext').disabled,true);
+  await selectType('neoforge');
+  waiting.get('versions?type=neoforge')({versions:['1.21.1'],disabledVersions:[],loaders:['21.1']}); await flush();
+  assert.equal(byId('createVersionHint').hidden,true); assert.equal(loader.value,'21.1');
+  await selectType('paper'); await flush();
+  assert.equal(version.value,'1.19'); assert.equal(byId('createMore').hidden,true);
+  assert.deepEqual(requests.filter(path => path.startsWith('versions?')).slice(4),['versions?type=vanilla']);
+});
+
+test('自定义版本选项传递悬停和读屏说明，点击或键盘均不能选中禁用项', () => {
+  const {ctx,run,make} = page('paper');
+  const host = make('host'), trigger = make('button'), list = make('list');
+  trigger.append(make('span')); host.setAttribute('aria-description','旧版本需要 Java 8');
+  const options = ['1.21.1','1.20.1','1.16.5'].map(value => ({label:value,value,title:''}));
+  Object.assign(options[2],{disabled:true,title:'需要 Java 8，当前系统无法自动安装'});
+  Object.assign(ctx.HTMLElement.prototype,{
+    attachInternals:() => ({setFormValue() {},setValidity() {}}),
+    attachShadow:() => ({querySelector:s => s === 'button' ? trigger : list}),
+    querySelectorAll:() => options, getAttribute:k => host.getAttribute(k), hasAttribute:k => host.hasAttribute(k),
+    getBoundingClientRect:() => ({width:120,top:10,bottom:40,left:8}), dispatchEvent() {}
+  });
+  ctx.MutationObserver = class {}; ctx.Event = Event; ctx.document.removeEventListener = () => {};
+  list.showPopover = () => { list.open = true; }; list.hidePopover = () => { list.open = false; };
+  list.matches = selector => selector === ':popover-open' && list.open;
+  ctx.document.createElement = tag => Object.assign(make(tag),{scrollIntoView() {}});
+  const select = new (run('PanelSelect'))(); select.selectedIndex = 0; select.open();
+  const item = list.children[2], key = key => trigger.onkeydown({key,preventDefault() {},stopPropagation() {}});
+  assert.equal(trigger.getAttribute('aria-description'),'旧版本需要 Java 8');
+  assert.equal(item.title,options[2].title); assert.equal(item.getAttribute('aria-description'),item.title);
+  assert.equal(item.getAttribute('aria-disabled'),'true');
+  list.onclick({target:{closest:() => item}}); assert.equal(select.value,'1.21.1');
+  key('End'); key('Enter'); assert.equal(select.value,'1.20.1'); assert.equal(list.open,false);
+  Object.assign(options[2],{disabled:false,title:''}); select.open();
+  assert.equal(item.title,''); assert.equal(item.hasAttribute('aria-description'),false);
+  key('End'); key('Enter'); assert.equal(select.value,'1.16.5');
+});
+
+test('向导仅在放弃已修改或已确认的步骤时询问，放弃运行中的任务等到取消回执才退出', async () => {
+  const {ctx,byId,load,flush,submit,streams,stored} = provisionPage();
+  const dialog = byId('createDialog'), form = byId('createForm'), titles = [], cancels = [];
+  let discard = false;
+  ctx.confirmAction = async title => { titles.push(title); return discard; };
+  ctx.panelRequest = async (url, options) => {
+    if (url.includes('/versions?')) return Response.json({versions:['1.21.1','1.16.5'],disabledVersions:[]});
+    if (url.endsWith('/defaults')) return Response.json({parent:'/home/服主/Minecraft 服务端',memoryGiB:4,maxMemoryGiB:8,port:25565});
+    if (url.endsWith('/validate')) return Response.json({ok:true});
+    if (url.endsWith('/create')) return Response.json({id:'tracked'});
+    if (url.endsWith('/cancel')) { cancels.push(JSON.parse(options.body)); return Response.json({ok:true}); }
+    throw Error(url);
+  };
+  const escape = async () => { let blocked = false; dialog.oncancel({preventDefault() { blocked = true; }}); assert.ok(blocked); await flush(); };
+  load('create_server'); ctx.window.openCreateServer(); await escape();
+  assert.equal(dialog.open,false); assert.equal(titles.length,0);
+  ctx.window.openCreateServer(); form.onchange(); await byId('closeCreate').onclick();
+  assert.deepEqual(titles,['放弃新建？']); assert.equal(dialog.open,true);
+  discard = true; await escape(); assert.equal(dialog.open,false);
+  stored.set('mc-panel.create-parent','/home/服主/');
+  ctx.window.openCreateServer(); await submit(); await flush();
+  assert.ok(!byId('createVersion').children[1].disabled);
+  await submit(); await flush(); assert.equal(byId('createParent').value,'/home/服主/Minecraft 服务端');
+  byId('createParent').value = '/home/服主'; await submit();
+  await byId('closeCreate').onclick(); ctx.window.openCreateServer();
+  await submit(); await flush(); await submit(); await flush(); assert.equal(byId('createParent').value,'/home/服主');
+  await submit(); byId('createEula').checked = true; byId('createEula').onchange();
+  const work = submit(); await flush(); discard = false; await escape();
+  assert.deepEqual(cancels,[]); assert.equal(ctx.window.creatingServer(),true);
+  discard = true; await escape();
+  assert.deepEqual(cancels,[{id:'tracked'}]); assert.equal(dialog.open,true);
+  await escape(); assert.equal(cancels.length,1);
+  streams[0].send({id:'tracked',status:'cancelled',stage:'server'}); await work;
+  assert.equal(dialog.open,false); assert.equal(ctx.window.creatingServer(),false);
+  const wizard = web('index.html').match(/<dialog id="createDialog"[\s\S]*?<\/dialog>/)[0];
+  assert.match(wizard,/closedby="closerequest"/);
+  for (const [input] of wizard.matchAll(/<(?:input|mc-select)\b[^>]*>/g)) {
+    const id = input.match(/\bid="([^"]+)"/)[1];
+    assert.match(wizard,new RegExp('<label\\b[^>]*\\bfor="' + id + '"'),input);
+  }
+});
+
 test('新建五步保留选择，校验目录和端口，逐项显示下载进度，取消和失败后都可重试', async () => {
   const {ctx,byId,load,streams,stored,stepButtons,flush,submit} = provisionPage();
   const calls = [], completed = [], form = byId('createForm'), next = byId('createNext');
@@ -856,6 +970,8 @@ test('新建五步保留选择，校验目录和端口，逐项显示下载进�
   ctx.pageInstance = completed[0]; ctx.window.focusCreatedServer();
   assert.equal(byId('createTitle').textContent,'服务端已创建'); assert.equal(next.textContent,'开服');
   assert.equal(ctx.window.history.state,null); assert.equal(starts,0);
+  await byId('closeCreate').onclick(); assert.equal(starts,0); assert.equal(byId('createDialog').open,false);
+  ctx.window.history.state = {createdDir:completed[0]}; ctx.window.focusCreatedServer();
   await submit(); assert.equal(starts,1); assert.equal(byId('createDialog').open,false);
 });
 
@@ -931,4 +1047,36 @@ test('支持创建的未绑定面板优先展示新建，指定目录和较旧�
       assert.deepEqual(posts,[['/api/provision/validate','']]);
     } else assert.equal(byId('instanceDir').value,search ? '/from-launcher' : '/suggested');
   }
+});
+
+test('关于卡支持空首页和旧接口，能复制真实路径，缺少目录时说明原因', async () => {
+  for (const [active,dataDirectory,database] of [['','/panel/data',''],['/server','/panel/data','/panel/history/db'],['/server','','/old/db'],['','',''],[null,'','']]) {
+    const {ctx,byId,load} = page('paper'), copies = [];
+    byId('settings').append(byId('panelAbout'));
+    load('workspace');
+    Object.assign(ctx,{showView() {},poll() {},enableMotionAfterPaint() {},notice() {},
+      navigator:{clipboard:{writeText:async value => copies.push(value)}}});
+    ctx.fetch = async () => active === null ? new Response(null,{status:404}) : Response.json({active,recent:[],canProvision:true,dataDirectory,database});
+    load('instances'); await ctx.loadInstances();
+    const path = dataDirectory || database, button = byId('dataLocation');
+    assert.equal(byId('panelAbout').parentElement,byId(active === '' ? 'instanceLanding' : 'settings'));
+    assert.equal(byId(active === '' ? 'instanceLanding' : 'mainContent').hidden,false);
+    assert.equal(button.title,path); assert.equal(button.disabled,!path);
+    if (path) { await button.onclick(); assert.deepEqual(copies,[path]); }
+    else { assert.equal(button.textContent,'当前面板未提供数据目录'); assert.equal(button.onclick,null); }
+  }
+});
+
+test('设置页状态请求错误时保留已知数据路径并显示自动重试提示', async () => {
+  const {ctx,byId,load} = page('paper');
+  load('console_tools','app','workspace');
+  Object.assign(ctx, {
+    wantsPlayerDisconnects:() => false,wantsPlayerPermissions:() => false,wantsPlayerSessions:() => false,
+    lastDisconnects:null,rankState:null,drawActivity() {},drawDashboard() {},paintWorldControls() {},
+    panelRequest:async () => Response.json({error:'维护中'},{status:503})
+  });
+  byId('workspace').dataset.view = 'settings'; byId('status').classList.remove = () => {};
+  ctx.setPath('dataLocation','/panel/data'); await ctx.poll();
+  assert.equal(byId('connectionIssue').hidden,false); assert.match(byId('connectionIssue').textContent,/自动重试。维护中/);
+  assert.equal(byId('dataLocation').title,'/panel/data');
 });

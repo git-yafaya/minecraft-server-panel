@@ -18,20 +18,20 @@ function setText(id, value) {
   const el = byId(id);
   if (el.textContent !== value) el.textContent = value;
 }
-function setPath(id, path) {
+function setPath(id, path, missingText = '') {
   const button = byId(id);
   const label = id === 'dataLocation' ? '数据位置' : '服务端目录';
-  const description = path ? '复制' + label + '路径：' + path : label + '路径不可用';
+  const description = path ? '复制' + label + '路径：' + path : missingText || label + '路径不可用';
   if (button.getAttribute('aria-label') === description) return;
   button.setAttribute('aria-label', description);
   button.title = path || '';
-  const letters = Array.from(path || '—');
+  const letters = Array.from(path || missingText || '—');
   setText(id, letters.length > 40 ? letters.slice(0, 16).join('') + '…' + letters.slice(-20).join('') : letters.join(''));
   button.disabled = !path;
-  button.onclick = async () => {
+  button.onclick = path ? async () => {
     try { await navigator.clipboard.writeText(path); notice('已复制完整路径'); }
     catch { notice('复制失败，请从按钮提示中查看完整路径', true); }
-  };
+  } : null;
 }
 function applyProfile(next) {
   const kinds = addonKindsFor(panelData?.identity?.platform);

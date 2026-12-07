@@ -365,7 +365,9 @@ async function loadInstances() {
     for (const id of ['revealBindingDir','revealCrash']) byId(id).hidden = !active || !registry?.canReveal;
     byId('savedSetup').hidden = active || !registry?.recent?.length;
     for (const el of document.querySelectorAll('.panel-version')) el.textContent = registry?.version || '—';
-    setPath('dataLocation', registry?.database);
+    const dataLocation = [registry?.dataDirectory, registry?.database].find(path => typeof path === 'string' && path.trim());
+    setPath('dataLocation', dataLocation, '当前面板未提供数据目录');
+    if (!active) byId('instanceLanding').append(byId('panelAbout'));
     const record = registry?.recent.find(item => item.dir === pageInstance);
     for (const mark of document.querySelectorAll('.instance-switch .server-mark,.dash-world-icon')) showServerIcon(mark,record);
     const launch = new URL(location.href);

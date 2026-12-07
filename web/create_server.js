@@ -10,9 +10,12 @@
   const next = byId('createNext'), previous = byId('createBack'), retry = byId('retryCreate'), cancel = byId('cancelCreate');
   const type = () => form.elements.serverType.value;
   const usesLoader = () => ['fabric','neoforge'].includes(type());
-  const parentKey = 'mc-panel.create-parent';
+  const parentKey = 'mc-panel.create-parent.v2';
+  const java8Reason = '需要 Java 8，当前系统无法自动安装';
+  const versionHint = byId('createVersionHint'), catalogs = new Map();
   const typeNames = {paper:'Paper', fabric:'Fabric', neoforge:'NeoForge', vanilla:'原版'};
-  let step, opener, reader, retryAction, task, completed = false, defaults, memory, versionType, loaderKey;
+  let step, opener, reader, retryAction, task, completed = false, dirty = false, leaveOnCancel = false;
+  let prefetch, defaults, memory, versionType, loaderKey;
   const startButton = () => document.querySelector('[data-power="start-server"]');
   function message(text, error = false) {
     const field = byId('createFeedback');
@@ -35,6 +38,8 @@
       !!reader || step === 1 && (!version.value || usesLoader() && !loader.value) || step === 2 && !defaults || step === 3 && !eula.checked;
     panes[2].inert = !!reader;
     form.setAttribute('aria-busy', String(!!reader || !!task));
+    version.setAttribute('aria-busy', String(step === 1 && !!reader && type() !== versionType));
+    loader.setAttribute('aria-busy', String(step === 1 && !!reader && usesLoader() && type() + '/' + version.value !== loaderKey));
   }
   function setStep(index, focus = true) {
     reader?.abort(); reader = null; retryAction = null; step = index;
@@ -59,10 +64,33 @@
       if (reader === request) { retryAction = onRetry; message(error.message, true); }
     } finally { if (reader === request) { reader = null; paintControls(); } }
   }
-  function fillOptions(select, values, empty) {
+  function catalogFor(platform) {
+    if (!catalogs.has(platform)) {
+      const request = provisionRequest('versions?' + new URLSearchParams({type:platform}), undefined, prefetch.signal).then(data => {
+        if (!Array.isArray(data?.versions) || !data.versions.length) throw Error('没有可用的游戏正式版');
+        return data;
+      });
+      catalogs.set(platform, request);
+      // 预取失败只在当前步骤提示，下次选择或重试会重新请求。
+      request.catch(() => { if (catalogs.get(platform) === request) catalogs.delete(platform); });
+    }
+    return catalogs.get(platform);
+  }
+  function fillOptions(select, values, empty, disabled = []) {
     if (!Array.isArray(values) || !values.length) throw Error(empty);
-    select.replaceChildren(...values.map(value => new Option(value, value)));
-    select.selectedIndex = 0; select.disabled = false;
+    const blocked = new Set(disabled);
+    const options = values.map(value => {
+      const option = new Option(value, value);
+      if (blocked.has(value)) { option.disabled = true; option.title = java8Reason; }
+      return option;
+    });
+    const first = options.findIndex(option => !option.disabled);
+    if (first < 0) {
+      const placeholder = new Option('无可用版本', '');
+      placeholder.hidden = true; options.unshift(placeholder);
+    }
+    select.replaceChildren(...options);
+    select.selectedIndex = Math.max(0, first); select.disabled = false;
   }
   async function loadVersions() {
     const platform = type(); more.hidden = !usesLoader();
@@ -70,15 +98,23 @@
       if (versionType !== platform) {
         more.open = false; version.disabled = loader.disabled = true;
         version.replaceChildren(); loader.replaceChildren(); versionType = loaderKey = '';
-        const data = await provisionRequest('versions?' + new URLSearchParams({type:platform}), undefined, signal);
-        fillOptions(version, data.versions, '没有可用的游戏正式版'); versionType = platform;
-        if (usesLoader() && data.loaders?.length) {
+        versionHint.hidden = true; versionHint.textContent = ''; version.removeAttribute('aria-description');
+        const data = await catalogFor(platform);
+        signal.throwIfAborted();
+        fillOptions(version, data.versions, '没有可用的游戏正式版', data.disabledVersions);
+        versionType = platform;
+        if (data.disabledVersions?.length) {
+          versionHint.textContent = '1.16.5 及更早版本' + java8Reason + '。'; versionHint.hidden = false;
+          version.setAttribute('aria-description', versionHint.textContent);
+        }
+        if (usesLoader() && version.value === data.versions[0] && data.loaders?.length) {
           fillOptions(loader, data.loaders, '此游戏版本没有可用的加载器'); loaderKey = platform + '/' + version.value;
         }
       }
       const key = platform + '/' + version.value;
-      if (usesLoader() && loaderKey !== key) {
+      if (usesLoader() && version.value && loaderKey !== key) {
         loader.disabled = true; loader.replaceChildren(); loaderKey = '';
+        paintControls();
         const data = await provisionRequest('loaders?' + new URLSearchParams({type:platform, version:version.value}), undefined, signal);
         fillOptions(loader, data.loaders, '此游戏版本没有稳定加载器'); loaderKey = key;
       }
@@ -101,14 +137,23 @@
     const path = targetPath();
     setText('createTarget', path && '服务端目录：' + path);
   }
+  function rememberedParent(suggested) {
+    try {
+      const saved = localStorage.getItem(parentKey);
+      if (saved) return saved;
+      const old = localStorage.getItem('mc-panel.create-parent');
+      const comparable = path => (/^(?:[a-z]:|\\\\)/i.test(path) ? path.replaceAll('\\','/').toLowerCase() : path).replace(/\/+$/, '');
+      // 旧向导会把默认主目录自动写入记忆，新版只继承其他位置。
+      if (old && comparable(old) !== comparable(suggested).replace(/\/[^/]+$/, '')) return old;
+    } catch { /* 浏览器存储不可用时采用主机建议。 */ }
+    return suggested;
+  }
   async function loadDefaults() {
     await readForm('正在读取主机配置……', async signal => {
       const data = await provisionRequest('defaults', undefined, signal);
       if (!Number.isInteger(data.maxMemoryGiB) || data.maxMemoryGiB < 1 || !data.port) throw Error('未能读取可用内存或端口');
       defaults = data;
-      let lastParent;
-      try { lastParent = localStorage.getItem(parentKey); } catch { /* 使用主机建议的目录。 */ }
-      parent.value = lastParent || data.parent || ''; port.value = data.port;
+      parent.value = rememberedParent(data.parent || ''); port.value = data.port;
       setMemory(Math.max(1, Math.min(data.maxMemoryGiB, data.memoryGiB || 1)));
       setText('createMemoryLimit', '可选 1–' + data.maxMemoryGiB + ' GiB');
       drawTarget();
@@ -133,26 +178,30 @@
       if (result.status === 'done' && result.dir) {
         reloadInstance(result.dir); return;
       }
+      if (result.status === 'cancelled' && leaveOnCancel) { dialog.close(); return; }
       if (result.status === 'cancelled') message('已取消创建');
       else message(result.error || '创建失败，请重试', true);
     } catch (error) { message(error.message, true); }
-    finally { task = null; paintControls(); }
+    finally { task = null; leaveOnCancel = false; paintControls(); }
     retryAction = create; paintControls(); retry.focus();
   }
-  cancel.onclick = async () => {
+  async function cancelTask(leave = false) {
     if (!task || cancel.disabled) return;
     const pending = task;
+    leaveOnCancel = leave;
     cancel.disabled = true; message('正在取消创建……');
     try { await pending.cancel(); }
-    catch (error) { if (task === pending) { cancel.disabled = false; message(error.message, true); } }
-  };
+    catch (error) { if (task === pending) { leaveOnCancel = false; cancel.disabled = false; message(error.message, true); } }
+  }
+  cancel.onclick = () => cancelTask();
+  form.oninput = form.onchange = () => { dirty = true; };
   form.onsubmit = async event => {
     event.preventDefault();
     if (next.disabled || task) return;
     if (completed) { dialog.close(); startButton().click(); return; }
     if (step === 4) return;
     if (step === 3) { await create(); return; }
-    if (step !== 2) { setStep(step + 1); return; }
+    if (step !== 2) { dirty = true; setStep(step + 1); return; }
     for (const input of [name, parent, port]) if (!input.reportValidity()) return;
     await readForm('正在检查目录和端口……', async signal => {
       await provisionRequest('validate', payload(), signal);
@@ -174,11 +223,20 @@
   steps.forEach((button, i) => { button.onclick = () => { if (!task && i < step) setStep(i); }; });
   previous.onclick = () => { if (!task && step > 0) setStep(step - 1); };
   retry.onclick = () => retryAction?.();
-  byId('closeCreate').onclick = () => dialog.close();
-  dialog.oncancel = event => { if (task) { event.preventDefault(); void cancel.onclick(); } };
+  async function requestClose() {
+    if (completed || !dirty) { dialog.close(); return; }
+    const pending = task;
+    if (pending && cancel.disabled) return;
+    const detail = pending ? '将取消正在执行的创建任务。' : '关闭后，已填写的内容会丢失。';
+    if (!await confirmAction('放弃新建？', detail, '放弃新建', {danger:true})) return;
+    if (!dialog.open || task !== pending || reloadingInstance) return;
+    if (pending) await cancelTask(true); else dialog.close();
+  }
+  byId('closeCreate').onclick = requestClose;
+  dialog.oncancel = event => { event.preventDefault(); void requestClose(); };
   dialog.onclose = () => {
     if (dialog.open) return;
-    reader?.abort(); reader = null; completed = false;
+    reader?.abort(); reader = null; prefetch?.abort(); catalogs.clear(); completed = false;
     if (opener?.getClientRects().length && !opener.closest('[inert]')) opener.focus();
     else if (hasPanelInstance()) byId('menuButton').focus();
   };
@@ -186,7 +244,9 @@
   window.openCreateServer = trigger => {
     if (!registry?.canProvision || dialog.open || task || instanceStale) return;
     closeInstanceMenu(); setDrawer(false);
-    opener = trigger; form.reset(); defaults = null; completed = false; versionType = loaderKey = '';
+    opener = trigger; form.reset(); defaults = null; dirty = completed = false; versionType = loaderKey = '';
+    prefetch?.abort(); catalogs.clear(); prefetch = new AbortController();
+    Object.keys(typeNames).forEach(catalogFor);
     setText('createTitle','新建服务端');
     byId('browseCreate').hidden = !registry.canBrowse;
     setStep(0, false); dialog.showModal(); form.querySelector('input:checked').focus();

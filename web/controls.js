@@ -42,7 +42,7 @@ let activeChoice;
 let choiceSequence = 0;
 class PanelSelect extends HTMLElement {
   static formAssociated = true;
-  static observedAttributes = ['required', 'aria-label'];
+  static observedAttributes = ['required', 'aria-label', 'aria-description'];
   #form = this.attachInternals();
   #root = this.attachShadow({mode:'open', delegatesFocus:true});
   #trigger;
@@ -82,7 +82,7 @@ class PanelSelect extends HTMLElement {
     this.#observer = new MutationObserver(() => this.#sync());
   }
   connectedCallback() {
-    this.#observer.observe(this, {childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:['value','selected','label','disabled','hidden']});
+    this.#observer.observe(this, {childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:['value','selected','label','disabled','hidden','title']});
     this.#sync();
     this.addEventListener('click', this.#labelClick);
   }
@@ -114,6 +114,8 @@ class PanelSelect extends HTMLElement {
     const label = this.getAttribute('aria-label') || Array.from(this.#form.labels || []).map(el =>
       Array.from(el.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent.trim()).join('')).join(' ');
     if (label) this.#trigger.setAttribute('aria-label', selected?.label && selected.label !== label ? label + '，' + selected.label : label);
+    if (this.hasAttribute('aria-description')) this.#trigger.setAttribute('aria-description', this.getAttribute('aria-description'));
+    else this.#trigger.removeAttribute('aria-description');
     this.#form.setFormValue(this.value);
     this.#form.setValidity(this.required && !this.value ? {valueMissing:true} : {}, this.required && !this.value ? '请选择一项' : '', this.#trigger);
     if (activeChoice === this) this.#render();
@@ -132,6 +134,9 @@ class PanelSelect extends HTMLElement {
         this.#list.append(item);
       }
       putMonitorText(item,option.label);
+      item.title = option.title;
+      if (option.title) item.setAttribute('aria-description',option.title);
+      else item.removeAttribute('aria-description');
       item.hidden = option.hidden;
       item.setAttribute('aria-selected', String(index === selected));
       if (option.disabled) item.setAttribute('aria-disabled','true');
