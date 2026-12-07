@@ -55,11 +55,11 @@ func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot 
 	case s.Ready:
 		s.Message = "FTB Ranks 已连接"
 	case !online:
-		s.Message = "游戏服离线，开服后可修改指令权限"
+		s.Message = "服务端未响应，请在开服后修改指令权限"
 	case s.World != "":
-		s.Message = "等待游戏服同步 FTB Ranks，暂时无法保存"
+		s.Message = "等待服务端同步 FTB Ranks，暂时无法保存"
 	case exists(filepath.Join(p.game, "kubejs/server_scripts/panel_rank_bridge.js")):
-		s.Message = "权限桥接已安装，等待游戏服加载并同步（首次需要正常重启）"
+		s.Message = "权限桥接已安装，重启服务端后生效"
 	default:
 		s.Message = "尚未连接 FTB Ranks"
 	}
@@ -85,7 +85,7 @@ func (p *panel) rankState(world string, online bool, ops []object) rankSnapshot 
 }
 func (p *panel) saveRank(b object) (string, error) {
 	if !p.claim() {
-		return "", errors.New("服务器操作正在进行，请稍后再试")
+		return "", errors.New("服务端操作正在进行，请稍后再试")
 	}
 	defer p.release()
 	world := str(b["current"])
@@ -103,7 +103,7 @@ func (p *panel) saveRank(b object) (string, error) {
 	owner := str(b["uuid"])
 	name, ok := live.Profiles[owner]
 	if !ok {
-		return "", invalid("找不到这个玩家，请用已进过服的昵称")
+		return "", invalid("未找到该玩家，请输入曾进服的玩家名")
 	}
 	var previous = [2]any{}
 	member := false
@@ -159,7 +159,7 @@ func (p *panel) saveRank(b object) (string, error) {
 		return "", e
 	}
 	defer os.Remove(path)
-	e = waitFor(12*time.Second, "未收到游戏服确认，请刷新查看该玩家的实际权限", func() (bool, error) {
+	e = waitFor(12*time.Second, "未收到服务端确认，请刷新查看该玩家的实际权限", func() (bool, error) {
 		var result object
 		if readJSON(filepath.Join(p.game, "local/panel-rank-result.json"), &result) != nil || str(result["ticket"]) != ticket {
 			return false, nil

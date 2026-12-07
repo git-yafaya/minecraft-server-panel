@@ -209,7 +209,7 @@ func (p *panel) serveConfig(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if edition := p.serverEdition(); edition != "java" && (edition != "bedrock" || path != "/api/config/properties") {
-		panelError(w, 400, "此实例未提供这项服务器配置")
+		panelError(w, 400, "当前服务端不支持这项配置")
 		return true
 	}
 	var body object
@@ -222,7 +222,7 @@ func (p *panel) serveConfig(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		if !p.claim() {
-			panelError(w, 409, "已有服务器操作正在执行")
+			panelError(w, 409, "已有服务端操作正在执行")
 			return true
 		}
 		defer p.release()

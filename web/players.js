@@ -4,7 +4,7 @@
 const dropClock = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
 const flightDisconnect = 'Flying is not enabled on this server';
 const dropLabels = new Map([[flightDisconnect, '悬空过久'], ['Timed out', '连接超时'],
-  ['Disconnected', '连接已关闭'], ['Server closed', '服务器已关闭']]);
+  ['Disconnected', '连接已关闭'], ['Server closed', '服务端已停服']]);
 let lastDisconnects, disconnectKey, activityKey, playerViewKey, choiceNamesKey, rosterKey;
 let activityItems = new Map();
 let playerMenuAnchor;
@@ -81,7 +81,7 @@ function showPlayersView(view, params) {
     if (wantsPlayerPermissions()) setAccessPending(true);
     if (wantsPlayerPermissions() || wantsPlayerDisconnects() || wantsPlayerSessions()) refreshState();
     if (tab !== requested || (params.has('player') && !player)) {
-      notice('当前实例未提供此玩家功能');
+      notice('当前服务端未提供此玩家功能');
       window.history.replaceState(null, '', tab && tab !== 'online' ? '#players?tab=' + tab : '#players');
     }
   }
@@ -97,7 +97,7 @@ function playerHistoryHash(name, minutes = '15') {
 function drawDisconnects() {
   const history = lastDisconnects;
   setText('activityHint', history ? '近 24 小时 · ' + history.events.length + ' / ' + history.total + ' 条'
-    : history === null ? '掉线记录读取失败，稍后重试。' : '正在读取掉线历史…');
+    : history === null ? '掉线记录读取失败，稍后重试。' : '正在读取掉线历史……');
   if (!history) return;
   const key = JSON.stringify(history.events);
   if (key === disconnectKey) return;
@@ -131,7 +131,7 @@ function drawDisconnects() {
 function drawActivity() {
   if (byId('workspace').dataset.view !== 'players' || byId('activityCard').hidden) return;
   if (!byId('disconnectList').hidden) { drawDisconnects(); return; }
-  setText('activityHint', '近 400 行中的 10 条记录');
+  setText('activityHint', '最近 400 行日志，最多显示 10 条进出服记录。');
   const recent = entries.filter(row => row.activity).slice(-10).reverse();
   const key = JSON.stringify([Boolean(entries.length), recent.map(row => row.raw)]);
   if (key === activityKey) return;
@@ -152,7 +152,7 @@ function drawActivity() {
   }
   activityItems = next;
   const items = [...next.values()];
-  if (!items.length) items.push(make('li', entries.length ? '暂无进出服记录' : '等待读取日志…', 'empty'));
+  if (!items.length) items.push(make('li', entries.length ? '最近 400 行日志内没有玩家进出记录' : '等待读取日志……', 'empty'));
   syncMonitorRows(byId('playerActivity'), items);
 }
 
@@ -199,7 +199,7 @@ function drawPlayers(game) {
   const namesKey = JSON.stringify(names);
   if (choiceNamesKey !== namesKey) {
     const target = byId('targetPlayer'), selected = target.value;
-    target.replaceChildren(new Option('目标玩家…', ''), ...names.map(name => new Option(name, name)));
+    target.replaceChildren(new Option('目标玩家……', ''), ...names.map(name => new Option(name, name)));
     if (names.includes(selected)) target.value = selected;
     target.disabled = !names.length;
     const onlinePlayer = byId('opOnlinePlayer');
@@ -220,8 +220,8 @@ function drawPlayers(game) {
     for (const row of rows) row.cells[1].hidden = row.cells[2].hidden = !network;
     for (const th of byId('onlineCard').querySelectorAll('[data-network-column]')) th.hidden = !network;
     let message = '';
-    if (!names.length) message = !game.online ? '游戏服未响应' : game.count ? '服务器未返回玩家昵称' : '当前没有玩家在线';
-    else if (names.length < game.count) message = '仅显示服务器返回的部分玩家';
+    if (!names.length) message = emptyRosterMessage(game);
+    else if (names.length < game.count) message = '仅显示服务端返回的部分玩家';
     if (message) {
       const row = make('tr'), cell = make('td', message, 'empty');
       cell.colSpan = network ? 5 : 3;

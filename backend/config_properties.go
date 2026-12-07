@@ -84,7 +84,7 @@ func propertyLine(text string, pos int) (line string, end, next int) {
 func bedrockProperties(raw []byte) (propertyFile, error) {
 	d := propertyFile{raw: raw, values: map[string]string{}, bedrock: true}
 	if !utf8.Valid(raw) {
-		return d, invalid("基岩版属性文件需要 UTF-8 编码")
+		return d, invalid("请将基岩版 server.properties 转为 UTF-8 编码后重新载入。")
 	}
 	text := string(raw)
 	for start := 0; start < len(text); {
@@ -389,7 +389,7 @@ func (p *panel) configProperties(root *os.Root, body object) (object, error) {
 		for key, input := range fields {
 			value, ok := input.(string)
 			if !ok || !validate(key, value) {
-				return nil, invalid("此属性的值无效或只读：" + key)
+				return nil, invalid("无法保存「" + key + "」，请检查取值并撤回对只读属性的修改。")
 			}
 			updates[key] = value
 		}

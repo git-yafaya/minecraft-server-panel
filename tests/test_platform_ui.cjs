@@ -204,7 +204,7 @@ test('两个裸服的白名单、OP、玩家/IP 封禁使用 Java 名单入口�
     await ctx.readGameLists();
     for (const kind of Object.keys(lists)) {
       ctx.showGameLists(kind);
-      assert.equal(byId('listStatus').textContent,kind === 'ops' ? '1 条记录' : '名单为空');
+      assert.equal(byId('listStatus').textContent,{ops:'1 条记录',whitelist:'白名单暂无玩家','banned-players':'暂无玩家封禁记录','banned-ips':'暂无 IP 封禁记录'}[kind]);
       assert.equal(byId('listFields').disabled,false);
       assert.equal(byId('listExpiryRow').hidden,true);
       assert.equal(byId('listLevelRow').hidden,true);

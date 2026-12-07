@@ -266,13 +266,13 @@
   <section class="card people" id="onlineCard" aria-labelledby="players-title">
     <div class="card-head"><h2 id="players-title">在线玩家</h2><span class="monitor-count" id="playerCount">—</span></div>
     <div class="config-list-scroll"><table class="monitor-table player-table" aria-labelledby="players-title">
-      <thead><tr><th scope="col">名字</th><th scope="col" data-network-column>入口</th><th scope="col" class="numeric" data-network-column>延迟</th><th scope="col" class="numeric">在线时长</th><th scope="col" aria-label="玩家操作"></th></tr></thead>
-      <tbody id="players"><tr><td colspan="5" class="empty">正在读取在线名单…</td></tr></tbody>
+      <thead><tr><th scope="col">玩家名</th><th scope="col" data-network-column>入口</th><th scope="col" class="numeric" data-network-column>延迟</th><th scope="col" class="numeric">在线时长</th><th scope="col" aria-label="玩家操作"></th></tr></thead>
+      <tbody id="players"><tr><td colspan="5" class="empty">正在读取在线名单……</td></tr></tbody>
     </table></div>
   </section>
   <div id="playerRowMenu" class="player-row-menu" role="menu" aria-label="玩家操作" popover="auto">
-    <button id="playerMenuLogs" role="menuitem" type="button">查看相关日志</button>
-    <button id="playerMenuCommands" role="menuitem" type="button" data-edition="java" aria-haspopup="dialog">查询与指令…</button>
+    <button id="playerMenuLogs" role="menuitem" type="button">查看玩家日志</button>
+    <button id="playerMenuCommands" role="menuitem" type="button" data-edition="java" aria-haspopup="dialog">选择玩家指令……</button>
   </div>
   <section class="card stack" id="networkHistory" aria-labelledby="networkTitle" hidden>
     <div class="card-head"><h2 id="networkTitle" tabindex="-1">玩家网络记录</h2><a class="ghost" href="#players">返回在线名单</a></div>
@@ -288,22 +288,22 @@
   </section>
   <section class="card" id="activityCard" aria-labelledby="activity-title" hidden>
     <div class="card-head"><h2 id="activity-title">进出服记录</h2></div>
-    <p class="hint" id="activityHint">近 400 行中的 10 条记录</p>
-    <ul class="player-events" id="playerActivity"><li class="empty">等待读取日志…</li></ul>
+    <p class="hint" id="activityHint">最近 400 行日志，最多显示 10 条进出服记录。</p>
+    <ul class="player-events" id="playerActivity"><li class="empty">等待读取日志……</li></ul>
     <ul class="player-events" id="disconnectList" aria-label="近 24 小时掉线记录" hidden></ul>
   </section>
   <section id="listPanel" class="card world-group" data-edition="java" aria-labelledby="listTitle" hidden>
     <div class="card-head"><h2 id="listTitle">玩家名单</h2><button type="button" id="listReload" class="ghost">刷新</button></div>
     <div><div class="segments" id="listKinds" role="group" aria-label="名单类别">
-      <button type="button" value="whitelist" aria-pressed="true">白名单</button><button type="button" value="ops" aria-pressed="false">管理员</button><button type="button" value="banned-players" aria-pressed="false">玩家封禁</button><button type="button" value="banned-ips" aria-pressed="false">IP 封禁</button>
+      <button type="button" value="whitelist" aria-pressed="true">白名单</button><button type="button" value="ops" aria-pressed="false">管理员（OP）</button><button type="button" value="banned-players" aria-pressed="false">玩家封禁</button><button type="button" value="banned-ips" aria-pressed="false">IP 封禁</button>
     </div></div>
     <p id="listStatus" class="world-note" role="status"></p>
     <div class="config-list-scroll"><table class="monitor-table" id="gameList" aria-labelledby="listTitle" hidden><thead id="listHead"></thead><tbody id="listRows"></tbody></table></div>
     <form id="listForm" class="world-fields"><fieldset id="listFields" class="world-fields" disabled>
       <div class="world-pair config-grid">
-        <label><span id="listTargetLabel">玩家昵称</span><input id="listTarget" required maxlength="16" autocomplete="off" spellcheck="false"></label>
+        <label><span id="listTargetLabel">玩家名</span><input id="listTarget" required maxlength="16" autocomplete="off" spellcheck="false"></label>
         <label id="listOnlineRow" hidden>在线玩家<mc-select id="listOnline" aria-label="选择在线玩家"><option value="">选择在线玩家</option></mc-select></label>
-        <label id="listLevelRow" hidden>OP 权限等级<mc-select id="listLevel" aria-label="OP 权限等级"><option value="">服务器默认</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></mc-select></label>
+        <label id="listLevelRow" hidden>OP 权限等级<mc-select id="listLevel" aria-label="OP 权限等级"><option value="">服务端默认</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></mc-select></label>
         <label id="listReasonRow" hidden>封禁原因<input id="listReason" maxlength="512" placeholder="可选"></label>
         <label id="listExpiryRow" hidden>封禁到期时间<input id="listExpiry" type="text" placeholder="YYYY-MM-DD HH:MM" aria-describedby="listExpiryHint listFeedback" autocomplete="off"><small id="listExpiryHint">本地时间，留空为永久</small></label>
       </div>
@@ -315,7 +315,7 @@
     <div class="card-head"><h2 id="ops-title">指令权限</h2><span class="monitor-count" id="opCount">—</span></div>
     <div id="ops"></div>
     <form id="opForm" class="stack">
-      <label for="opName">玩家昵称</label>
+      <label for="opName">玩家名</label>
       <div class="row rank-actions">
         <input id="opName" autocomplete="off" spellcheck="false" maxlength="16" required>
         <mc-select id="opOnlinePlayer" aria-label="选择在线玩家" hidden><option value="">选择在线玩家</option></mc-select>
@@ -336,7 +336,7 @@
     <button type="button" id="boundGameDir" class="ghost copy-path world-path"></button>
   </div>
   <form id="propertyPanel" class="card world-group" data-capability="properties" aria-labelledby="propertiesTitle" hidden>
-    <div class="card-head"><h2 id="propertiesTitle" tabindex="-1">服务器属性</h2><button type="button" id="propertyReload" class="ghost">重新载入</button></div>
+    <div class="card-head"><h2 id="propertiesTitle" tabindex="-1">服务端属性</h2><button type="button" id="propertyReload" class="ghost">重新载入</button></div>
     <p id="propertyStatus" class="world-note" role="status"></p>
     <fieldset id="propertyFields" class="world-fields" disabled>
       <div id="propertyCommon" class="world-pair config-grid"></div>
@@ -346,7 +346,7 @@
     </fieldset>
     <div class="world-savebar" id="propertyBar" hidden><span id="propertyFeedback" role="status"></span><div class="row">
       <button type="button" id="propertyRestart" class="secondary" hidden>重启</button>
-      <button type="button" id="propertyDiscard" class="ghost">放弃</button>
+      <button type="button" id="propertyDiscard" class="ghost">放弃修改</button>
       <button type="submit" id="propertySave" class="primary" disabled>保存</button>
     </div></div>
   </form>
@@ -660,7 +660,7 @@
 </dialog>
 <dialog id="playerDialog" closedby="any" aria-labelledby="playerTitle">
   <div class="cardhead"><h2 id="playerTitle">玩家操作</h2><button type="button" id="playerClose" aria-label="关闭玩家操作">关闭</button></div>
-  <button type="button" id="playerLogs">查看该玩家的日志</button>
+  <button type="button" id="playerLogs">查看玩家日志</button>
   <label for="playerCommand" data-edition="java">玩家指令</label>
   <div class="player-command" data-edition="java">
     <mc-select id="playerCommand"></mc-select>

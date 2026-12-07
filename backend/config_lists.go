@@ -194,7 +194,7 @@ func (p *panel) configLists(ctx context.Context, root *os.Root, body object) (ob
 		}
 		target = ip.Unmap().String()
 	} else if !playerName.MatchString(target) {
-		return nil, invalid("请输入有效的玩家昵称（最多 16 个字符）")
+		return nil, invalid("请输入有效的玩家名（最多 16 个字符）")
 	}
 	reason, expiry := str(body["reason"]), str(body["expires"])
 	level, numericLevel := integer(body["level"])
@@ -230,7 +230,7 @@ func (p *panel) configLists(ctx context.Context, root *os.Root, body object) (ob
 	}
 	if active {
 		if !status.Online || !status.Managed || !session {
-			return nil, invalid("请等待受管游戏服就绪，或停服后修改名单")
+			return nil, invalid("请等待受管服务端就绪，或停服后修改名单")
 		}
 		if expiry != "" || level != 0 {
 			return nil, invalid("运行中的原版指令使用默认 OP 等级和永久封禁")

@@ -84,7 +84,7 @@ function createPropertyField(key, value, secret, spec) {
 }
 
 function installPropertyData(data) {
-  if (!data || typeof data.revision !== 'string' || !data.values || !Array.isArray(data.writeOnly)) throw Error('服务器未提供属性文件');
+  if (!data || typeof data.revision !== 'string' || !data.values || !Array.isArray(data.writeOnly)) throw Error('属性数据不完整，请重新载入。');
   propertyData = data;
   propertyControls.clear();
   const main = [], switches = [], other = [];
@@ -104,7 +104,7 @@ function installPropertyData(data) {
 async function readProperties(force = false) {
   if (loadingProperties || savingProperties || !connected) return;
   if (force && Object.keys(propertyChanges()).length &&
-      !await confirmAction('重新载入服务器属性？','未保存的属性修改将被丢弃。','重新载入')) return;
+      !await confirmAction('重新载入服务端属性？','将放弃未保存的属性修改。','重新载入')) return;
   loadingProperties = true;
   propertyNextRead = Date.now() + 30000;
   byId('propertyReload').disabled = true;
@@ -150,8 +150,8 @@ function paintPropertyPanel() {
   byId('propertySave').disabled = busy || !dirty || conflict;
   byId('propertyRestart').hidden = !propertiesSaved || !game.processActive || dirty;
   byId('propertyRestart').disabled = busy || !game.online || !managed(game);
-  setText('propertyFeedback',conflict ? '开服状态已变化。请放弃该草稿，再到游戏规则修改。' :
-    dirty ? '有未保存的属性修改' : propertiesSaved ? '服务器属性已保存，重启后生效。' : '');
+  setText('propertyFeedback',conflict ? '请放弃草稿，再到「游戏规则」修改。' :
+    dirty ? '有未保存的属性修改' : propertiesSaved ? '服务端属性已保存，重启后生效。' : '');
   syncUnloadGuard();
 }
 
@@ -169,7 +169,7 @@ byId('propertyPanel').onsubmit = async event => {
     installPropertyData(await configRequest('properties',body));
     propertiesSaved = true;
     worldMessage('propertyStatus','');
-    notice('服务器属性已保存，重启后生效。');
+    notice('服务端属性已保存，重启后生效。');
     refreshState();
   } catch (e) {
     worldMessage('propertyStatus',e.message);
@@ -178,8 +178,8 @@ byId('propertyPanel').onsubmit = async event => {
 };
 
 const listColumns = {
-  whitelist:[['name','玩家昵称'],['uuid','UUID']], ops:[['name','管理员'],['level','权限等级']],
-  'banned-players':[['name','玩家昵称'],['reason','原因'],['created','封禁时间'],['expires','到期时间']],
+  whitelist:[['name','玩家名'],['uuid','UUID']], ops:[['name','玩家名'],['level','权限等级']],
+  'banned-players':[['name','玩家名'],['reason','原因'],['created','封禁时间'],['expires','到期时间']],
   'banned-ips':[['ip','IP 地址'],['reason','原因'],['created','封禁时间'],['expires','到期时间']]
 };
 let listKind = 'whitelist', listData, listNextRead = 0, loadingLists = false, changingList = false;
@@ -188,7 +188,8 @@ function drawGameList() {
   const snapshot = listData?.[listKind], cols = listColumns[listKind], rows = snapshot?.entries;
   markMonitorSegment('listKinds',listKind);
   byId('gameList').hidden = !rows?.length;
-  setText('listStatus',snapshot?.error || (!rows ? '正在读取名单…' : rows.length ? rows.length + ' 条记录' : '名单为空'));
+  const empty = {whitelist:'白名单暂无玩家',ops:'暂无 OP','banned-players':'暂无玩家封禁记录','banned-ips':'暂无 IP 封禁记录'};
+  setText('listStatus',snapshot?.error || (!rows ? '正在读取名单……' : rows.length ? rows.length + ' 条记录' : empty[listKind]));
   if (!rows?.length) return;
   const head = make('tr');
   for (const [,label] of cols) {
@@ -208,11 +209,17 @@ function drawGameList() {
       }
       row.append(cell);
     }
-    const cell = make('td'), remove = make('button',listKind.startsWith('banned-') ? '解封' : '移除','ghost');
-    remove.type = 'button'; remove.setAttribute('aria-label',remove.textContent + ' ' + target);
+    const cell = make('td'), remove = make('button',listRemoveLabel(listKind),'ghost');
+    remove.type = 'button'; remove.setAttribute('aria-label',listRemoveLabel(listKind, target));
     remove.onclick = () => changeGameList('remove',target,remove);
     cell.append(remove); row.append(cell); return row;
   }));
+}
+
+function listRemoveLabel(kind, target) {
+  if (kind === 'ops') return target ? '撤销 ' + target + ' 的 OP' : '撤销 OP';
+  if (kind === 'whitelist') return target ? '将 ' + target + ' 移出白名单' : '移出白名单';
+  return target ? '解封 ' + target : '解封';
 }
 
 async function readGameLists() {
@@ -222,7 +229,7 @@ async function readGameLists() {
   paintListControls();
   try {
     const data = await configRequest('lists');
-    if (!data.whitelist) throw Error('服务器未提供玩家名单');
+    if (!data.whitelist) throw Error('玩家名单数据不完整，请刷新。');
     const changed = JSON.stringify(listData?.[listKind]) !== JSON.stringify(data[listKind]);
     listData = data;
     if (changed) drawGameList();
@@ -251,7 +258,7 @@ function paintListControls() {
   byId('listFields').disabled = Boolean(blocked);
   byId('listReload').disabled = loadingLists || changingList || !connected;
   for (const button of byId('listRows').querySelectorAll('button')) button.disabled = Boolean(blocked);
-  setText('listTargetLabel',ip ? 'IP 地址' : '玩家昵称');
+  setText('listTargetLabel',ip ? 'IP 地址' : '玩家名');
   byId('listTarget').maxLength = ip ? 45 : 16;
   const names = game.names || [], options = byId('listOnline');
   byId('listOnlineRow').hidden = ip || !game.online || !names.length;
@@ -294,12 +301,13 @@ async function changeGameList(action,target,button) {
     }
   }
   if (action === 'add' && kind === 'ops' && !running && byId('listLevel').value) body.level = Number(byId('listLevel').value);
-  const verb = action === 'remove' ? (kind.startsWith('banned-') ? '解封' : '移除') : kind === 'ops' ? '授予 OP' : '封禁';
-  if ((kind !== 'whitelist' || action === 'remove') && !await confirmAction(verb + '？',target + ' · ' +
+  const verb = action === 'remove' ? listRemoveLabel(kind) : kind === 'ops' ? '授予 OP' : '封禁';
+  const title = (action === 'remove' ? listRemoveLabel(kind, target) : verb) + '？';
+  if ((kind !== 'whitelist' || action === 'remove') && !await confirmAction(title,target + ' · ' +
       byId('listKinds').querySelector('[aria-pressed="true"]').textContent,verb,{danger:kind === 'ops' || action === 'add'})) return;
   if (listKind !== kind || changingList || !connected || data.revision !== listData[kind]?.revision) return;
   changingList = true;
-  setText('listFeedback','正在核对名单…');
+  setText('listFeedback','正在核对名单……');
   paintListControls();
   try {
     const result = await configRequest('lists',body);
