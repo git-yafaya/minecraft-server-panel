@@ -206,6 +206,7 @@ async function poll() {
     byId('connectionIssue').hidden = true;
     if (wantDisconnects) lastDisconnects = disconnects ?? null;
     drawInstanceDetails(data);
+    drawCrashBanner(data.crashAlert);
     paintWorldControls();
     if (previousWorldBusy && !world.busy) window.updateMonitorView?.();
     previousWorldBusy = world.busy;

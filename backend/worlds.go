@@ -272,6 +272,8 @@ func (p *panel) saveRules(body object) error {
 
 var errPlayersJoined = errors.New("玩家已进服，重新等待空服")
 
+const emptyStopCommand = "execute unless entity @a run stop"
+
 func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 	before, e := requireFolder(folder)
 	if e != nil {
@@ -290,7 +292,7 @@ func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 		if !g.Online || !g.PlayersKnown || g.Count != 0 {
 			return errPlayersJoined
 		}
-		cmd = "execute unless entity @a run stop"
+		cmd = emptyStopCommand
 	}
 	p.setProgress("正在保存世界并停服")
 	if e = p.control.Send(cmd); e != nil {

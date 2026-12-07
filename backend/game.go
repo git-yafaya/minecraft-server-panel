@@ -237,6 +237,7 @@ func (g *localGame) Status() gameStatus {
 	}
 	if g.edition == "bedrock" && status.Managed {
 		if pong, ok := g.bedrockStatus(); ok {
+			g.confirmReady(r)
 			pong.StartedAt = status.StartedAt
 			return pong
 		}
@@ -251,6 +252,7 @@ func (g *localGame) Status() gameStatus {
 		return status
 	}
 	status.Online = true
+	g.confirmReady(r)
 	status.Version, status.PublicName = reply.Version.Name, statusName(reply.Description)
 	if reply.Players != nil {
 		status.PlayersKnown = true
@@ -261,6 +263,13 @@ func (g *localGame) Status() gameStatus {
 		}
 	}
 	return status
+}
+
+// 入口重定向游戏日志时，真实状态协议回包也能确认本次启动完成。
+func (g *localGame) confirmReady(r supervisorReply) {
+	if r.AwaitingReady {
+		_, _ = g.supervisorCall(supervisorRequest{ReadyID: r.LaunchID})
+	}
 }
 func (g *localGame) listens(pid string) bool {
 	_, port, _ := net.SplitHostPort(g.endpoint().address)

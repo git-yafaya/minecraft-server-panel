@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -44,14 +45,19 @@ type supervisorRecord struct {
 	Port  int
 	Token string
 }
-type supervisorRequest struct{ Token, Root, Command string }
+type supervisorRequest struct{ Token, Root, Command, ReadyID string }
 type supervisorReply struct {
 	PID             int
 	StartedAt       int64
 	LaunchID, Error string
+	AwaitingReady   bool
 }
 
 func (g *localGame) managed(command string) (supervisorReply, error) {
+	return g.supervisorCall(supervisorRequest{Command: command})
+}
+
+func (g *localGame) supervisorCall(req supervisorRequest) (supervisorReply, error) {
 	var reply supervisorReply
 	path, err := supervisorPath(g.root)
 	if err != nil {
@@ -102,13 +108,14 @@ func (g *localGame) managed(command string) (supervisorReply, error) {
 	if err = conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		return reply, err
 	}
-	err = json.NewEncoder(conn).Encode(supervisorRequest{record.Token, g.root, command})
+	req.Token, req.Root = record.Token, g.root
+	err = json.NewEncoder(conn).Encode(req)
 	if err == nil {
 		err = json.NewDecoder(io.LimitReader(conn, 4096)).Decode(&reply)
 	}
 	if err != nil {
 		// 停服后监管器可能恰在状态探测期间关闭连接，下次探测以进程锁为准。
-		if command == "" && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)) {
+		if req.Command == "" && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)) {
 			return reply, errSupervisorTransition
 		}
 		return reply, err
@@ -262,6 +269,14 @@ func supervise(root, configPath, id string) error {
 	}
 	cmd.Dir = root
 	cmd.Stdout, cmd.Stderr = output, output
+	crashes, captureErr := beginCrashRun(root, id)
+	if captureErr != nil {
+		log.Printf("初始化本次崩溃记录：%v", captureErr)
+	} else {
+		defer crashes.close()
+		combined := io.MultiWriter(output, crashes)
+		cmd.Stdout, cmd.Stderr = combined, combined
+	}
 	if isBedrockBinary(g.entry) && runtime.GOOS == "linux" {
 		path := root
 		if prior := os.Getenv("LD_LIBRARY_PATH"); prior != "" {
@@ -285,12 +300,13 @@ func supervise(root, configPath, id string) error {
 	defer os.Remove(path)
 	cmd.WaitDelay = 3 * time.Second
 	if err = cmd.Start(); err != nil {
-		return fmt.Errorf("执行启动入口：%w", err)
+		return errors.Join(fmt.Errorf("执行启动入口：%w", err), crashes.finish(-1, crashStopIntent{}, err))
 	}
 	startedAt := time.Now().Unix()
 	done := make(chan error, 1)
 	go func() { err := cmd.Wait(); done <- err; l.Close() }()
 	var writing sync.Mutex
+	var stopIntent crashStopIntent
 	var handles sync.WaitGroup
 	handle := func(conn net.Conn) {
 		defer handles.Done()
@@ -302,7 +318,10 @@ func supervise(root, configPath, id string) error {
 		if json.NewDecoder(io.LimitReader(conn, 32768)).Decode(&req) != nil || subtle.ConstantTimeCompare([]byte(req.Token), []byte(token)) != 1 || req.Root != root {
 			return
 		}
-		reply := supervisorReply{PID: cmd.Process.Pid, LaunchID: id, StartedAt: startedAt}
+		if req.ReadyID == id {
+			crashes.markReady()
+		}
+		reply := supervisorReply{PID: cmd.Process.Pid, LaunchID: id, StartedAt: startedAt, AwaitingReady: crashes != nil && !crashes.ready.Load()}
 		if req.Command != "" {
 			line, err := consoleCommand(object{"action": "command", "command": req.Command})
 			if err == nil {
@@ -311,6 +330,9 @@ func supervise(root, configPath, id string) error {
 					_ = f.SetWriteDeadline(time.Now().Add(2 * time.Second))
 				}
 				_, err = io.WriteString(stdin, line+"\n")
+				if err == nil {
+					stopIntent.sent(line, g)
+				}
 				// Forge 的 Windows 批处理常在 Java 正常退出后执行 pause。
 				if ext := strings.ToLower(filepath.Ext(g.args[0])); err == nil && line == g.stopCommand && (ext == ".cmd" || ext == ".bat") {
 					_ = stdin.Close()
@@ -332,7 +354,8 @@ func supervise(root, configPath, id string) error {
 		go handle(conn)
 	}
 	handles.Wait()
-	return <-done
+	exitErr := <-done
+	return errors.Join(exitErr, crashes.finish(cmd.ProcessState.ExitCode(), stopIntent, exitErr))
 }
 
 // Java 原生日志由游戏轮转。控制台用于原生服务和早期开服诊断，每个实例保留两段。

@@ -116,3 +116,12 @@
   .players-view button,.monitor-view button,.latency-link,.incident-link,.player-events .player-link { min-height:44px; }
   .player-more { min-width:44px; }
 }
+
+.crash-banner { display:flex; align-items:center; flex-wrap:wrap; gap:8px; border-color:var(--danger); }
+.crash-banner strong { flex:1 1 200px; overflow-wrap:anywhere; }
+#crashDetail pre, #crashCauses blockquote { background:var(--surface-2); padding:12px; border-radius:8px; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+#crashDetail code, #crashSummary, #crashMods td { overflow-wrap:anywhere; }
+#crashRaw { max-height:52vh; overflow:auto; }
+.crash-search { flex-wrap:wrap; }
+.crash-search label { display:flex; align-items:center; gap:8px; }
+#crashRows tr { cursor:pointer; }

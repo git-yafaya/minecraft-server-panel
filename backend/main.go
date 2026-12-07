@@ -220,6 +220,7 @@ func (p *panel) state(q url.Values) (object, error) {
 		}
 	}
 	state := object{"compatibility": compat, "identity": identity, "world": world, "game": game, "log": logData, "maintenance": p.plan.snapshot()}
+	state["crashAlert"] = p.latestCrashAlert()
 	if includeAccess {
 		state["ops"] = ops
 		state["ranks"] = rankSnapshot{Members: []rankMember{}, Catalog: map[string][]string{}, Profiles: map[string]string{}}
@@ -339,7 +340,7 @@ func (p *panel) httpHandler(lifetime context.Context) http.Handler {
 
 func (p *panel) instanceHandler(lifetime context.Context) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if serveAsset(w, r) || p.serveAddons(w, r) || p.serveConfig(w, r) {
+		if serveAsset(w, r) || p.serveAddons(w, r) || p.serveConfig(w, r) || p.serveCrashes(w, r) {
 			return
 		}
 		h := w.Header()

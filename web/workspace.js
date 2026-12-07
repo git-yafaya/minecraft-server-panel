@@ -128,11 +128,17 @@ function showView(focus = false) {
   const [hash,query] = location.hash.slice(1).split('?');
   const params = new URLSearchParams(query);
   let view = hash || 'overview';
+  if (view === 'performance') {
+    view = 'diagnostics';
+    if (params.has('at')) params.set('tab','lag');
+    window.history.replaceState(null,'','#diagnostics' + (params.size ? '?' + params : ''));
+  }
+  if (view.startsWith('addons/')) view = 'addons';
   if (view === 'overview' && params.get('section') === 'setup' || view === 'setup') view = 'settings';
   if (view === 'access') view = 'players';
   if (view === 'world' && params.get('section') === 'backups') view = 'backups';
   let link = viewLinks.find(item => item.hash === '#' + view) || viewLinks[0];
-  if (profile !== undefined && (!available(link) || view === 'performance' && params.has('at') && profile && profile.edition !== 'java')) {
+  if (profile !== undefined && (!available(link) || view === 'diagnostics' && params.has('at') && profile && profile.edition !== 'java')) {
     link = viewLinks.at(-1); window.history.replaceState(null,'','#settings');
     notice('当前实例未提供此功能');
   }
@@ -150,12 +156,13 @@ function showView(focus = false) {
   document.title = (panelData?.identity?.name || 'Minecraft') + ' · ' + title;
   const player = showPlayersView(view, params, focus);
   if (view === 'console') drawLog();
-  if (focus && !player && !(view === 'performance' && params.has('at')) && before !== view) byId('viewTitle').focus({preventScroll:true});
+  if (focus && !player && !(view === 'diagnostics' && params.has('at')) && before !== view) byId('viewTitle').focus({preventScroll:true});
   if (hasPanelInstance()) {
     paintWorldControls();
     if (focus && ['world','backups','settings'].includes(view)) refreshState();
     window.updateAddonView?.();
     window.updateDashboardView?.();
+    window.updateCrashView?.();
     window.updateMonitorView?.();
     window.updatePlayerHistory?.();
     window.updateRoutesView?.();

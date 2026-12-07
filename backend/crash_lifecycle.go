@@ -1,0 +1,279 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"os"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+const crashAlertFile = "crash-alert.id"
+
+type crashRun struct {
+	root, dir   *os.Root
+	id          string
+	before      map[string]fileMark
+	previousLog fileMark
+	ready       atomic.Bool
+	output      []byte
+}
+
+func beginCrashRun(game, id string) (*crashRun, error) {
+	if !panelCrashName.MatchString("startup-" + id + ".txt") {
+		return nil, invalid("启动标识无效")
+	}
+	root, err := configRoot(game)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := crashDirectory(root, ".mc-panel")
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	run := &crashRun{root: root, dir: dir, id: id, before: map[string]fileMark{}}
+	files, err := crashFiles(root, false)
+	if err != nil {
+		run.close()
+		return nil, err
+	}
+	for _, f := range files {
+		run.before[f.ID] = f.mark
+	}
+	if f, st, err := run.latestLog(); err == nil {
+		run.previousLog = mark(st)
+		f.Close()
+	}
+	return run, nil
+}
+
+func (r *crashRun) close() {
+	r.dir.Close()
+	r.root.Close()
+}
+
+func (r *crashRun) latestLog() (*os.File, os.FileInfo, error) {
+	dir, err := crashDirectory(r.root, "logs")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer dir.Close()
+	return crashRegular(dir, "latest.log")
+}
+
+func (r *crashRun) clearAlert() error {
+	err := r.dir.Remove(crashAlertFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (r *crashRun) markReady() {
+	if r != nil && r.ready.CompareAndSwap(false, true) {
+		if err := r.clearAlert(); err != nil {
+			log.Printf("清除上一次崩溃提示：%v", err)
+		}
+	}
+}
+
+var startupDone = regexp.MustCompile(`^Done \([0-9.,]+s\)!(?:\s|$)`)
+var bedrockStarted = regexp.MustCompile(`^\[[0-9:. -]+ INFO\]\s+Server started\.?$`)
+
+func startupComplete(raw []byte) bool {
+	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
+		if !bytes.Contains(line, []byte("Done (")) && !bytes.Contains(line, []byte("Server started")) {
+			continue
+		}
+		text := strings.TrimSpace(stripGameFormatting(string(line)))
+		if bedrockStarted.MatchString(text) {
+			return true
+		}
+		c, ok := splitConsoleLine(text)
+		if ok && c.level == "INFO" && (c.thread == "" || c.thread == "Server thread") &&
+			(c.from("dedicated.DedicatedServer") || c.from("MinecraftServer")) && startupDone.MatchString(c.message) {
+			return true
+		}
+	}
+	return false
+}
+
+// stdout/stderr 共用同一个 Writer，os/exec 会串行写入。只保留本次进程的有界尾部。
+func (r *crashRun) Write(data []byte) (int, error) {
+	previous := len(r.output)
+	r.output = append(r.output, data...)
+	if !r.ready.Load() {
+		begin := max(0, previous-1024)
+		window := r.output[begin:]
+		if end := bytes.LastIndexByte(window, '\n'); end >= 0 && startupComplete(window[:end]) {
+			r.markReady()
+		}
+	}
+	if len(r.output) > 2*crashEdge {
+		copy(r.output, r.output[len(r.output)-crashEdge:])
+		r.output = r.output[:crashEdge]
+	}
+	return len(data), nil
+}
+
+// 包装脚本有时将游戏输出直接重定向至 latest.log。只采用本次启动后新增的字节。
+func (r *crashRun) currentLog() ([]byte, error) {
+	f, st, err := r.latestLog()
+	if errors.Is(err, fs.ErrInvalid) || errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	now := mark(st)
+	if now == r.previousLog {
+		return nil, nil
+	}
+	start := max(int64(0), st.Size()-crashEdge)
+	if now.inode == r.previousLog.inode && now.size > r.previousLog.size {
+		start = max(start, r.previousLog.size)
+	}
+	return io.ReadAll(io.NewSectionReader(f, start, st.Size()-start))
+}
+
+func lastCrashLines(data []byte) string {
+	data = bytes.TrimSuffix(data, []byte{'\n'})
+	start := len(data)
+	for range 80 {
+		start = bytes.LastIndexByte(data[:start], '\n')
+		if start < 0 {
+			break
+		}
+	}
+	return string(data[start+1:])
+}
+
+type crashStopIntent struct {
+	direct        bool
+	conditionalAt time.Time
+}
+
+func (s *crashStopIntent) sent(cmd string, g *localGame) {
+	if cmd == g.stopCommand || g.edition == "java" && cmd == "minecraft:stop" {
+		s.direct = true
+	} else if cmd == emptyStopCommand {
+		s.conditionalAt = time.Now()
+	}
+}
+
+func (s crashStopIntent) conditionalExit(code int, err error, output []byte) bool {
+	if s.conditionalAt.IsZero() || time.Since(s.conditionalAt) > 120*time.Second {
+		return false
+	}
+	if code == 0 && err == nil {
+		return true
+	}
+	for raw := range bytes.SplitSeq(output, []byte{'\n'}) {
+		line, ok := splitConsoleLine(strings.TrimSpace(stripGameFormatting(string(raw))))
+		if ok && line.level == "INFO" && (line.thread == "" || line.thread == "Server thread") && line.from("MinecraftServer") &&
+			(line.message == "Stopping the server" || line.message == "正在停止服务器") {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
+	if r == nil {
+		return nil
+	}
+	if stop.direct {
+		return r.clearAlert()
+	}
+	files, err := crashFiles(r.root, false)
+	if err != nil {
+		return err
+	}
+	id := ""
+	for _, f := range files {
+		if old, existed := r.before[f.ID]; !existed || old != f.mark {
+			id = f.ID
+			break
+		}
+	}
+	if id == "" {
+		tail := r.output
+		if len(tail) == 0 || !r.ready.Load() {
+			gameLog, err := r.currentLog()
+			if err != nil {
+				log.Printf("读取本次游戏日志：%v", err)
+			}
+			if !r.ready.Load() && (startupComplete(gameLog) || startupComplete(tail)) {
+				r.markReady()
+			}
+			if len(bytes.TrimSpace(tail)) == 0 {
+				tail = gameLog
+			}
+		}
+		if r.ready.Load() && code == 0 && exitErr == nil || stop.conditionalExit(code, exitErr, tail) {
+			return r.clearAlert()
+		}
+		kind, description := "startup", "启动完成前进程已退出"
+		if r.ready.Load() {
+			kind, description = "exit", "运行中的服务端异常退出"
+		}
+		exit := fmt.Sprintf("退出码 %d", code)
+		if code < 0 && exitErr != nil {
+			exit = "未取得退出码，" + exitErr.Error()
+		}
+		name := kind + "-" + r.id + ".txt"
+		text := "Description: " + description + "（" + exit + "）\n本次退出未生成新的 Minecraft 或 JVM 崩溃报告。\n\n"
+		if len(tail) == 0 {
+			text += "本次启动没有记录到日志输出。\n"
+		} else {
+			text += "本次日志末尾（最多 80 行）：\n" + lastCrashLines(tail) + "\n"
+		}
+		if err = replaceConfigFile(r.dir, name, nil, []byte(text), true); err != nil {
+			return err
+		}
+		id = kind + "/" + name
+	}
+	old, err := readConfigFile(r.dir, crashAlertFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return replaceConfigFile(r.dir, crashAlertFile, old, []byte(id), true)
+}
+
+func (p *panel) latestCrashAlert() *crashReport {
+	root, err := configRoot(p.game)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	dir, err := crashDirectory(root, ".mc-panel")
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
+	f, st, err := crashRegular(dir, crashAlertFile)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	if st.Size() > 512 {
+		return nil
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 513))
+	if err != nil {
+		return nil
+	}
+	row, _, _, err := readCrash(root, string(b), true)
+	if err != nil {
+		return nil
+	}
+	return &row
+}

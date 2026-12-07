@@ -56,7 +56,7 @@ function makeNetworkSeries(box, rows, key, data, selectTime) {
   plot.append(monitorSvg('path', {d:path, class:'drop-line'}), cursor);
   for (const warning of data.warnings || []) {
     const stamp = x(warning.at);
-    const marker = monitorSvg('a', {href:'#performance?at=' + warning.at, tabindex:'-1', 'aria-hidden':'true'});
+    const marker = monitorSvg('a', {href:'#diagnostics?tab=lag&at=' + warning.at, tabindex:'-1', 'aria-hidden':'true'});
     const title = monitorSvg('title', {});
     title.textContent = trendClock.format(warning.at) + ' · 查看卡顿日志';
     marker.append(title, monitorSvg('line', {x1:stamp, x2:stamp, y1:0, y2:42, class:'network-mark'}),
@@ -115,7 +115,7 @@ function drawNetworkChart(box, data) {
     warnings.append(make('strong', '同期全服卡顿 · ' + data.warnings.length + ' 次'));
     for (const event of data.warnings) {
       const link = make('a', trendClock.format(event.at) + ' · 落后 ' + (event.behindMs / 1000).toFixed(2) + ' 秒 · 查看日志');
-      link.href = '#performance?at=' + event.at;
+      link.href = '#diagnostics?tab=lag&at=' + event.at;
       warnings.append(link);
     }
     box.append(warnings);
@@ -339,7 +339,7 @@ function drawWarnings(data) {
     row.dataset.reading = reading;
     time.dateTime = new Date(event.at).toISOString();
     const link = make('a', undefined, 'incident-link');
-    link.href = '#performance?at=' + event.at;
+    link.href = '#diagnostics?tab=lag&at=' + event.at;
     link.setAttribute('aria-label', '查看 ' + trendDate.format(event.at) + ' 的卡顿详情');
     link.append(time);
     const cell = make('td'); cell.append(link);
@@ -424,10 +424,19 @@ async function updateMonitorView() {
   clearTimeout(trendTimer);
   trendRequest?.abort();
   trendRequest = null;
-  if (document.hidden || !hasPanelInstance() || profile === undefined || byId('workspace').dataset.view !== 'performance') return;
+  if (document.hidden || !hasPanelInstance() || profile === undefined || byId('workspace').dataset.view !== 'diagnostics') return;
   const params = new URLSearchParams(location.hash.split('?')[1]);
+  const tab = diagnosticTab(params);
   const at = params.get('at');
-  const focused = at !== null;
+  const focused = tab === 'lag' && at !== null;
+  markMonitorSegment('diagnosticTabs', tab);
+  byId('crashPane').hidden = tab !== 'crashes';
+  byId('trendCard').hidden = tab !== 'performance' && !focused;
+  byId('lagListCard').hidden = tab !== 'lag' || focused;
+  byId('profileCard').hidden = tab !== 'lag';
+  byId('trendWindows').hidden = focused || tab === 'crashes';
+  byId('incidentLogs').hidden = !focused;
+  if (tab === 'crashes') return;
   const minutes = ['15', '1440'].includes(params.get('minutes')) ? params.get('minutes') : '60';
   const metric = (!profile || profile.edition === 'java') ? (Object.hasOwn(trendMetrics, params.get('metric')) ? params.get('metric') : 'tps') : 'rssMiB';
   markMonitorSegment('trendWindows', minutes);
@@ -443,7 +452,6 @@ async function updateMonitorView() {
     byId('profileHint').textContent = '正在读取诊断记录…';
     byId('trendTitle').textContent = focused ? '卡顿详情' : '性能趋势';
     if (focused || wasIncident) byId('trendTitle').focus({preventScroll:true});
-    byId('trendWindows').hidden = byId('lagListCard').hidden = focused;
     byId('incidentBack').hidden = byId('incidentSummary').hidden = byId('incidentLogs').hidden = !focused;
     byId('incidentSummary').textContent = '';
     byId('incidentLogSource').textContent = '正在定位原始日志…';
@@ -452,7 +460,7 @@ async function updateMonitorView() {
     const back = new URLSearchParams(params);
     back.delete('at');
     if (focused && Date.now() - Number(at) > Number(minutes) * 60000) back.set('minutes', '1440');
-    byId('incidentBack').href = '#performance' + (back.size ? '?' + back : '');
+    byId('incidentBack').href = '#diagnostics' + (back.size ? '?' + back : '');
     delete byId('incidentLines').dataset.log;
     delete byId('lagRows').dataset.events;
     byId('lagRows').replaceChildren(); byId('lagCount').textContent = '—';
@@ -486,7 +494,7 @@ async function updateMonitorView() {
       drawIncidentLog(firstLog);
     } else {
       drawWarnings(data);
-      if (returnAt) byId('lagRows').querySelector('a[href="#performance?at=' + returnAt + '"]')?.focus({preventScroll:true});
+      if (returnAt) byId('lagRows').querySelector('a[href="#diagnostics?tab=lag&at=' + returnAt + '"]')?.focus({preventScroll:true});
       const latest = data.samples.at(-1);
       const stale = latest && data.now - latest.at > data.interval * 3000;
       setText('trendStatus', stale ? '采样暂时中断' : '每 ' + data.interval + ' 秒采样');
@@ -496,6 +504,7 @@ async function updateMonitorView() {
     if (trendRequest !== request) return;
     trendError = repeat ? '暂时无法读取性能记录，稍后自动重试' : error.message;
     setText('trendStatus', trendError);
+    if (tab === 'lag' && !focused) setText('lagCount', trendError);
     if (!trendData) {
       drawTrend();
       if (focused) byId('incidentLogSource').textContent = '暂无现场日志';
@@ -513,7 +522,7 @@ for (const [group, key, initial] of [['trendWindows', 'minutes', '60'], ['trendM
     if (button.value === initial) params.delete(key);
     else params.set(key, button.value);
     markMonitorSegment(group, button.value);
-    window.history.replaceState(null, '', '#performance' + (params.size ? '?' + params : ''));
+    window.history.replaceState(null, '', '#diagnostics' + (params.size ? '?' + params : ''));
     if (key === 'minutes') updateMonitorView();
     else drawTrend();
   };

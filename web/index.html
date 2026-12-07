@@ -21,6 +21,7 @@
   <script defer src="/addons.js"></script>
   <link rel="stylesheet" href="/addons.css">
   <script defer src="/routes.js"></script>
+  <script defer src="/crashes.js"></script>
   <script defer src="/monitor.js"></script>
 </head>
 <body>
@@ -54,7 +55,7 @@
     <a href="#world" data-capability="worlds startup rules chunky properties"><svg class="ui-icon" aria-hidden="true"><use href="#i-world"></use></svg><span>世界</span></a>
     <a href="#addons" id="addonsNav" data-capability="addons"><svg class="ui-icon" aria-hidden="true"><use href="#i-server"></use></svg><span>模组</span></a>
     <a href="#backups" data-capability="worlds"><svg class="ui-icon" aria-hidden="true"><use href="#i-backups"></use></svg><span>备份</span></a>
-    <a href="#performance"><svg class="ui-icon" aria-hidden="true"><use href="#i-performance"></use></svg><span>性能</span></a>
+    <a href="#diagnostics"><svg class="ui-icon" aria-hidden="true"><use href="#i-performance"></use></svg><span>诊断</span></a>
     <a href="#settings"><svg class="ui-icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>设置</span></a>
   </nav>
   <div class="sidebar-foot"><div class="segments theme-switch" role="group" aria-label="主题"><button type="button" data-theme-choice="light" aria-label="浅色" title="浅色" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-sun"></use></svg>浅色</button><button type="button" data-theme-choice="dark" aria-label="深色" title="深色" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-moon"></use></svg>深色</button><button type="button" data-theme-choice="system" aria-label="跟随系统" title="跟随系统" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-system"></use></svg>系统</button></div><small>MC Panel · <span class="panel-version">—</span></small></div>
@@ -119,6 +120,7 @@
       <p id="controlHint" class="hint" hidden></p>
     </div>
   </div>
+  <div id="crashBanner" class="card crash-banner" hidden><strong id="crashBannerText"></strong><a id="crashBannerLink" class="secondary">查看原因</a><button type="button" id="dismissCrash" class="ghost" aria-label="关闭异常退出提示">关闭</button></div>
   <div class="dash-metrics">
     <div class="card dash-metric" data-metric="players" data-capability="players">
       <h3>在线玩家</h3>
@@ -456,16 +458,38 @@
   </section>
 </section>
 
-<section class="monitor-view stack" data-views="performance" aria-label="性能" hidden>
+<section class="monitor-view stack" data-views="diagnostics" aria-label="诊断" hidden>
+  <div class="segments" id="diagnosticTabs" role="group" aria-label="诊断分类">
+    <button type="button" value="performance" aria-pressed="true">性能</button>
+    <button type="button" value="lag" aria-pressed="false" data-edition="java">卡顿</button>
+    <button type="button" value="crashes" aria-pressed="false">崩溃</button>
+  </div>
+  <div id="crashPane" class="stack" hidden>
+    <section class="card stack" id="crashList"><div class="card-head"><h2>崩溃报告</h2></div>
+      <div class="config-list-scroll"><table class="monitor-table"><thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col">摘要</th><th scope="col" class="numeric">大小</th></tr></thead><tbody id="crashRows"></tbody></table></div>
+    </section>
+    <section class="card stack" id="crashDetail" aria-labelledby="crashTitle" hidden>
+      <div class="card-head"><h2 id="crashTitle" tabindex="-1">崩溃详情</h2><a class="ghost" href="#diagnostics?tab=crashes">返回报告列表</a></div>
+      <p id="crashDate" class="hint"></p><strong id="crashSummary"></strong>
+      <section class="stack" id="crashCauses" hidden><h3>可能原因</h3><div class="stack"></div></section>
+      <section class="stack" id="crashMods" hidden><h3>可疑模组</h3><table class="monitor-table"><thead><tr><th scope="col">模组</th><th scope="col">文件</th></tr></thead><tbody></tbody></table></section>
+      <section class="stack" id="crashException" hidden><h3>异常</h3><code></code><pre></pre><details><summary></summary><pre></pre></details></section>
+      <section class="stack"><div class="card-head"><h3>原文</h3><div class="row"><button type="button" id="copyCrash">复制全部</button><button type="button" id="downloadCrash">下载</button></div></div>
+        <p id="crashTruncated" class="hint" hidden>报告超过 5 MiB，显示并导出开头和结尾各 1 MiB。</p>
+        <div class="row crash-search"><label>搜索原文<input id="crashQuery" type="search"></label><button type="button" id="crashNext">下一个</button><span id="crashMatches" role="status"></span></div>
+        <pre id="crashRaw" tabindex="0" aria-label="报告原文"></pre>
+      </section>
+    </section><p id="crashStatus" class="hint" role="status"></p>
+  </div>
   <div class="segments" id="trendWindows" role="group" aria-label="历史时段">
     <button type="button" value="15" aria-pressed="false">15 分钟</button>
     <button type="button" value="60" aria-pressed="true">1 小时</button>
     <button type="button" value="1440" aria-pressed="false">24 小时</button>
   </div>
-  <section class="card stack trend-card" aria-labelledby="trendTitle">
+  <section id="trendCard" class="card stack trend-card" aria-labelledby="trendTitle">
     <div class="card-head">
       <h2 id="trendTitle" tabindex="-1">性能趋势</h2>
-      <a class="ghost" id="incidentBack" href="#performance" hidden>返回卡顿记录</a>
+      <a class="ghost" id="incidentBack" href="#diagnostics?tab=lag" hidden>返回卡顿记录</a>
     </div>
     <p id="incidentSummary" class="hint" hidden></p>
     <div class="segments trend-metrics" id="trendMetrics" role="group" aria-label="趋势指标">
@@ -496,7 +520,7 @@
     <p id="incidentLogSource" class="hint"></p>
     <div id="incidentLines" role="region" tabindex="0" aria-labelledby="incidentLogTitle"></div>
   </section>
-  <section class="card stack profile-card" data-capability="profile" aria-labelledby="profileTitle">
+  <section id="profileCard" class="card stack profile-card" data-capability="profile" aria-labelledby="profileTitle">
     <div class="card-head"><h2 id="profileTitle">卡顿诊断</h2><button class="secondary" type="button" id="profileServer" disabled>采样 10 秒</button></div>
     <p class="hint" id="profileHint" role="status"></p>
     <div class="row profile-choice" id="profileChoice" hidden><label for="profileSelect">查看采样</label><mc-select id="profileSelect" aria-label="查看诊断采样"></mc-select></div>

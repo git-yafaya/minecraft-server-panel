@@ -1,0 +1,35 @@
+---- Minecraft Crash Report ----
+// Synthetic example for the panel's crash diagnostics.
+
+Time: 2026-12-07 09:32:08
+Description: Exception in server tick loop
+
+java.lang.RuntimeException: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER
+	at TRANSFORMER/example_ui@1.4.2/example.ui.Menu.open(Menu.java:42)
+	at TRANSFORMER/example_ui@1.4.2/example.ui.Menu.tick(Menu.java:20)
+	at TRANSFORMER/example_ui@1.4.2/example.ui.Events.onTick(Events.java:31)
+	at TRANSFORMER/example_ui@1.4.2/example.ui.Events.dispatch(Events.java:22)
+	at TRANSFORMER/example_ui@1.4.2/example.ui.Queue.poll(Queue.java:18)
+	at TRANSFORMER/example_ui@1.4.2/example.ui.Queue.drain(Queue.java:36)
+	at TRANSFORMER/minecraft@1.21.1/net.minecraft.server.level.ServerLevel.tick(ServerLevel.java:407)
+	at TRANSFORMER/minecraft@1.21.1/net.minecraft.server.MinecraftServer.tickChildren(MinecraftServer.java:960)
+	at TRANSFORMER/minecraft@1.21.1/net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:802)
+	at TRANSFORMER/minecraft@1.21.1/net.minecraft.server.dedicated.DedicatedServer.tickServer(DedicatedServer.java:299)
+	at TRANSFORMER/minecraft@1.21.1/net.minecraft.server.MinecraftServer.runServer(MinecraftServer.java:695)
+	at TRANSFORMER/minecraft@1.21.1/net.minecraft.server.MinecraftServer.lambda$spin$0(MinecraftServer.java:260)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+-- Head --
+Thread: Server thread
+Suspected Mod:
+	Example UI (example_ui), Version: 1.4.2
+
+-- MOD example_ui --
+Details:
+	Mod File: /srv/example/mods/example-ui-1.4.2.jar
+	Failure message: Failed loading config file example-ui-common.toml of type COMMON for modid example_ui
+	Mod Version: 1.4.2
+
+-- System Details --
+Details:
+	Minecraft Version: 1.21.1
