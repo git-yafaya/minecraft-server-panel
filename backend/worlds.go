@@ -48,6 +48,9 @@ func (p *panel) folder(expected string) (string, error) {
 	if p.serverEdition() != "java" || !localWorldName(expected) {
 		return "", invalid("此实例没有可安全操作的 Java 存档目录")
 	}
+	if err := p.pendingWorldRestore(); err != nil {
+		return "", err
+	}
 	folder := filepath.Join(p.game, expected)
 	_, err := requireFolder(folder)
 	return folder, err
@@ -328,10 +331,27 @@ func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 	return nil
 }
 func (p *panel) launchWorld(folder string) error {
-	if e := p.control.Launch(p.game); e != nil {
-		return e
+	_, err := p.launchWorldAttempt(folder)
+	return err
+}
+
+func (p *panel) launchWorldAttempt(folder string) (func() error, error) {
+	var stop func() error
+	if g, ok := p.control.(*localGame); ok {
+		id, err := g.launch(p.game)
+		if id != "" {
+			stop = func() error { return p.stopLaunchedWorld(id) }
+		}
+		if err != nil {
+			return stop, err
+		}
+	} else {
+		if err := p.control.Launch(p.game); err != nil {
+			return nil, err
+		}
+		stop = func() error { return p.stopLaunchedWorld("") }
 	}
-	return waitFor(420*time.Second, "游戏服启动超时，请查看开服日志", func() (bool, error) {
+	return stop, waitFor(420*time.Second, "游戏服启动超时，请查看开服日志", func() (bool, error) {
 		live, e := p.control.Session()
 		if e != nil {
 			return false, e
@@ -352,9 +372,45 @@ func (p *panel) launchWorld(folder string) error {
 		return true, nil
 	})
 }
+
+// 启动可能在世界锁或状态端口就绪前失败。只向刚刚创建的监管会话发送正常停服指令。
+func (p *panel) stopLaunchedWorld(id string) error {
+	live, err := p.control.Session()
+	if err != nil || !live {
+		return err
+	}
+	if g, ok := p.control.(*localGame); ok {
+		state, err := g.managed("")
+		if err != nil {
+			return err
+		}
+		if id == "" || state.LaunchID != id {
+			return errors.New("无法核对此次启动的游戏进程")
+		}
+		if _, err = g.supervisorCall(supervisorRequest{Command: g.stopCommand, CommandLaunchID: id}); err != nil {
+			return err
+		}
+	} else {
+		if !p.control.Status().Managed {
+			return errors.New("无法核对此次启动的游戏进程")
+		}
+		if err = p.control.Send("stop"); err != nil {
+			return err
+		}
+	}
+	return waitFor(120*time.Second, "本次启动的游戏进程尚未退出", func() (bool, error) {
+		live, err := p.control.Session()
+		return !live, err
+	})
+}
 func (p *panel) power(name, action string) error {
 	if err := p.currentWorld(name); err != nil {
 		return err
+	}
+	if action != "stop-server" {
+		if err := p.pendingWorldRestore(); err != nil {
+			return err
+		}
 	}
 	live, err := p.control.Session()
 	if err != nil {
@@ -472,31 +528,79 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 	p.setProgress("启动设置已保存，当前存档已上线")
 	return nil
 }
-func (p *panel) newWorld(name string, retire func(string) error) error {
-	if why := p.worldLayout(name); why != "" {
-		return invalid(why)
+func (p *panel) newWorld(name string, retire func(string) error) (result error) {
+	folders, e := p.worldFolders(name)
+	if e != nil {
+		return e
 	}
 	old, e := p.folder(name)
 	if e != nil {
 		return e
 	}
-	before, e := requireFolder(old)
+	pid, e := p.runtimePID(old)
 	if e != nil {
+		return e
+	}
+	if e = p.checkWorldOwners(folders, pid); e != nil {
 		return e
 	}
 	targetName := time.Now().Format("world_20060102_150405")
 	target := filepath.Join(p.game, targetName)
-	if _, e = os.Lstat(target); !os.IsNotExist(e) {
-		return errors.New("新存档名已存在或无法访问")
+	for _, dim := range worldDimensions {
+		if _, e = os.Lstat(target + dim.suffix); !os.IsNotExist(e) {
+			return errors.New("新存档名已存在或无法访问：" + targetName + dim.suffix)
+		}
 	}
 	if e = p.stopWorld(old, false); e != nil {
 		return e
 	}
+	switched, savedNew := false, false
+	var stopNew func() error
+	defer func() {
+		if result == nil || savedNew {
+			return
+		}
+		restartOriginal := func() error {
+			expected := name
+			if switched {
+				expected = targetName
+			}
+			if err := p.currentWorld(expected); err != nil {
+				return err
+			}
+			if stopNew != nil {
+				if err := stopNew(); err != nil {
+					return err
+				}
+			}
+			if live, err := p.control.Session(); err != nil || live {
+				return errors.Join(err, errors.New("无法确认游戏服已退出"))
+			}
+			if err := p.confirmFolders(name, folders); err != nil {
+				return err
+			}
+			if err := p.checkWorldOwners(folders, ""); err != nil {
+				return err
+			}
+			if switched {
+				if err := p.properties(map[string]string{"level-name": name}); err != nil {
+					return err
+				}
+			}
+			return p.launchWorld(old)
+		}
+		if err := restartOriginal(); err != nil {
+			result = wrap("新档未就绪，请核对原存档和进程", errors.Join(result, err))
+		} else {
+			result = wrap("新档未就绪，已重新载入原存档", result)
+		}
+	}()
 	if e = p.properties(map[string]string{"level-name": targetName}); e != nil {
 		return e
 	}
+	switched = true
 	p.setProgress("正在生成 " + targetName)
-	if e = p.launchWorld(target); e != nil {
+	if stopNew, e = p.launchWorldAttempt(target); e != nil {
 		return e
 	}
 	p.setProgress("正在设置死亡不掉落并保存新档")
@@ -527,15 +631,15 @@ func (p *panel) newWorld(name string, retire func(string) error) error {
 	if pid, e := p.runtimePID(target); e != nil || pid == "" {
 		return errors.New("新档运行状态已变化，已保留旧档")
 	}
-	pid, e := p.control.Holder(old)
-	if e != nil {
+	if e = p.confirmFolders(name, folders); e != nil {
 		return e
 	}
-	if !sameDir(old, before) || pid != "" {
-		return errors.New("旧档目录或占用状态已变化，已保留旧档")
-	}
-	if e = retire(old); e != nil {
+	if e = p.checkWorldOwners(folders, ""); e != nil {
 		return e
+	}
+	savedNew = true
+	if e = p.retireWorldFolders(name, folders, retire); e != nil {
+		return wrap("新档已开启，旧档归档未完成", e)
 	}
 	p.setProgress("新档已开启，旧档已保留在" + retiredLocation)
 	return nil

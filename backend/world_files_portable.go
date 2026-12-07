@@ -13,15 +13,28 @@ import (
 const retiredLocation = ".mc-panel/retired-worlds/"
 
 func retireWorld(path string) error {
-	dir := filepath.Join(filepath.Dir(path), ".mc-panel", "retired-worlds")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	entry, err := os.MkdirTemp(dir, filepath.Base(path)+"-")
+	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	return os.Rename(path, filepath.Join(entry, filepath.Base(path)))
+	defer root.Close()
+	dir := filepath.Join(".mc-panel", "retired-worlds")
+	if err = root.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	id, err := uniqueID()
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(path)
+	entry := filepath.Join(dir, name+"-"+id[:8])
+	if err = root.Mkdir(entry, 0700); err != nil {
+		return err
+	}
+	if err = root.Rename(name, filepath.Join(entry, name)); err != nil {
+		_ = root.Remove(entry)
+	}
+	return err
 }
 
 func cloneWorld(source, dest string, files map[string]fileMark) error {

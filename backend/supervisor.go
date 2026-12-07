@@ -45,7 +45,7 @@ type supervisorRecord struct {
 	Port  int
 	Token string
 }
-type supervisorRequest struct{ Token, Root, Command, ReadyID string }
+type supervisorRequest struct{ Token, Root, Command, ReadyID, CommandLaunchID string }
 type supervisorReply struct {
 	PID             int
 	StartedAt       int64
@@ -162,22 +162,22 @@ func availableGamePort(edition, address string) error {
 	return listener.Close()
 }
 
-func (g *localGame) launchSupervisor() error {
+func (g *localGame) launchSupervisor() (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
-		return err
+		return "", err
 	}
 	id, err := uniqueID()
 	if err != nil {
-		return err
+		return "", err
 	}
 	logDir := filepath.Join(g.root, ".mc-panel")
 	if err = os.MkdirAll(logDir, 0700); err != nil {
-		return err
+		return "", err
 	}
 	logFile, err := os.OpenFile(filepath.Join(logDir, "supervisor.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer logFile.Close()
 	cmd := exec.Command(executable, "-supervise", g.root, g.configPath, id)
@@ -185,14 +185,14 @@ func (g *localGame) launchSupervisor() error {
 	if override := os.Getenv("MC_PANEL_HOME"); override != "" {
 		dir, err := filepath.Abs(override)
 		if err != nil {
-			return err
+			return "", err
 		}
 		cmd.Env = append(os.Environ(), "MC_PANEL_HOME="+dir)
 	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	detachSupervisor(cmd)
 	if err = cmd.Start(); err != nil {
-		return err
+		return "", err
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -206,13 +206,13 @@ func (g *localGame) launchSupervisor() error {
 			if err == nil {
 				err = errors.New("服务端入口已退出")
 			}
-			return fmt.Errorf("启动失败，请查看 .mc-panel/supervisor.log 或 console.log：%w", err)
+			return id, fmt.Errorf("启动失败，请查看 .mc-panel/supervisor.log 或 console.log：%w", err)
 		case <-timeout.C:
-			return errors.New("尚未收到进程监管器启动确认，请查看 .mc-panel/supervisor.log")
+			return id, errors.New("尚未收到进程监管器启动确认，请查看 .mc-panel/supervisor.log")
 		case <-ticker.C:
 			r, err := g.managed("")
 			if err == nil && r.LaunchID == id {
-				return nil
+				return id, nil
 			}
 		}
 	}
@@ -324,6 +324,9 @@ func supervise(root, configPath, id string) error {
 		reply := supervisorReply{PID: cmd.Process.Pid, LaunchID: id, StartedAt: startedAt, AwaitingReady: crashes != nil && !crashes.ready.Load()}
 		if req.Command != "" {
 			line, err := consoleCommand(object{"action": "command", "command": req.Command})
+			if req.CommandLaunchID != "" && req.CommandLaunchID != id {
+				err = errors.New("游戏进程已切换，本次指令已取消")
+			}
 			if err == nil {
 				writing.Lock()
 				if f, ok := stdin.(*os.File); ok {

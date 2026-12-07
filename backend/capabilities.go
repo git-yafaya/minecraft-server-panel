@@ -35,22 +35,8 @@ func (p *panel) serverEdition() string {
 	return "java"
 }
 func (p *panel) worldLayout(name string) string {
-	if p.serverEdition() != "java" || !exists(filepath.Join(p.game, "server.properties")) {
-		return "未找到可核对的 Java 存档配置"
-	}
-	if _, err := os.Lstat(filepath.Join(p.game, "level.dat")); !os.IsNotExist(err) {
-		return "服务端根目录含有独立世界数据，无法确认单一存档目录"
-	}
-	if !localWorldName(name) {
-		return "当前存档路径不在服务端根目录的直属子目录内"
-	}
-	if _, err := requireFolder(filepath.Join(p.game, name)); err != nil {
-		return "尚未找到完整的 Java 世界目录和 level.dat"
-	}
-	for _, sibling := range []string{name + "_nether", name + "_the_end", "bukkit.yml", "spigot.yml", "config/paper-global.yml"} {
-		if _, err := os.Lstat(filepath.Join(p.game, sibling)); !os.IsNotExist(err) {
-			return "服务端可能使用多个存档目录，单目录操作无法涵盖全部维度"
-		}
+	if _, err := p.worldFolders(name); err != nil {
+		return err.Error()
 	}
 	return ""
 }

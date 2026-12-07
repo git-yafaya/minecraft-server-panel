@@ -289,9 +289,9 @@ func completeLines(f *os.File, visit func(string)) error {
 	}
 }
 func serverSaid(line, message string) bool {
-	_, rest, ok := strings.Cut(line, "] ")
-	return ok && strings.HasPrefix(line, "[") && (rest == "[Server thread/INFO] [net.minecraft.server.MinecraftServer/]: "+message ||
-		rest == "[Server thread/INFO]: "+message)
+	entry, ok := splitConsoleLine(stripGameFormatting(line))
+	return ok && entry.level == "INFO" && (entry.thread == "" || entry.thread == "Server thread") &&
+		entry.from("MinecraftServer") && entry.message == message
 }
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func sameDir(path string, was os.FileInfo) bool {

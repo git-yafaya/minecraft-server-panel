@@ -210,7 +210,7 @@ func TestRejectedRestoreBeforeStopAndBackupFailure(t *testing.T) {
 	}
 	g.online = false
 	must(t, os.Symlink(filepath.Join(g.folder, "level.dat"), filepath.Join(g.folder, "linked-file")))
-	if _, e = p.writePoint(g.folder, "manual"); e == nil {
+	if e = p.backup("world"); e == nil {
 		t.Fatal("captured symlink")
 	}
 	if read(t, filepath.Join(g.folder, "level.dat")) != level {

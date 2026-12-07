@@ -400,21 +400,25 @@ func (g *localGame) Session() (bool, error) {
 	return id != "", err
 }
 func (g *localGame) Launch(game string) error {
+	_, err := g.launch(game)
+	return err
+}
+func (g *localGame) launch(game string) (string, error) {
 	if game != g.root {
-		return invalid("服务端根目录已变化")
+		return "", invalid("服务端根目录已变化")
 	}
 	live, err := g.Session()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if live {
-		return errors.New("当前服务端已有控制台会话")
+		return "", errors.New("当前服务端已有控制台会话")
 	}
 	if err = g.loadConfiguredEndpoint(); err != nil {
-		return err
+		return "", err
 	}
 	if err = g.checkBeforeLaunch(); err != nil {
-		return err
+		return "", err
 	}
 	return g.launchSupervisor()
 }

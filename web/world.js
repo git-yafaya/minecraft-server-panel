@@ -357,7 +357,8 @@ function drawRecoveryPoints(points) {
       backupRows.set(point.id,row);
     }
     const stamp = backupStamp(point.at);
-    [stamp,point.world,backupSize(point.bytes),backupKinds[point.reason] || '备份'].forEach((value, index) => {
+    const world = [point.world,point.dimensions?.join('、')].filter(Boolean).join(' · ');
+    [stamp,world,backupSize(point.bytes),backupKinds[point.reason] || '备份'].forEach((value, index) => {
       if (row.cells[index].textContent !== value) row.cells[index].textContent = value;
     });
     row.cells[4].firstElementChild.setAttribute('aria-label','恢复 ' + point.world + ' 的备份（' + stamp + '）');

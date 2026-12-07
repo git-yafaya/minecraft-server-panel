@@ -143,6 +143,9 @@ func TestIndependentSupervisorAndConsole(t *testing.T) {
 		t.Fatal(status)
 	}
 	p := newPanel(root, nil, 8765, reopened)
+	if _, e = reopened.supervisorCall(supervisorRequest{Command: "halt fixture", CommandLaunchID: "previous-launch"}); e == nil {
+		t.Fatal("过期的启动标识能向新监管进程发送指令")
+	}
 	state, e := p.state(nil)
 	must(t, e)
 	compat := state["compatibility"].(serverCompatibility)
