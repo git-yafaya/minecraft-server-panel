@@ -56,7 +56,7 @@ func openInstanceStore(home string, port int) (*instanceStore, error) {
 		return nil, err
 	}
 	path := filepath.ToSlash(filepath.Join(home, "instances.sqlite3"))
-	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "_busy_timeout=5000"}
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "_busy_timeout=5000&_txlock=immediate"}
 	db, err := sql.Open("sqlite3", u.String())
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func openInstanceStore(home string, port int) (*instanceStore, error) {
 		dirKey TEXT PRIMARY KEY, dir TEXT NOT NULL, name TEXT NOT NULL, db TEXT NOT NULL, backups TEXT NOT NULL, lastUsed INTEGER NOT NULL);
 		CREATE TABLE IF NOT EXISTS panels(port INTEGER PRIMARY KEY, dirKey TEXT NOT NULL);`)
 	if err == nil {
-		err = s.importLegacy()
+		err = s.migrateLegacy()
 	}
 	if err != nil {
 		db.Close()
@@ -89,7 +89,48 @@ func instanceKey(dir string) string {
 }
 
 // 旧版 macOS 按规范目录的 SHA-256 保存绑定，只有目录和文件名互相匹配才继承路径。
-func (s *instanceStore) importLegacy() error {
+func (s *instanceStore) migrateLegacy() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version > 0 {
+		return err
+	}
+	if err := s.importLegacy(tx); err != nil {
+		return err
+	}
+	file := "当前服务端"
+	switch runtime.GOOS {
+	case "linux":
+		file = "current"
+	case "windows":
+		file = "current.txt"
+	}
+	if b, err := os.ReadFile(filepath.Join(s.home, file)); err == nil {
+		dir := strings.TrimRight(string(b), "\r\n")
+		if filepath.IsAbs(dir) {
+			key := instanceKey(dir)
+			base := filepath.Join(dir, ".mc-panel")
+			if _, err = tx.Exec("INSERT OR IGNORE INTO instances VALUES(?,?,?,?,?,0)", key, dir, filepath.Base(dir), filepath.Join(base, "performance.sqlite3"), filepath.Join(base, "存档恢复点")); err != nil {
+				return err
+			}
+			if _, err = tx.Exec("INSERT OR IGNORE INTO panels(port,dirKey) VALUES(8765,?)", key); err != nil {
+				return err
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if _, err = tx.Exec("PRAGMA user_version=1"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *instanceStore) importLegacy(tx *sql.Tx) error {
 	entries, err := os.ReadDir(filepath.Join(s.home, "servers"))
 	if os.IsNotExist(err) {
 		return nil
@@ -110,7 +151,7 @@ func (s *instanceStore) importLegacy() error {
 		if file != hex.EncodeToString(sum[:])+".json" || !filepath.IsAbs(old.Game) || !filepath.IsAbs(old.Database) || !filepath.IsAbs(old.Backups) {
 			continue
 		}
-		if _, err = s.db.Exec("INSERT OR IGNORE INTO instances VALUES(?,?,?,?,?,0)", instanceKey(old.Game), old.Game, filepath.Base(old.Game), old.Database, old.Backups); err != nil {
+		if _, err = tx.Exec("INSERT OR IGNORE INTO instances VALUES(?,?,?,?,?,0)", instanceKey(old.Game), old.Game, filepath.Base(old.Game), old.Database, old.Backups); err != nil {
 			return err
 		}
 	}
@@ -123,23 +164,7 @@ func (s *instanceStore) current() string {
 	if err == nil {
 		return dir
 	}
-	if !errors.Is(err, sql.ErrNoRows) || s.port != 8765 {
-		return ""
-	}
-	// 旧启动器只记全局目录，用于默认端口首次打开网页时的建议。
-	file := "当前服务端"
-	switch runtime.GOOS {
-	case "linux":
-		file = "current"
-	case "windows":
-		file = "current.txt"
-	}
-	b, err := os.ReadFile(filepath.Join(s.home, file))
-	dir = strings.TrimRight(string(b), "\r\n")
-	if err != nil || !filepath.IsAbs(dir) {
-		return ""
-	}
-	return dir
+	return ""
 }
 
 // 只允许从实例根读取普通 PNG，打开文件时也约束路径。
@@ -197,8 +222,16 @@ func (s *instanceStore) paths(dir string) (db, backups string) {
 	if err := s.db.QueryRow("SELECT db,backups FROM instances WHERE dirKey=?", instanceKey(dir)).Scan(&db, &backups); err == nil {
 		return db, backups
 	}
-	base := filepath.Join(dir, ".mc-panel")
-	return filepath.Join(base, "performance.sqlite3"), filepath.Join(base, "存档恢复点")
+	return s.historyPath(dir), filepath.Join(dir, ".mc-panel", "存档恢复点")
+}
+
+func instanceDigest(dir string) string {
+	key := sha256.Sum256([]byte(instanceKey(dir)))
+	return hex.EncodeToString(key[:])
+}
+
+func (s *instanceStore) historyPath(dir string) string {
+	return filepath.Join(s.home, "history", instanceDigest(dir), "performance.sqlite3")
 }
 
 func (s *instanceStore) remember(dir, name, db, backups string) error {

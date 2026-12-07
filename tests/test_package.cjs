@@ -126,7 +126,7 @@ test('分发包首次接入、同窗口换服、退出后重开，保留各服�
     assert.equal(selected.active, game);
     const binding = await get('/api/binding');
     assert.equal(binding.game, game);
-    assert.equal(binding.database, path.join(game, '.mc-panel', 'performance.sqlite3'));
+    assert.equal(path.dirname(path.dirname(binding.database)), path.join(env.MC_PANEL_HOME, 'history'));
     assert.equal(binding.backups, path.join(game, '.mc-panel', '存档恢复点'));
   }
 
@@ -169,4 +169,20 @@ test('分发包首次接入、同窗口换服、退出后重开，保留各服�
   assert.deepEqual(instances.recent, [{dir:second, name:'第二台'}, {dir:first, name:'第一台'}]);
   assert.equal((await request('/api/instances/select', {dir:first}, second)).active, first);
   assert.equal((await get('/api/routes')).settings.title, settings.title);
+  async function files(game) {
+    const values = {};
+    for (const name of (await fs.readdir(game, {recursive:true})).sort()) {
+      const file = path.join(game,name);
+      values[name] = (await fs.stat(file)).isFile() ? await fs.readFile(file) : null;
+    }
+    return values;
+  }
+  for (const [game,name,next] of [[first,'第一台',second],[second,'第二台','']]) {
+    const before = await files(game);
+    assert.equal((await request('/api/instances/remove',{name},game)).active,next);
+    assert.deepEqual(await files(game),before);
+  }
+  assert.deepEqual((await get('/api/instances')).recent,[]);
+  assert.equal((await request('/api/instances/inspect',{dir:first},'')).confirmed,false);
+
 });

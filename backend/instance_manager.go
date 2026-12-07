@@ -89,6 +89,14 @@ func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedP
 	if err != nil {
 		return nil, err
 	}
+	if profile.portable && dbPath == m.store.historyPath(profile.Dir) {
+		dbPath = filepath.Join(profile.Dir, ".mc-panel", "performance.sqlite3")
+	}
+	dbPath, err = m.store.separateHistory(profile.Dir, dbPath)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
 	if err = os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
 		lock.Close()
 		return nil, err
@@ -194,7 +202,7 @@ func (m *instanceManager) activate(profile instanceProfile, edited bool) error {
 // 当前实例和显示资料分开存储，记忆库写入失败时一起退回上一个选择。
 func (m *instanceManager) persistSelection(profile instanceProfile, s *managedPanel, edited bool) error {
 	remember := func() error { return m.store.remember(profile.Dir, profile.Name, s.database, s.backupDir) }
-	if !edited {
+	if !edited && profile.registration == instanceDigest(profile.Dir) {
 		return remember()
 	}
 	path := filepath.Join(profile.Dir, ".mc-panel", "profile.json")
@@ -240,10 +248,15 @@ func (m *instanceManager) inspectDir(value string) (instanceProfile, error) {
 	if err != nil {
 		return instanceProfile{}, err
 	}
-	if instanceKey(dir) == instanceKey(m.initial) && m.initialConfig != "" {
-		return inspectInstanceWithConfig(dir, m.initialConfig)
+	var registered bool
+	if err := m.store.db.QueryRow("SELECT EXISTS(SELECT 1 FROM instances WHERE dirKey=?)", instanceKey(dir)).Scan(&registered); err != nil {
+		return instanceProfile{}, err
 	}
-	return inspectInstance(dir)
+	override := ""
+	if instanceKey(dir) == instanceKey(m.initial) {
+		override = m.initialConfig
+	}
+	return inspectProfile(dir, override, registered)
 }
 
 // 切换器只读取已确认入口的版本，不打开实例历史库或探测其他游戏进程。
@@ -329,6 +342,19 @@ func (m *instanceManager) instanceRequest(w http.ResponseWriter, r *http.Request
 	}
 	b, ok := panelBody(w, r)
 	if !ok {
+		return
+	}
+	if r.URL.Path == "/api/instances/remove" {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if !m.matches(w, r, true) {
+			return
+		}
+		if err := m.remove(str(b["name"])); err != nil {
+			panelError(w, checkInput(err), err.Error())
+			return
+		}
+		panelJSON(w, 200, object{"active": m.active})
 		return
 	}
 	if r.URL.Path == "/api/instances/select" {

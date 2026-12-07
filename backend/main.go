@@ -499,7 +499,7 @@ func serve() error {
 	port := flag.Int("port", 8765, "本机面板端口")
 	game := flag.String("game", "", "首次接入时建议的服务端根目录")
 	flag.Bool("manage", false, "通过网页选择并切换服务端")
-	database := flag.String("db", "", "性能数据库，默认保存在服务端的 .mc-panel 内")
+	database := flag.String("db", "", "性能数据库，默认按服务端保存在面板数据目录内")
 	backups := flag.String("backups", "", "存档恢复点目录")
 	launchConfig := flag.String("launch-config", "", "优先使用的启动 JSON，默认读取 .mc-panel/launch.json")
 	setup := flag.Bool("setup", false, "识别启动入口，必要时选择并保存，然后退出")

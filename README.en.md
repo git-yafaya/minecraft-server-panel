@@ -84,7 +84,9 @@ The shortcuts query players, tick performance, difficulty, inventory retention, 
 | `docs/` | Project review and verification notes |
 | `.build/`, `dist/` | Local development binaries and release ZIP output |
 
-Each server stores its confirmed setup in `.mc-panel/profile.json`. The panel keeps the list of recent servers in the user's configuration directory. Set `MC_PANEL_HOME` to choose another location for that list. After an upgrade, confirm the suggested game directory once. The panel reuses history database and backup paths previously saved for that directory.
+Once the server has stopped, open **Settings → Server details → 从面板移除**, then enter its name to clear its panel records. Game files, worlds and backups stay on disk. Adding the directory again starts a fresh registration.
+
+Each server stores its confirmed setup in `.mc-panel/profile.json`. The panel keeps the list of recent servers in the user's configuration directory. Set `MC_PANEL_HOME` to choose another location for that list. After an upgrade, confirm the suggested game directory once. New history databases live under `history/` in the panel data directory. When opening a registered server with a history database inside its game directory, the panel copies the database and keeps the original file. External database and backup paths continue to work.
 
 ## Build and test
 

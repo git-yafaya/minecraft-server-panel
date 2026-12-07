@@ -43,7 +43,7 @@ function notice(text, error = false) {
   noticeTimer = setTimeout(dismissNotice, error ? 9000 : 4500);
 }
 
-function confirmAction(title, message, action, {danger = false, match = '', items = []} = {}) {
+function confirmAction(title, message, action, {danger = false, match = '', matchLabel = '当前存档名', items = []} = {}) {
   const dialog = byId('confirmDialog'), field = byId('confirmMatch'), accept = byId('confirmAccept');
   if (dialog.open) return Promise.resolve(false);
   byId('confirmTitle').textContent = title;
@@ -53,7 +53,7 @@ function confirmAction(title, message, action, {danger = false, match = '', item
   list.hidden = !items.length;
   const label = byId('confirmMatchLabel');
   label.hidden = !match;
-  label.firstElementChild.textContent = match ? '输入当前存档名 ' + match + ' 以确认' : '';
+  label.firstElementChild.textContent = match ? '输入' + matchLabel + ' ' + match + ' 以确认' : '';
   field.value = '';
   field.disabled = !match;
   accept.className = danger ? 'btn-danger' : 'primary';
@@ -314,6 +314,10 @@ function paintCommandControls() {
   }
 }
 function paintWorldControls() {
+  const remove = byId('removeInstance');
+  const running = Boolean(panelData?.game.processActive || panelData?.game.online);
+  remove.disabled = !connected || !panelData || running || Boolean(panelData.world.busy || pendingWorld || remove.hasAttribute('aria-busy'));
+  remove.title = running ? '请先停服' : '';
   paintCommandControls();
   paintWorldViews();
   const diagnose = byId('profileServer');

@@ -37,7 +37,7 @@ func TestStoreImportsMatchingBinding(t *testing.T) {
 		t.Fatal(d, b)
 	}
 	other := dir + "2"
-	if d, b := s.paths(other); d != filepath.Join(other, ".mc-panel", "performance.sqlite3") || b != filepath.Join(other, ".mc-panel", "存档恢复点") {
+	if d, b := s.paths(other); d != s.historyPath(other) || b != filepath.Join(other, ".mc-panel", "存档恢复点") {
 		t.Fatal(d, b)
 	}
 	another, err := openInstanceStore(home, 8766)

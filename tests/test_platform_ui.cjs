@@ -441,3 +441,36 @@ test('控制台记住采集开关，导出的原文跟随当前选择', async ()
   byId('exportLog').onclick();
   assert.equal(await exported.text(),(ctx.raw + '\n').repeat(2));
 });
+
+test('从面板移除需要停服并输入完整服名', async () => {
+  const {ctx,load,run,byId,data,make} = page('paper');
+  load('console_tools','app','instances');
+  data.identity.name = '海岛服';
+  ctx.state = data; ctx.trendData = null;
+  ctx.paintWorldViews = () => {};
+  run("panelData = state; connected = true; pageInstance = '/game'");
+  const button = byId('removeInstance'), dialog = byId('confirmDialog');
+  byId('confirmMatchLabel').append(make('span'));
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  ctx.paintWorldControls();
+  assert.equal(button.disabled,true);
+  assert.equal(button.title,'请先停服');
+  Object.assign(data.game,{online:false, processActive:false});
+  ctx.paintWorldControls();
+  assert.equal(button.disabled,false);
+  const sent = []; let reloads = 0;
+  ctx.postInstance = async (action,body) => sent.push([action,body.name]);
+  ctx.reloadInstance = () => { reloads++; };
+  const wait = button.onclick({currentTarget:button});
+  assert.match(byId('confirmMessage').textContent,/不删除服务端文件和存档/);
+  assert.match(byId('confirmMatchLabel').firstElementChild.textContent,/输入服名 海岛服/);
+  const field = byId('confirmMatch'), accept = byId('confirmAccept');
+  for (const [value,blocked] of [['',true],['海岛',true],['海岛服',false]]) {
+    field.value = value; field.oninput(); assert.equal(accept.disabled,blocked);
+  }
+  byId('confirmForm').onsubmit({preventDefault() {}});
+  await wait;
+  assert.deepEqual(sent,[['remove','海岛服']]);
+  assert.equal(reloads,1);
+});

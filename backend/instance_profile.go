@@ -30,9 +30,12 @@ type instanceProfile struct {
 	PackVersion  string   `json:"packVersion"`
 	Confirmed    bool     `json:"confirmed"`
 	LaunchConfig string   `json:"-"`
+	registration string
+	portable     bool
 }
 
 type storedInstanceProfile struct {
+	Registration string `json:"registration,omitempty"`
 	Entry        string `json:"entry"`
 	Name         string `json:"name"`
 	PackName     string `json:"packName"`
@@ -150,6 +153,10 @@ func inspectInstance(dir string) (instanceProfile, error) {
 }
 
 func inspectInstanceWithConfig(dir, override string) (instanceProfile, error) {
+	return inspectProfile(dir, override, true)
+}
+
+func inspectProfile(dir, override string, registered bool) (instanceProfile, error) {
 	root, err := instanceDirectory(dir)
 	if err != nil {
 		return instanceProfile{}, err
@@ -157,6 +164,10 @@ func inspectInstanceWithConfig(dir, override string) (instanceProfile, error) {
 	saved, err := savedInstance(root)
 	if err != nil {
 		return instanceProfile{}, err
+	}
+	// 同一路径移除后重新识别。迁入的旧资料仍能沿用已确认的入口和服名。
+	if !registered && saved != nil && saved.Registration == instanceDigest(root) {
+		saved = nil
 	}
 	explicit := override != ""
 	if explicit {
@@ -182,6 +193,7 @@ func inspectInstanceWithConfig(dir, override string) (instanceProfile, error) {
 	}
 	p := instanceProfile{Dir: root, Entries: entries, LaunchConfig: override}
 	if saved != nil {
+		p.registration, p.portable = saved.Registration, !registered
 		p.Name, p.PackName, p.PackVersion = saved.Name, saved.PackName, saved.PackVersion
 		selected, ok := relativeEntry(saved.Entry)
 		if ok && !slices.Contains(entries, selected) && validInstanceEntry(root, selected) {
@@ -253,7 +265,7 @@ func saveInstanceProfile(profile instanceProfile) error {
 	}
 	// 目录可整体迁移；候选入口每次重新枚举，仅持久化用户确认的值。
 	entry, _ := relativeEntry(profile.Entry)
-	saved := storedInstanceProfile{Entry: entry, Name: profile.Name, PackName: profile.PackName, PackVersion: profile.PackVersion}
+	saved := storedInstanceProfile{Registration: instanceDigest(control.root), Entry: entry, Name: profile.Name, PackName: profile.PackName, PackVersion: profile.PackVersion}
 	if entry == configuredLaunchEntry {
 		saved.LaunchConfig = control.configPath
 	}

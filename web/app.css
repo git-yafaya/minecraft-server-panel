@@ -111,6 +111,7 @@ summary { color:var(--muted); }
 .binding-data div,.about-data div { min-width:0; }
 .binding-data dt,.about-data dt { color:var(--muted); font-size:12px; }
 .binding-data dd,.about-data dd { margin-top:4px; overflow-wrap:anywhere; }
+#removeInstance { margin-top:12px; }
 .binding-data .wide { grid-column:1/-1; }
 .about-data { grid-template-columns:minmax(0,1fr); }
 dialog { width:min(480px,calc(100vw - 32px)); padding:24px; border:1px solid var(--line); color:var(--ink); background:var(--surface); border-radius:12px; box-shadow:var(--shadow); max-height:calc(100dvh - 32px); }

@@ -266,6 +266,16 @@ byId('addInstance').onclick = () => openInstancePicker();
 byId('savedSetup').onclick = openInstanceMenu;
 byId('openSetup').onclick = () => openInstancePicker(registry.initialDir || '');
 byId('editInstance').onclick = () => { openInstancePicker(pageInstance); void inspectInstance(); };
+byId('removeInstance').onclick = async event => {
+  const button = event.currentTarget, name = panelData?.identity?.name;
+  if (!name || button.disabled) return;
+  if (!await confirmAction('从面板移除「' + name + '」？', '只从面板列表移除，不删除服务端文件和存档。面板为它保存的计划任务、指标历史和联机入口等记录会一起清除。', '移除', {danger:true, match:name, matchLabel:'服名'})) return;
+  button.disabled = true;
+  button.setAttribute('aria-busy','true');
+  try { await postInstance('remove', {name}); reloadInstance(); }
+  catch (error) { notice(error.message || '移除失败，请重试', true); }
+  finally { button.removeAttribute('aria-busy'); paintWorldControls(); }
+};
 byId('closeInstance').onclick = closePicker;
 document.addEventListener('keydown', event => { if (picking && event.key === 'Escape' && !event.defaultPrevented) closePicker(); });
 byId('chooseAgain').onclick = () => { chooseDirectory(inspected.dir); byId('instanceDir').focus(); };
@@ -304,7 +314,7 @@ async function loadInstances() {
     document.documentElement.dataset.session = active ? 'active' : 'unbound';
     setupVisible(!active);
     switcher.disabled = !registry;
-    byId('editInstance').hidden = !registry || !active;
+    byId('removeInstance').hidden = byId('editInstance').hidden = !registry || !active;
     byId('savedSetup').hidden = active || !registry?.recent?.length;
     for (const el of document.querySelectorAll('.panel-version')) el.textContent = registry?.version || '—';
     setPath('dataLocation', registry?.database);
