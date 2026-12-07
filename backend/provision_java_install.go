@@ -160,11 +160,15 @@ func temurinPackage(ctx context.Context, major int) (officialFile, error) {
 	for _, asset := range assets {
 		b := asset.Binary
 		p := b.Package
-		if b.Architecture == "aarch64" && b.OS == "mac" && b.ImageType == "jre" && asset.Version.Major == major && p.Size > 0 && len(p.Checksum) == 64 {
+		repo := fmt.Sprintf("https://github.com/adoptium/temurin%d-binaries/releases/download/", major)
+		name := path.Base(p.Link)
+		if b.Architecture == "aarch64" && b.OS == "mac" && b.ImageType == "jre" && asset.Version.Major == major &&
+			strings.HasPrefix(p.Link, repo) && strings.Contains(name, "-jre_aarch64_mac_") && strings.HasSuffix(name, ".tar.gz") &&
+			p.Size > 0 && len(p.Checksum) == 64 {
 			return officialFile{URL: p.Link, SHA256: p.Checksum, Size: p.Size}, nil
 		}
 	}
-	return file, fmt.Errorf("Adoptium 暂未发布 macOS ARM64 的 Java %d JRE，可选择本机已安装的兼容运行环境", major)
+	return file, invalid(fmt.Sprintf("Adoptium 暂未发布 macOS ARM64 的 Java %d JRE，可选择本机已安装的兼容运行环境", major))
 }
 
 func installJava(ctx context.Context, home string, major int, report func(downloadProgress)) (javaRuntime, error) {

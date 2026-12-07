@@ -105,7 +105,7 @@ func TestJavaRequirementsInventoryAndSelection(t *testing.T) {
 	if status.Required != 21 || status.Override || status.Current == nil || status.Current.Path != ref {
 		t.Fatalf("%+v", status)
 	}
-	for bin, source := range map[string]string{java21: "面板下载", java17: "服务端自带", intel: "服务端自带", ref: "服务端自带"} {
+	for bin, source := range map[string]string{java21: "面板下载", java17: "服务端自带", intel: "服务端自带", ref: "本机"} {
 		if !slices.ContainsFunc(status.Runtimes, func(r javaRuntime) bool { return r.Path == bin && r.Source == source }) {
 			t.Fatalf("缺少 %s %s：%#v", bin, source, status.Runtimes)
 		}
@@ -122,7 +122,7 @@ func TestJavaRequirementsInventoryAndSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := &panel{game: game, control: g}
-		if code, _, err := p.action(t.Context(), object{"action":"start-server", "current":"world"}); code == 202 || err == nil || !strings.Contains(err.Error(),"需要 Java 21") {
+		if code, _, err := p.action(t.Context(), object{"action": "start-server", "current": "world"}); code == 202 || err == nil || !strings.Contains(err.Error(), "需要 Java 21") {
 			t.Fatal("未在入队前给出缺少兼容 Java 的原因", code, err)
 		}
 	}
@@ -159,6 +159,13 @@ func TestJavaRequirementsInventoryAndSelection(t *testing.T) {
 		if _, err := g.preflightJava(t.Context()); err == nil || !strings.Contains(err.Error(), "launch.json") {
 			t.Fatal(err)
 		}
+		t.Setenv("JAVA_HOME", filepath.Dir(filepath.Dir(java21)))
+		g.args[0] = "/usr/bin/java"
+		status, err = javaStatus(t.Context(), home, g)
+		must(t, err)
+		if status.Current == nil || status.Current.Path != java21 {
+			t.Fatal("未识别 macOS 启动器实际选择的 JAVA_HOME", status)
+		}
 	}
 	must(t, saveJavaSelection(t.Context(), home, game, ""))
 	if s, err := selectedJavaPath(home, game); err != nil || s != "" {
@@ -176,6 +183,7 @@ func TestInstallTemurinARMAndRejectIntel(t *testing.T) {
 	archive, err := os.ReadFile(file)
 	must(t, err)
 	official := transferFile(archive)
+	official.URL = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21/OpenJDK21U-jre_aarch64_mac_hotspot_21.tar.gz"
 	count := 0
 	intel := true
 	mockOfficialTransfer(t, func(req *http.Request) (*http.Response, error) {

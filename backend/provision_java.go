@@ -173,6 +173,14 @@ func scriptJava(root, text string) (token, path string) {
 	return "", ""
 }
 
+// 脚本也可能引用另一个服务端或本机其他目录中的运行环境。
+func scriptJavaSource(game, bin string) string {
+	if rel, err := filepath.Rel(game, bin); err == nil && filepath.IsLocal(rel) {
+		return "服务端自带"
+	}
+	return "本机"
+}
+
 func javaInventory(ctx context.Context, home, game string) ([]javaRuntime, error) {
 	all := []javaRuntime{}
 	seen := map[string]bool{}
@@ -244,7 +252,7 @@ func javaInventory(ctx context.Context, home, game string) ([]javaRuntime, error
 		for _, script := range []string{"start.sh", "run.sh", "启动服务器.command"} {
 			if data, err := adapterData(game, script); err == nil {
 				if _, bin := scriptJava(game, string(data)); bin != "" {
-					add(bin, "服务端自带")
+					add(bin, scriptJavaSource(game, bin))
 				}
 			}
 		}
@@ -279,11 +287,15 @@ func saveJavaSelection(ctx context.Context, home, game, bin string) error {
 		}
 		return nil
 	}
-	rows, err := javaInventory(ctx, home, game)
+	g, err := bindGame(game)
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(rows, func(r javaRuntime) bool { return r.Path == bin && nativeJava(r) }) {
+	status, err := javaStatus(ctx, home, g)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(status.Runtimes, func(r javaRuntime) bool { return r.Path == bin && nativeJava(r) }) {
 		return invalid("请选择列表中适用于本机的 Java 运行环境")
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -349,6 +361,27 @@ func (g *localGame) javaEntry() (known bool, bin string) {
 	return token != "", bin
 }
 
+func configuredJavaPath(ctx context.Context, bin string) string {
+	if bin == "" {
+		bin, _ = exec.LookPath("java")
+	}
+	if runtime.GOOS != "darwin" || bin != "/usr/bin/java" {
+		return bin
+	}
+	// macOS 的系统启动器优先遵从 JAVA_HOME，然后才查系统登记的默认 JRE。
+	home := os.Getenv("JAVA_HOME")
+	if home == "" {
+		lookup, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(lookup, "/usr/libexec/java_home").Output()
+		if err != nil {
+			return ""
+		}
+		home = strings.TrimSpace(string(out))
+	}
+	return filepath.Join(home, "bin", "java")
+}
+
 func javaStatus(ctx context.Context, home string, g *localGame) (javaStatusInfo, error) {
 	var result javaStatusInfo
 	var game, ref string
@@ -373,12 +406,15 @@ func javaStatus(ctx context.Context, home string, g *localGame) (javaStatusInfo,
 	if !known {
 		return result, nil
 	}
+	if result.Override {
+		ref = configuredJavaPath(ctx, ref)
+	}
 	if ref != "" {
 		if !filepath.IsAbs(ref) {
 			ref = filepath.Join(game, ref)
 		}
 		path, _ := filepath.EvalSymlinks(ref)
-		r, ok := javaAt(ref, "服务端自带")
+		r, ok := javaAt(ref, scriptJavaSource(game, ref))
 		if i := slices.IndexFunc(result.Runtimes, func(item javaRuntime) bool { return item.Path == path }); i >= 0 {
 			r, ok = result.Runtimes[i], true
 		} else if ok {
@@ -389,23 +425,8 @@ func javaStatus(ctx context.Context, home string, g *localGame) (javaStatusInfo,
 				result.Current = &r
 			}
 		}
-		if result.Override {
-			return result, nil
-		}
-	} else if result.Override {
-		if system, err := exec.LookPath("java"); err == nil {
-			if r, ok := javaAt(system, "本机"); ok {
-				result.Current = &r
-				return result, nil
-			}
-		}
-		// macOS 的 /usr/bin/java 是启动器，java_home -V 同时给出系统默认 JRE。
-		for _, r := range result.Runtimes {
-			if r.Source == "本机" && nativeJava(r) {
-				result.Current = &r
-				break
-			}
-		}
+	}
+	if result.Override {
 		return result, nil
 	}
 	if result.Current == nil {
