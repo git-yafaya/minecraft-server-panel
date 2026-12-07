@@ -320,7 +320,24 @@ func scheduleZone(now time.Time) string {
 	if name := now.Location().String(); name != "Local" {
 		return name
 	}
+	if target, err := os.Readlink("/etc/localtime"); err == nil {
+		if _, name, ok := strings.Cut(target, "/zoneinfo/"); ok {
+			return name
+		}
+	}
 	return now.Format("MST (UTC-07:00)")
+}
+
+func schedulePreviewLabel(at, now time.Time) string {
+	day := at.Format("1月2日")
+	switch at.Format(time.DateOnly) {
+	case now.Format(time.DateOnly):
+		day = "今天"
+	case now.AddDate(0, 0, 1).Format(time.DateOnly):
+		day = "明天"
+	}
+	weekdays := [...]string{"日", "一", "二", "三", "四", "五", "六"}
+	return fmt.Sprintf("%s %s (周%s)", day, at.Format("15:04"), weekdays[at.Weekday()])
 }
 
 func (p *panel) scheduleRequest(ctx context.Context, body object, now time.Time) (int, any, error) {
@@ -336,15 +353,17 @@ func (p *panel) scheduleRequest(ctx context.Context, body object, now time.Time)
 				return 0, nil, err
 			}
 			times := []time.Time{}
+			labels := []string{}
 			for after := now; len(times) < 3; {
 				at := s.Rule.next(after)
 				if at == nil || at.Year() > 9999 {
 					break
 				}
 				times = append(times, *at)
+				labels = append(labels, schedulePreviewLabel(*at, now))
 				after = *at
 			}
-			return 200, object{"times": times, "timezone": scheduleZone(now)}, nil
+			return 200, object{"times": times, "labels": labels, "timezone": scheduleZone(now)}, nil
 		}
 		if err := s.validate(); err != nil {
 			return 0, nil, err

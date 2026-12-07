@@ -28,12 +28,53 @@ function scheduleSpec(task) {
   return {name,enabled,action,rule,commands,emptyOnly,emptyWait,announcements};
 }
 
+function scheduleTimeDraft(value, inserted) {
+  if (/^\d{2}$/.test(value) && /^\d$/.test(inserted)) return value + ':';
+  if (/^\d{2}::$/.test(value) && inserted === ':') return value.slice(0,-1);
+  return value.replace(/^(\d{2})(\d{1,2})$/, '$1:$2');
+}
+function normalizeScheduleTime(value) {
+  const match = /^(\d{1,2}):(\d{1,2})$/.exec(scheduleTimeDraft(value.trim()));
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return '';
+  return match[1].padStart(2,'0') + ':' + match[2].padStart(2,'0');
+}
+function stepScheduleTime(value, hours, direction) {
+  const clock = normalizeScheduleTime(value || '00:00');
+  if (!clock) return '';
+  const [h,m] = clock.split(':').map(Number);
+  const minute = (h*60 + m + direction*(hours ? 60 : 1) + 1440) % 1440;
+  return String(Math.floor(minute/60)).padStart(2,'0') + ':' + String(minute%60).padStart(2,'0');
+}
+function normalizeScheduleDate(value) {
+  const date = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return '';
+  const utc = new Date(date + 'T00:00:00Z');
+  return Number.isFinite(utc.getTime()) && utc.toISOString().slice(0,10) === date ? date : '';
+}
+function scheduleZoneHint(zone, times) {
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!zone || zone === browserZone) return '';
+  try {
+    if (new Intl.DateTimeFormat(undefined,{timeZone:zone}).resolvedOptions().timeZone === browserZone) return '';
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err;
+    // 有些主机只提供时区缩写；逐个比较实际触发时刻的 UTC 偏移，兼容夏令时。
+    const differs = times.some(at => {
+      const instant = new Date(at), wall = Date.parse(at.replace(/(?:Z|[+-]\d{2}:\d{2})$/, 'Z'));
+      return (instant.getTime() - wall) / 60000 !== instant.getTimezoneOffset();
+    });
+    if (!differs) return '';
+  }
+  return '面板时区 ' + zone + ' · 浏览器时区 ' + browserZone;
+}
+
 if (typeof document !== 'undefined') (() => {
   const dialog = byId('scheduleEditor'), form = byId('scheduleForm'), menu = byId('scheduleMenu');
   const empty = byId('scheduleEmptyOnly'), announce = byId('scheduleAnnounce');
   const clocks = byId('scheduleClocks'), days = byId('scheduleDays');
+  const date = byId('scheduleDate'), atTime = byId('scheduleTime'), addClock = byId('addScheduleClock');
   const absolute = iso => iso ? iso.replace('T',' ') : '';
-  let editing, initialEnabled, poll, reading, timer, preview, saving = false, dirty = false, lastList = '', selected, anchor, serverNow;
+  let editing, initialEnabled, poll, reading, timer, preview, saving = false, dirty = false, lastList = '', selected, anchor, serverNow, clockNumber = 0;
   const current = () => hasPanelInstance() && !document.hidden && byId('workspace').dataset.view === 'schedules';
   async function api(body, signal) {
     const request = body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {};
@@ -107,7 +148,7 @@ if (typeof document !== 'undefined') (() => {
       const d = await api(null,req.signal);
       if (req.signal.aborted || !current()) return;
       serverNow = d.now;
-      setText('scheduleZone', '面板时区 · ' + d.timezone);
+      setText('scheduleZone',scheduleZoneHint(d.timezone,[d.now,...d.tasks.map(t => t.nextAt).filter(Boolean)]));
       setText('scheduleStatus',''); byId('newSchedule').disabled = false;
       const plans = [[d.maintenance,'cancel-empty-restart'],[d.emptyBackup,'cancel-empty-backup']].filter(([p]) => ['waiting','countdown'].includes(p?.phase));
       const now = Date.parse(d.now), key = JSON.stringify([plans,d.tasks,d.tasks.map(t => scheduleRelative(t.nextAt,now))]);
@@ -123,11 +164,30 @@ if (typeof document !== 'undefined') (() => {
   window.updateScheduleView = load;
   document.addEventListener('visibilitychange',load);
   function clock(value) {
-    const row = make('div',undefined,'schedule-clock row'), label = make('label','执行时刻'), input = make('input');
-    input.type = 'time'; input.required = true; input.value = value; label.append(input);
-    const remove = make('button','移除','ghost'); remove.type = 'button';
-    remove.onclick = () => { row.remove(); dirty = true; updateForm(); };
-    row.append(label,remove); clocks.append(row);
+    const row = make('div',undefined,'schedule-clock'), chip = make('div',undefined,'schedule-clock-chip');
+    const input = make('input',undefined,'schedule-time'), error = make('small',undefined,'field-error');
+    error.id = 'scheduleClockError' + ++clockNumber; error.setAttribute('aria-live','polite');
+    input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.spellcheck = false;
+    input.required = true; input.placeholder = 'HH:MM'; input.value = value;
+    input.setAttribute('aria-label','执行时刻'); input.setAttribute('aria-describedby',error.id);
+    const remove = make('button','×','ghost'); remove.type = 'button'; remove.title = '删除时刻';
+    const nameRemove = () => remove.setAttribute('aria-label','删除时刻 ' + (normalizeScheduleTime(input.value) || input.value).trim());
+    input.addEventListener('input',nameRemove); nameRemove();
+    remove.onclick = () => {
+      const next = (row.nextElementSibling || row.previousElementSibling)?.querySelector('input') || addClock;
+      row.remove(); dirty = true; updateForm(); next.focus();
+    };
+    chip.append(input,remove); row.append(chip,error); clocks.append(row); return input;
+  }
+  function validateField(input, finish) {
+    const isDate = input === date, value = isDate ? normalizeScheduleDate(input.value) : normalizeScheduleTime(input.value);
+    const message = value ? '' : isDate ? '请输入有效日期（YYYY-MM-DD）' : '请输入 00:00–23:59 的时刻';
+    if (finish && value) input.value = value;
+    input.setCustomValidity(message);
+    if (message) input.setAttribute('aria-invalid','true');
+    else input.removeAttribute('aria-invalid');
+    setText(input.getAttribute('aria-describedby'),message);
+    return Boolean(value);
   }
   for (const i of [1,2,3,4,5,6,0]) {
     const label = make('label'), cb = make('input');
@@ -135,11 +195,16 @@ if (typeof document !== 'undefined') (() => {
   }
   function getRule() {
     const type = monitorSegmentValue('scheduleRule');
-    if (type === 'interval') return {type,intervalHours:Number(byId('scheduleHours').value),startAt:byId('scheduleAt').value};
-    if (type === 'once') return {type,at:byId('scheduleAt').value};
-    const times = [...clocks.querySelectorAll('input')].map(i => i.value);
+    if (type === 'interval' || type === 'once') {
+      const day = normalizeScheduleDate(date.value), time = normalizeScheduleTime(atTime.value);
+      if (!day || !time) return null;
+      const at = day + 'T' + time;
+      return type === 'once' ? {type,at} : {type,intervalHours:Number(byId('scheduleHours').value),startAt:at};
+    }
+    const times = [...clocks.querySelectorAll('input')].map(i => normalizeScheduleTime(i.value));
+    if (!times.length || times.includes('')) return null;
     if (type === 'daily') return {type,times};
-    return {type,times:times.slice(0,1),weekdays:[...days.querySelectorAll(':checked')].map(i => Number(i.value))};
+    return {type,times,weekdays:[...days.querySelectorAll(':checked')].map(i => Number(i.value))};
   }
   function getSpec() {
     const action = monitorSegmentValue('scheduleAction');
@@ -154,14 +219,19 @@ if (typeof document !== 'undefined') (() => {
   }
   function updatePreview() {
     clearTimeout(timer); preview?.abort();
-    const request = new AbortController(); preview = request;
     const rule = getRule();
+    if (!rule) {
+      byId('schedulePreview').replaceChildren(); setText('schedulePreviewHint','');
+      return;
+    }
+    const request = new AbortController(); preview = request;
     timer = setTimeout(async () => {
       if (!dialog.open) return;
       try {
         const d = await api({op:'preview',task:{rule}},request.signal);
         if (request.signal.aborted) return;
-        byId('schedulePreview').replaceChildren(...d.times.map(at => make('li',absolute(at))));
+        byId('schedulePreview').replaceChildren(...d.labels.map(label => make('li',label)));
+        setText('schedulePreviewZone',scheduleZoneHint(d.timezone,[serverNow,...d.times]));
         setText('schedulePreviewHint',d.times.length ? '' : '没有后续执行时间');
       } catch (err) {
         if (!request.signal.aborted) { byId('schedulePreview').replaceChildren(); setText('schedulePreviewHint',err.message); }
@@ -170,17 +240,13 @@ if (typeof document !== 'undefined') (() => {
   }
   function updateForm() {
     const action = monitorSegmentValue('scheduleAction'), type = monitorSegmentValue('scheduleRule');
-    const daily = type === 'daily', weekly = type === 'weekly', power = ['restart','stop'].includes(action);
-    days.hidden = !weekly; byId('scheduleTimes').hidden = !daily && !weekly;
-    for (const [n,row] of [...clocks.children].entries()) {
-      row.hidden = weekly && n > 0;
-      row.querySelector('input').disabled = !daily && !(weekly && n === 0);
-      row.querySelector('button').hidden = !daily || clocks.children.length === 1;
-    }
-    byId('addScheduleClock').hidden = !daily;
+    const repeating = type === 'daily' || type === 'weekly', power = ['restart','stop'].includes(action);
+    days.hidden = type !== 'weekly';
+    byId('scheduleTimes').disabled = byId('scheduleTimes').hidden = !repeating;
+    setText('scheduleClocksError',repeating && !clocks.children.length ? '请至少添加一个执行时刻' : '');
     byId('scheduleHoursLabel').hidden = type !== 'interval';
     byId('scheduleHours').disabled = type !== 'interval';
-    byId('scheduleAtLabel').hidden = daily || weekly; byId('scheduleAt').disabled = daily || weekly;
+    byId('scheduleAtLabel').disabled = byId('scheduleAtLabel').hidden = repeating;
     byId('scheduleAtLabel').firstElementChild.textContent = type === 'once' ? '执行日期和时间' : '起始日期和时间';
     byId('scheduleCmdLabel').hidden = action !== 'command';
     byId('scheduleEmptyOption').hidden = action === 'start';
@@ -209,30 +275,61 @@ if (typeof document !== 'undefined') (() => {
     byId('scheduleCmd').value = (task?.commands || []).join('\n'); byId('scheduleHours').value = rule.intervalHours || 6;
     const tomorrow = new Date(serverNow.slice(0,10) + 'T00:00:00Z');
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    byId('scheduleAt').value = rule.startAt || rule.at || tomorrow.toISOString().slice(0,10) + 'T04:00';
+    [date.value,atTime.value] = (rule.startAt || rule.at || tomorrow.toISOString().slice(0,10) + 'T04:00').split('T');
+    validateField(date,true); validateField(atTime,true);
     clocks.replaceChildren(); (rule.times?.length ? rule.times : ['04:00']).forEach(clock);
     for (const cb of days.querySelectorAll('input')) cb.checked = (rule.weekdays || [1]).includes(Number(cb.value));
     setText('scheduleFeedback',''); setText('schedulePreviewHint',''); byId('schedulePreview').replaceChildren();
+    setText('schedulePreviewZone',byId('scheduleZone').textContent);
     dirty = false; dialog.showModal(); updateForm(); byId('scheduleName').focus();
   }
   byId('newSchedule').disabled = true;
   byId('newSchedule').onclick = byId('emptyNewSchedule').onclick = () => editor(null);
-  byId('addScheduleClock').onclick = () => { clock(''); dirty = true; updateForm(); clocks.lastElementChild.querySelector('input').focus(); };
+  addClock.onclick = () => { const input = clock(''); dirty = true; updateForm(); input.focus(); };
   for (const id of ['scheduleAction','scheduleRule']) byId(id).onclick = event => {
     const b = event.target.closest('button[value]'); if (!b) return;
     dirty = true; markMonitorSegment(id,b.value); updateForm();
   };
   form.addEventListener('input', e => {
     dirty = true;
+    const input = e.target;
+    if (input.matches('.schedule-time') && !e.isComposing) {
+      const draft = scheduleTimeDraft(input.value,e.data);
+      if (draft !== input.value) {
+        const caret = input.selectionStart, shift = draft.length - input.value.length;
+        input.value = draft;
+        const next = caret < 2 ? caret : caret + shift;
+        input.setSelectionRange(next,next);
+      }
+    }
+    if (input.getAttribute('aria-invalid') === 'true') validateField(input,false);
     if (e.target === empty && empty.checked) announce.checked = false;
     if (e.target === announce && announce.checked) empty.checked = false;
     updateForm();
   });
+  form.addEventListener('focusout', e => {
+    if (e.target.matches('.schedule-time,#scheduleDate') && !e.target.matches(':disabled')) validateField(e.target,true);
+  });
+  form.addEventListener('keydown', e => {
+    const input = e.target;
+    if (!input.matches('.schedule-time') || !['ArrowUp','ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const divider = input.value.indexOf(':'), hours = input.selectionStart <= (divider < 0 ? 2 : divider);
+    const value = stepScheduleTime(input.value,hours,e.key === 'ArrowUp' ? 1 : -1);
+    if (!value) return;
+    input.value = value; input.setSelectionRange(hours ? 0 : 3,hours ? 2 : 5);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
   form.addEventListener('change', () => { dirty = true; });
   guardEditor(dialog,byId('closeSchedule'),() => dirty,() => saving);
+  byId('cancelSchedule').onclick = () => byId('closeSchedule').click();
   dialog.addEventListener('close',() => { clearTimeout(timer); preview?.abort(); });
   form.onsubmit = async e => {
     e.preventDefault(); if (saving) return;
+    const invalid = [...form.querySelectorAll('.schedule-time,#scheduleDate')].filter(input => !input.matches(':disabled') && !validateField(input,true));
+    if (invalid.length) { invalid[0].focus(); return; }
+    if (!getRule()) { addClock.focus(); return; }
+    if (!form.reportValidity()) return;
     saving = true; byId('saveSchedule').disabled = true;
     const task = getSpec();
     try {
@@ -250,4 +347,4 @@ if (typeof document !== 'undefined') (() => {
   };
 })();
 
-if (typeof module !== 'undefined') module.exports = {scheduleDescription,scheduleRelative,scheduleSpec};
+if (typeof module !== 'undefined') module.exports = {scheduleDescription,scheduleRelative,scheduleSpec,scheduleTimeDraft,normalizeScheduleTime,normalizeScheduleDate,stepScheduleTime,scheduleZoneHint};

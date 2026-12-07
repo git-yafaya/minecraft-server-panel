@@ -475,8 +475,8 @@
     <button role="menuitem" type="button" value="copy">复制</button><button role="menuitem" type="button" value="delete" class="danger-text">删除</button>
   </div>
   <dialog id="scheduleEditor" aria-labelledby="scheduleEditorTitle" closedby="any">
-    <form id="scheduleForm" class="stack">
-      <div class="card-head"><h2 id="scheduleEditorTitle">新建任务</h2><button id="closeSchedule" type="button" class="ghost">关闭</button></div>
+    <form id="scheduleForm" class="stack" novalidate>
+      <div class="card-head"><h2 id="scheduleEditorTitle">新建任务</h2><button id="closeSchedule" type="button" class="ghost" aria-label="关闭任务编辑器" title="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
       <label>名称<input id="scheduleName" maxlength="80" placeholder="留空自动命名"></label>
       <fieldset><legend>任务类型</legend><div class="segments" id="scheduleAction" role="group" aria-label="任务类型">
         <button type="button" value="restart">重启</button><button type="button" value="backup">备份</button><button type="button" value="stop">停服</button><button type="button" value="start">开服</button><button type="button" value="command">执行指令</button>
@@ -486,15 +486,21 @@
         <button type="button" value="daily">每天</button><button type="button" value="weekly">每周</button><button type="button" value="interval">每隔 N 小时</button><button type="button" value="once">一次性</button>
       </div></fieldset>
       <fieldset id="scheduleDays" hidden><legend>星期</legend><div class="row"></div></fieldset>
-      <div class="stack" id="scheduleTimes"><div id="scheduleClocks" class="stack"></div><button id="addScheduleClock" type="button" class="ghost">添加时刻</button></div>
+      <fieldset id="scheduleTimes"><legend>执行时刻</legend>
+        <div class="row schedule-clock-list"><div id="scheduleClocks"></div><button id="addScheduleClock" type="button" aria-describedby="scheduleClocksError">+ 时刻</button></div>
+        <small id="scheduleClocksError" class="field-error" aria-live="polite"></small>
+      </fieldset>
       <label id="scheduleHoursLabel" hidden>间隔小时数<input id="scheduleHours" type="number" min="1" max="24" step="1"></label>
-      <label id="scheduleAtLabel" hidden><span>起始时刻</span><input id="scheduleAt" type="datetime-local"></label>
+      <fieldset id="scheduleAtLabel" hidden><legend>执行日期和时间</legend><div class="row schedule-date-fields">
+        <label>日期<input type="text" id="scheduleDate" placeholder="YYYY-MM-DD" autocomplete="off" spellcheck="false" aria-describedby="scheduleDateError" required><small id="scheduleDateError" class="field-error" aria-live="polite"></small></label>
+        <label>时刻<input type="text" id="scheduleTime" class="schedule-time" inputmode="numeric" placeholder="HH:MM" autocomplete="off" spellcheck="false" aria-describedby="scheduleTimeError" required><small id="scheduleTimeError" class="field-error" aria-live="polite"></small></label>
+      </div></fieldset>
       <label class="world-switch" id="scheduleEmptyOption"><span>仅空服时执行</span><input type="checkbox" id="scheduleEmptyOnly" role="switch"></label>
       <label id="scheduleWaitLabel" hidden>最多等待<mc-select id="scheduleWait" aria-label="最多等待"><option value="30m">30 分钟</option><option value="2h">2 小时</option><option value="next">一直等到下次触发</option></mc-select></label>
       <label class="world-switch" id="scheduleAnnounceOption"><span>提前公告</span><input type="checkbox" id="scheduleAnnounce" role="switch"></label>
       <label id="scheduleMessageLabel" hidden>公告文案（提前 5 分钟、1 分钟、10 秒）<input id="scheduleMessage" placeholder="服务器将在 {剩余} 后重启"></label>
-      <div><strong>接下来 3 次</strong><ol id="schedulePreview"></ol><small id="schedulePreviewHint" class="hint" role="status"></small></div>
-      <div class="rank-footer"><p id="scheduleFeedback" class="hint" role="status"></p><button id="saveSchedule" type="submit" class="primary">保存任务</button></div>
+      <div><div class="row"><strong>接下来 3 次</strong><small id="schedulePreviewZone" class="hint"></small></div><ol id="schedulePreview"></ol><small id="schedulePreviewHint" class="hint" role="status"></small></div>
+      <div class="rank-footer"><p id="scheduleFeedback" class="hint" role="status"></p><button id="cancelSchedule" type="button" class="secondary">取消</button><button id="saveSchedule" type="submit" class="primary">保存任务</button></div>
     </form>
   </dialog>
 </section>
