@@ -37,6 +37,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -58,6 +59,19 @@ func processRSS(pid string) *float64 {
 func mark(st os.FileInfo) fileMark {
 	s := st.Sys().(*syscall.Win32FileAttributeData)
 	return fileMark{uint64(s.CreationTime.Nanoseconds()), st.Size(), st.ModTime().UnixNano(), int64(s.FileAttributes)}
+}
+
+func statLogFile(f *os.File) (logCursor, time.Time, error) {
+	// NTFS 可能将旧的创建时间赋给同名新文件；从读取日志的句柄取得轮转后独立的文件 ID。
+	var info syscall.ByHandleFileInformation
+	err := syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &info)
+	runtime.KeepAlive(f)
+	if err != nil {
+		return logCursor{}, time.Time{}, &os.PathError{Op: "GetFileInformationByHandle", Path: f.Name(), Err: err}
+	}
+	id := uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow)
+	size := int64(info.FileSizeHigh)<<32 | int64(info.FileSizeLow)
+	return logCursor{id, size}, time.Unix(0, info.LastWriteTime.Nanoseconds()), nil
 }
 
 func tryFileLock(f *os.File) (bool, error) {

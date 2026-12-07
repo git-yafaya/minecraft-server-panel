@@ -6,7 +6,16 @@ import (
 	"errors"
 	"os"
 	"syscall"
+	"time"
 )
+
+func statLogFile(f *os.File) (logCursor, time.Time, error) {
+	st, err := f.Stat()
+	if err != nil {
+		return logCursor{}, time.Time{}, err
+	}
+	return logCursor{mark(st).inode, st.Size()}, st.ModTime(), nil
+}
 
 func tryFileLock(f *os.File) (bool, error) {
 	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)

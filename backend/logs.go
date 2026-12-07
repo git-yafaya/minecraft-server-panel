@@ -38,6 +38,7 @@ var terminalLog = regexp.MustCompile(`^\[(\d\d:\d\d:\d\d) (INFO|WARN)\]: (.*)$`)
 type consoleLine struct{ stamp, thread, level, logger, message string }
 
 func splitConsoleLine(line string) (consoleLine, bool) {
+	line = strings.TrimSuffix(line, "\r")
 	if m := serverLog.FindStringSubmatch(line); m != nil {
 		return consoleLine{m[1], m[2], m[3], m[4], m[5]}, true
 	}
@@ -147,7 +148,15 @@ type logCursor struct {
 	offset int64
 }
 
-func cursorFor(st os.FileInfo) logCursor { return logCursor{mark(st).inode, st.Size()} }
+func logCursorAt(path string) (logCursor, error) {
+	f, err := openInstanceLog(path)
+	if err != nil {
+		return logCursor{}, err
+	}
+	cursor, _, err := statLogFile(f)
+	return cursor, errors.Join(err, f.Close())
+}
+
 func openInstanceLog(path string) (*os.File, error) {
 	dir := filepath.Dir(path)
 	return adapterFile(filepath.Dir(dir), filepath.Join(filepath.Base(dir), filepath.Base(path)))
@@ -218,12 +227,11 @@ func (p *panel) logUpdate(cursor string, includeCollection bool) (object, error)
 	}
 	defer f.Close()
 	p.collection.view.RLock()
-	st, err := f.Stat()
+	pos, _, err := statLogFile(f)
 	if err != nil {
 		p.collection.view.RUnlock()
 		return nil, err
 	}
-	pos := cursorFor(st)
 	// 命令可能已经写出首行，但整段回执的归属仍未确认。保留游标供下一轮续读。
 	if pending := p.collection.active; pending != nil && pending.inode == pos.inode {
 		pos.offset = min(pos.offset, pending.offset)
@@ -322,11 +330,10 @@ func logEvents(path string, prev logCursor) (logCursor, []logEvent, error) {
 		return prev, nil, e
 	}
 	defer f.Close()
-	st, e := f.Stat()
+	pos, modified, e := statLogFile(f)
 	if e != nil {
 		return prev, nil, e
 	}
-	pos := cursorFor(st)
 	offset := int64(0)
 	if prev.inode == pos.inode && prev.offset <= pos.offset {
 		offset = prev.offset
@@ -336,7 +343,7 @@ func logEvents(path string, prev logCursor) (logCursor, []logEvent, error) {
 	}
 	var found []logEvent
 	e = completeLines(f, func(line string) {
-		if row, ok := parseEventAt(line, st.ModTime()); ok {
+		if row, ok := parseEventAt(line, modified); ok {
 			found = append(found, row)
 		}
 	})
@@ -415,7 +422,7 @@ func archivedEvents(path string, indexed map[string]logSignature, now time.Time)
 			if e != nil {
 				continue
 			}
-			sig := logSignature{cursorFor(st).inode, st.Size(), st.ModTime().UnixNano()}
+			sig := logSignature{mark(st).inode, st.Size(), st.ModTime().UnixNano()}
 			if indexed[file] != sig {
 				var batch []logEvent
 				e = scanLog(file, func(line string) bool {

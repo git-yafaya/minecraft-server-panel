@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -99,7 +98,7 @@ func (p *panel) schedule(ctx context.Context, name string, m *maintenancePlan) e
 	if e != nil {
 		return e
 	}
-	st, e := os.Stat(p.logPath())
+	cursor, e := logCursorAt(p.logPath())
 	if e != nil {
 		return e
 	}
@@ -128,7 +127,7 @@ func (p *panel) schedule(ctx context.Context, name string, m *maintenancePlan) e
 	go func() {
 		defer m.workers.Done()
 		defer stop()
-		if e := p.watchEmpty(ctx, m, folder, pid, id, cursorFor(st), 60*time.Second, 2*time.Second); e != nil {
+		if e := p.watchEmpty(ctx, m, folder, pid, id, cursor, 60*time.Second, 2*time.Second); e != nil {
 			m.update(ctx, id, "error", "空服计划未完成："+e.Error())
 		}
 	}()

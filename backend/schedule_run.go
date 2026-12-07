@@ -92,15 +92,11 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			if ready {
 				if pid == "" {
 					// 先从此进程的日志末端观察，避免旧会话的进服广播影响倒计时。
-					f, e := openInstanceLog(p.logPath())
+					observation.cursor, e = logCursorAt(p.logPath())
 					if e != nil {
 						return failed(e)
 					}
-					st, e := f.Stat()
-					if e = errors.Join(e, f.Close()); e != nil {
-						return failed(e)
-					}
-					pid, observation.cursor = holder, cursorFor(st)
+					pid = holder
 				}
 				ready, _, _, err = observation.ready(p, time.Minute, "执行计划任务")
 				if err != nil {

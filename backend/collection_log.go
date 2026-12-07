@@ -88,8 +88,7 @@ func (p *panel) sendConsoleCommand(raw string) error {
 	c.setProcess(p.control.Status().StartedAt)
 	var start logCursor
 	if f, err := openInstanceLog(p.logPath()); err == nil {
-		if st, err := f.Stat(); err == nil {
-			start = cursorFor(st)
+		if start, _, err = statLogFile(f); err == nil {
 			c.drain(cmd, f, start)
 		}
 		f.Close()
@@ -208,11 +207,10 @@ func (p *panel) queryMetrics(command string, started int64) tickMetrics {
 		return tickMetrics{}
 	}
 	defer f.Close()
-	st, err := f.Stat()
+	start, _, err := statLogFile(f)
 	if err != nil {
 		return tickMetrics{}
 	}
-	start := cursorFor(st)
 	c.drain(command, f, start)
 	owned := c.pending[command] == nil
 	if pending := c.pending[command]; pending != nil && pending.needBoundary {
@@ -229,11 +227,10 @@ func (p *panel) queryMetrics(command string, started int64) tickMetrics {
 				if owned {
 					delete(c.pending, command)
 				}
-				st, err = f.Stat()
+				start, _, err = statLogFile(f)
 				if err != nil {
 					return tickMetrics{}
 				}
-				start = cursorFor(st)
 			}
 		}
 	}

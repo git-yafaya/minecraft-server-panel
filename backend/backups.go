@@ -476,11 +476,10 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 	if pid != "" {
 		var joinCursor logCursor
 		if emptyPID != "" {
-			st, err := os.Stat(p.logPath())
-			if err != nil {
-				return err
+			joinCursor, e = logCursorAt(p.logPath())
+			if e != nil {
+				return e
 			}
-			joinCursor = cursorFor(st)
 		}
 		resume, e := p.holdChunky(name)
 		if e != nil {

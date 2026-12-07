@@ -159,12 +159,8 @@ func (p *panel) observeCrashExit(now time.Time) error {
 		if last := len(next.Notices) - 1; last >= 0 {
 			note.ID = next.Notices[last].ID + 1
 		}
-		if f, err := openInstanceLog(p.logPath()); err == nil {
-			if st, err := f.Stat(); err == nil {
-				pos := cursorFor(st)
-				note.File, note.Offset = strconv.FormatUint(pos.inode, 10), pos.offset
-			}
-			f.Close()
+		if pos, err := logCursorAt(p.logPath()); err == nil {
+			note.File, note.Offset = strconv.FormatUint(pos.inode, 10), pos.offset
 		}
 		// 控制台最多显示 400 行；取消倒计时也保留已经公布的原因。
 		next.Notices = append(slices.Clone(next.Notices[max(0, len(next.Notices)-399):]), note)

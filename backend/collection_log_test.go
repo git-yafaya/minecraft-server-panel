@@ -15,7 +15,8 @@ import (
 
 func capturedLines(t *testing.T, name string) []string {
 	t.Helper()
-	return strings.Split(strings.TrimSuffix(read(t, filepath.Join("testdata", name+".log")), "\n"), "\n")
+	data := read(t, filepath.Join("testdata", name+".log"))
+	return strings.Split(strings.TrimSuffix(strings.ReplaceAll(data, "\r\n", "\n"), "\n"), "\n")
 }
 
 func TestCollectionLogsFromPaperAndFabric(t *testing.T) {
@@ -195,32 +196,36 @@ func TestManualAndScheduledMetricsAwaitTheirOwnReceipts(t *testing.T) {
 }
 
 func TestMissingManualReceiptRecoversAtGameBoundary(t *testing.T) {
-	p, g := testPanel(t)
-	g.online = true
-	row := capturedLines(t, "paper-1.21.1-133-ticks")[0]
-	must(t, p.sendConsoleCommand("tps foo"))
-	p.collection.pending["tps"].sent = time.Now().Add(-2 * metricReplyWindow)
-	g.onSend = func(cmd string) error {
-		if id, ok := strings.CutPrefix(cmd, "data get storage mc_panel:metrics_"); ok {
-			return addLine(p.logPath(), row+"\n"+consoleInfo+"存储mc_panel:metrics_"+id+"含有以下内容：{}")
-		}
-		return addLine(p.logPath(), row)
-	}
-	for range 2 {
-		checkMetric(t, p.queryMetrics("tps", 1).tps, 20)
-	}
-	if len(g.sent) != 4 {
-		t.Fatal(g.sent)
-	}
-	got, err := p.logUpdate("", false)
-	must(t, err)
-	if !slices.Equal(got["lines"].([]string), []string{row}) {
-		t.Fatal(got)
-	}
-	got, err = p.logUpdate("", true)
-	must(t, err)
-	if !slices.Equal(got["collection"].([]int), []int{1, 2, 3}) {
-		t.Fatal(got)
+	for _, tc := range []struct{ name, cr string }{{"LF", ""}, {"CRLF", "\r"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, g := testPanel(t)
+			g.online = true
+			row := capturedLines(t, "paper-1.21.1-133-ticks")[0]
+			must(t, p.sendConsoleCommand("tps foo"))
+			p.collection.pending["tps"].sent = time.Now().Add(-2 * metricReplyWindow)
+			g.onSend = func(cmd string) error {
+				if id, ok := strings.CutPrefix(cmd, "data get storage mc_panel:metrics_"); ok {
+					return addLine(p.logPath(), row+tc.cr+"\n"+consoleInfo+"存储mc_panel:metrics_"+id+"含有以下内容：{}"+tc.cr)
+				}
+				return addLine(p.logPath(), row+tc.cr)
+			}
+			for range 2 {
+				checkMetric(t, p.queryMetrics("tps", 1).tps, 20)
+			}
+			if len(g.sent) != 4 {
+				t.Fatal(g.sent)
+			}
+			got, err := p.logUpdate("", false)
+			must(t, err)
+			if !slices.Equal(got["lines"].([]string), []string{row}) {
+				t.Fatal(got)
+			}
+			got, err = p.logUpdate("", true)
+			must(t, err)
+			if !slices.Equal(got["collection"].([]int), []int{1, 2, 3}) {
+				t.Fatal(got)
+			}
+		})
 	}
 }
 
@@ -252,18 +257,18 @@ func TestCollectionBackfillsVisibleLinesAcrossQuietLog(t *testing.T) {
 	prefix := strings.Join(older, "\n") + "\n"
 	automatic := strings.Repeat(row+"\n", hiddenCount)
 	put(t, p.logPath(), prefix+automatic)
-	st, err := os.Stat(p.logPath())
+	end, err := logCursorAt(p.logPath())
 	must(t, err)
 	lines := make([]collectionLine, hiddenCount)
 	for i := range lines {
 		lines[i] = collectionLine{int64(len(prefix) + i*(len(row)+1)), sha256.Sum256([]byte(row))}
 	}
-	must(t, p.markCollection(cursorFor(st), time.Now(), "tps", lines))
+	must(t, p.markCollection(end, time.Now(), "tps", lines))
 	g.onSend = func(string) error { return addLine(p.logPath(), row) }
 	checkMetric(t, p.queryMetrics("tps", 1).tps, 20)
 	must(t, addLine(p.logPath(), "new ordinary"))
 	want := append(slices.Clone(older[len(older)-399:]), "new ordinary")
-	for _, cursor := range []string{"", fmt.Sprintf("%d:0", cursorFor(st).inode)} {
+	for _, cursor := range []string{"", fmt.Sprintf("%d:0", end.inode)} {
 		page, err := p.logUpdate(cursor, false)
 		must(t, err)
 		if page["reset"] != true || !slices.Equal(page["lines"].([]string), want) {
