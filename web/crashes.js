@@ -14,7 +14,7 @@ function crashHash(id) {
 function crashDateLabel(at, now = new Date()) {
   const date = new Date(at), yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  const day = date.toDateString() === now.toDateString() ? '今天' : date.toDateString() === yesterday.toDateString() ? '昨天' : (date.getMonth()+1) + '月' + date.getDate() + '日';
+  const day = date.toDateString() === now.toDateString() ? '今天' : date.toDateString() === yesterday.toDateString() ? '昨天' : (date.getMonth()+1) + ' 月 ' + date.getDate() + ' 日';
   return day + ' ' + crashClock.format(date);
 }
 function setCrashTime(el, at) {
@@ -53,7 +53,7 @@ if (typeof document !== 'undefined') (() => {
     advice.textContent = c.advice;
     let action;
     if (c.kind === 'memory' && hasCapability('startup')) action = ['世界 → 启动内存','#world?section=heap'];
-    if (c.kind === 'port' && hasGenericProperties()) action = ['世界 → 服务器属性','#world?section=properties'];
+    if (c.kind === 'port' && hasGenericProperties()) action = ['世界 → 服务端属性','#world?section=properties'];
     const mods = c.mods || [];
     if (canBrowse && !mods.length && ['dependency','client'].includes(c.kind)) action = ['查看模组','#addons?kind=mods'];
     if (action) {
@@ -73,7 +73,7 @@ if (typeof document !== 'undefined') (() => {
     const rows = mods.map(mod => {
       const row = make('tr'), cell = make('td'), identity = make('div',undefined,'addon-name'), key = mod.jar || mod.id;
       const label = make('div',undefined,'addon-label'), name = modLink(key,mod.name || mod.id || key,canBrowse);
-      const version = make('td',mod.version || '—'), file = make('td',mod.jar || (canBrowse ? '核对中…' : '未提供模组清单'));
+      const version = make('td',mod.version || '—'), file = make('td',mod.jar || (canBrowse ? '核对中……' : '未提供模组清单'));
       const id = make('small',mod.id || '');
       label.append(name,id); identity.append(addonAvatar({name:name.textContent}),label);
       cell.append(identity); row.append(cell,version,file); body.append(row);
@@ -145,6 +145,7 @@ if (typeof document !== 'undefined') (() => {
     query.value = ''; searchFrom = 0;
     setText('crashMatches',''); raw.textContent = d.raw;
     byId('crashTruncated').hidden = !d.truncated;
+    setText('copyCrash', d.truncated ? '复制报告节选' : '复制完整报告');
     byId('crashOriginal').open = false;
     byId('crashDetail').hidden = false;
     byId('crashSummary').focus({preventScroll:true});
@@ -172,12 +173,12 @@ if (typeof document !== 'undefined') (() => {
     loading = request; current = null;
     byId('crashList').hidden = Boolean(id); byId('crashDetail').hidden = true;
     renderRows([]);
-    setText('crashStatus','正在读取报告…');
+    setText('crashStatus','正在读取报告……');
     try {
       const response = await panelRequest(id ? '/api/crashes/detail?' + new URLSearchParams({id}) : '/api/crashes',{signal:request.signal});
       const data = await response.json();
       if (request.signal.aborted) return;
-      if (!response.ok) throw Error(data.error || '无法读取报告');
+      if (!response.ok) throw Error(data.error || '无法读取报告，请刷新后重试。');
       setText('crashStatus','');
       if (id) renderDetail(data,request.signal);
       else { renderRows(data.reports,returnId); if (!data.reports.length) setText('crashStatus','暂无崩溃报告'); }
@@ -199,14 +200,15 @@ if (typeof document !== 'undefined') (() => {
   query.onkeydown = event => { if (event.key === 'Enter') findText(); };
   byId('crashNext').onclick = findText;
   byId('copyCrash').onclick = async () => {
-    try { await navigator.clipboard.writeText(current.raw); notice('已复制报告原文'); }
+    const report = current;
+    try { await navigator.clipboard.writeText(report.raw); notice(report.truncated ? '已复制报告节选' : '已复制完整报告'); }
     catch { notice('无法复制，请下载报告',true); }
   };
   byId('downloadCrash').onclick = async () => {
     const report = current;
     try {
       const res = await panelRequest('/api/crashes/download?' + new URLSearchParams({id:report.id}));
-      if (!res.ok) throw Error('无法下载报告');
+      if (!res.ok) throw Error('无法下载报告，请重新打开报告后重试。');
       const url = URL.createObjectURL(await res.blob()), a = make('a');
       a.href = url; a.download = 'crash-' + report.at + (report.truncated ? '.excerpt.txt' : '.txt'); a.click();
       setTimeout(() => URL.revokeObjectURL(url),1000);

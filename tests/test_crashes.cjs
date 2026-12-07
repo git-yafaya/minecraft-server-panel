@@ -16,7 +16,7 @@ test('相对日期按本地日历跨年，保留两位时分', () => {
   const now = new Date(2026,0,1,0,3);
   assert.equal(crashDateLabel(now,now),'今天 00:03');
   assert.equal(crashDateLabel(new Date(2025,11,31,23,8),now),'昨天 23:08');
-  assert.equal(crashDateLabel(new Date(2025,11,30,7,1),now),'12月30日 07:01');
+  assert.equal(crashDateLabel(new Date(2025,11,30,7,1),now),'12 月 30 日 07:01');
 });
 
 test('异常名称和消息分别保留 Java 异常、JVM 信号和消息中的冒号', () => {

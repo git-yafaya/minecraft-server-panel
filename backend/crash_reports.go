@@ -15,7 +15,7 @@ import (
 
 const crashReadLimit = 5 << 20
 const crashEdge = 1 << 20
-const crashGap = "\n\n…… 原文件超过 5 MiB，中段已省略，仅保留首尾各 1 MiB ……\n\n"
+const crashGap = "\n\n……原文件超过 5 MiB，中段已省略，仅保留首尾各 1 MiB……\n\n"
 
 type crashReport struct {
 	ID      string `json:"id"`
@@ -276,7 +276,7 @@ func (p *panel) serveCrashes(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) {
-		panelError(w, 404, "报告不存在或不是实例中的普通文件")
+		panelError(w, 404, "报告不存在或不是服务端中的普通文件")
 	} else {
 		panelError(w, checkInput(err), err.Error())
 	}

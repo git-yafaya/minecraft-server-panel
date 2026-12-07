@@ -141,7 +141,7 @@ func archivedReport(path string) (object, error) {
 	}
 	i := slices.Index(header, "ticktime")
 	if i < 0 {
-		return nil, errors.New("游戏采样缺少 ticktime 列")
+		return nil, errors.New("采样报告缺少 ticktime 列，请核对服务端生成的报告。")
 	}
 	peak := -1.0
 	usable := true
@@ -190,7 +190,7 @@ func (run *profileRun) observe(line string) error {
 		case strings.HasPrefix(msg, "Stopped performance profiling after ") && run.at > 0:
 			run.end = at
 		case strings.Contains(strings.ToLower(msg), "profiling") && strings.Contains(strings.ToLower(msg), "already"):
-			return errors.New("游戏服已有性能采样正在运行")
+			return errors.New("服务端已有性能采样正在运行")
 		}
 	} else if run.end != 0 {
 		if match := reportName.FindStringSubmatch(msg); match != nil {
@@ -209,9 +209,9 @@ func (p *panel) captureProfile(name string) error {
 		return e
 	}
 	if !validPID(pid) {
-		return errors.New("请在游戏服正常运行时采样")
+		return errors.New("请在服务端正常运行时采样")
 	}
-	p.setProgress("正在采集 10 秒游戏线程计时")
+	p.setProgress("正在采样游戏线程，耗时 10 秒")
 	f, e := logTail(p.logPath())
 	if e != nil {
 		return e

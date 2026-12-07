@@ -3,7 +3,7 @@
 const trendMetrics = {
   tps: {label:'TPS', unit:'TPS', divisor:1, digits:1, step:5, baseline:20},
   mspt: {label:'每 tick 用时', unit:'ms', divisor:1, digits:1, step:10, baseline:50},
-  rssMiB: {label:'常驻内存', unit:'GiB', divisor:1024, digits:2, step:1, baseline:1}
+  rssMiB: {label:'内存占用', unit:'GiB', divisor:1024, digits:2, step:1, baseline:1}
 };
 const trendClock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
 const trendDate = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
@@ -23,7 +23,7 @@ function nearestSample(rows, at) {
 
 function makeNetworkSeries(box, rows, key, data, selectTime) {
   const latency = key === 'ms';
-  const label = latency ? '玩家延迟' : '服务器 TPS';
+  const label = latency ? '玩家延迟' : '服务端 TPS';
   const section = make('div', undefined, 'drop-series ' + key);
   const head = make('div', undefined, 'drop-series-head'), value = make('span');
   head.append(make('strong', label), value);
@@ -125,7 +125,7 @@ function drawNetworkChart(box, data) {
 async function loadDisconnectChart(box, at, name) {
   if (box.dataset.state) return;
   box.dataset.state = 'loading';
-  box.textContent = '正在读取掉线前的采样…';
+  box.textContent = '正在读取掉线前的采样……';
   try {
     const response = await panelRequest('/api/disconnect?' + new URLSearchParams({at, name}));
     if (response.status === 404) {
@@ -162,7 +162,7 @@ async function updatePlayerHistory() {
     networkChartKey = null;
     networkPaused = false;
     networkChart.hidden = true;
-    networkStatus.textContent = '正在读取玩家采样…';
+    networkStatus.textContent = '正在读取玩家采样……';
     networkStatus.title = '';
   }
   if (networkPaused) return;
@@ -185,7 +185,7 @@ async function updatePlayerHistory() {
       putMonitorText(networkStatus, '已断开，重连后更新');
       networkStatus.title = '断开于 ' + trendDate.format(data.closedAt);
     } else if (!last || data.end - last.at > data.interval * 2000) {
-      putMonitorText(networkStatus, '等待新的玩家采样…');
+      putMonitorText(networkStatus, '等待新的玩家采样……');
       networkStatus.title = last ? '末次采样于 ' + trendDate.format(last.at) : '';
     } else {
       putMonitorText(networkStatus, '每 ' + data.interval + ' 秒更新');
@@ -271,14 +271,14 @@ function drawTrend() {
   const display = n => metricNumber(n, metric.digits) + ' ' + metric.unit;
   const guide = key === 'tps' ? '目标 20 · 提醒 18 · 警戒 15 TPS' : key === 'mspt' ? '警戒 50 ms' : '';
   setText('trendGuide', guide);
-  let stats = !trendData ? trendError || '正在读取采样…' : valid.length ?
+  let stats = !trendData ? trendError || '正在读取采样……' : valid.length ?
     '最低 ' + display(Math.min(...valid)) + ' · 最高 ' + display(Math.max(...valid)) + ' · ' + valid.length + ' 个样本' :
-    '所选时段暂无' + metric.label + '读数';
+    '所选时段暂无' + (key === 'tps' ? ' TPS ' : metric.label) + '读数';
   const beforeSampling = event && !rows.length && trendData.firstSampleAt > trendData.end;
   if (beforeSampling) stats = '告警时尚无采样';
   byId('trendStats').title = beforeSampling ? '最早的采样在 ' + trendDate.format(trendData.firstSampleAt) : '';
   setText('trendStats', stats);
-  chart.setAttribute('aria-label', metric.label + '趋势，' + stats);
+  chart.setAttribute('aria-label', metric.label + (key === 'tps' ? ' 趋势，' : '趋势，') + stats);
   chart.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
   const left = 36, right = width - 12, top = 16, bottom = height - 28;
   const ceiling = Math.ceil(Math.max(metric.baseline, ...valid) / metric.step) * metric.step;
@@ -371,6 +371,10 @@ function drawIncidentLog(center = false) {
 }
 
 let selectedProfile = '', drawnProfile;
+function drawEmptyProfileHint(focused) {
+  const next = !focused && !byId('profileServer').disabled ? '，可点「采样 10 秒」记录当前状态' : '';
+  putMonitorText(byId('profileHint'), focused ? '此次告警没有游戏线程采样' : '所选时段无游戏线程采样' + next);
+}
 function drawProfiles(reports, focused) {
   const select = byId('profileSelect'), hint = byId('profileHint');
   byId('profileServer').hidden = focused;
@@ -378,7 +382,7 @@ function drawProfiles(reports, focused) {
   byId('profileReport').hidden = !reports.length;
   if (!reports.length) {
     drawnProfile = null;
-    putMonitorText(hint, focused ? '告警时没有线程采样' : '此时段没有线程采样');
+    drawEmptyProfileHint(focused);
     return;
   }
   const choices = JSON.stringify(reports.map(item => [item.at, item.world]));
@@ -443,12 +447,12 @@ async function updateMonitorView() {
     trendUrl = url; selectedAt = null; trendData = null; trendError = '';
     selectedProfile = '';
     drawProfiles([], focused);
-    byId('profileHint').textContent = '正在读取诊断记录…';
+    byId('profileHint').textContent = '正在读取诊断记录……';
     byId('trendTitle').textContent = focused ? '卡顿详情' : '性能趋势';
     if (focused || wasIncident) byId('trendTitle').focus({preventScroll:true});
     byId('incidentBack').hidden = byId('incidentSummary').hidden = byId('incidentLogs').hidden = !focused;
     byId('incidentSummary').textContent = '';
-    byId('incidentLogSource').textContent = '正在定位原始日志…';
+    byId('incidentLogSource').textContent = '正在定位原始日志……';
     byId('incidentLines').hidden = byId('expandLog').hidden = true;
     byId('expandLog').setAttribute('aria-expanded', 'false');
     const back = new URLSearchParams(params);

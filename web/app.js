@@ -317,9 +317,14 @@ function paintWorldControls() {
   paintCommandControls();
   paintWorldViews();
   const diagnose = byId('profileServer');
+  const canSample = connected && panelData && hasCapability('profile') && panelData.game.online &&
+    managed(panelData.game) && !panelData.world.busy && !pendingWorld;
+  if (diagnose.disabled !== !canSample) {
+    diagnose.disabled = !canSample;
+    if (trendData && !trendData.profiles?.length) drawEmptyProfileHint(diagnose.hidden);
+  }
   if (!connected || !panelData) {
     for (const button of powerButtons) button.disabled = true;
-    diagnose.disabled = true;
     return;
   }
   const {game, world} = panelData;
@@ -339,7 +344,6 @@ function paintWorldControls() {
   const steady = !world.busy && ((game.online && ['服务端已启动','服务端进程已启动，可在控制台查看加载进度'].includes(world.progress)) ||
     (!game.processActive && world.progress === '服务端已停服'));
   setText('worldProgress', steady ? '' : world.progress || '');
-  diagnose.disabled = Boolean(!hasCapability('profile') || !game.online || !managed(game) || world.busy || pendingWorld);
 }
 async function submitWorld(body, button, feedback, perform = postAction) {
   if (pendingWorld || !connected || button.matches(':disabled') || body.current !== panelData?.world.name) return false;

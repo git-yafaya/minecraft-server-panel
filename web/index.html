@@ -531,8 +531,8 @@
       </section>
       <section class="card stack" id="crashException" hidden><h3>异常</h3><div id="crashExceptionHead"><strong id="crashExceptionName"></strong><p id="crashExceptionMessage"></p></div><pre id="crashFrames"></pre><details id="crashMoreFrames"><summary></summary><pre></pre></details></section>
       <details class="card" id="crashOriginal"><summary>原文</summary><div class="stack">
-        <p id="crashTruncated" class="hint" hidden>报告超过 5 MiB，显示并导出开头和结尾各 1 MiB。</p>
-        <div class="row crash-search"><label>搜索原文<input id="crashQuery" type="search"></label><button type="button" id="crashNext">下一个</button><span id="crashMatches" role="status"></span><div class="row crash-export"><button type="button" id="copyCrash">复制全部</button><button type="button" id="downloadCrash">下载</button></div></div>
+        <p id="crashTruncated" class="hint" hidden>显示和导出仅含首尾各 1 MiB，原报告超过 5 MiB。</p>
+        <div class="row crash-search"><label>搜索原文<input id="crashQuery" type="search"></label><button type="button" id="crashNext">下一处</button><span id="crashMatches" role="status"></span><div class="row crash-export"><button type="button" id="copyCrash">复制完整报告</button><button type="button" id="downloadCrash">下载</button></div></div>
         <pre id="crashRaw" tabindex="0" aria-label="报告原文"></pre>
       </div></details>
     </section><p id="crashStatus" class="hint" role="status"></p>
@@ -551,11 +551,11 @@
     <div class="segments trend-metrics" id="trendMetrics" role="group" aria-label="趋势指标">
       <button type="button" value="tps" aria-pressed="true" data-edition="java">TPS</button>
       <button type="button" value="mspt" aria-pressed="false" data-edition="java">每 tick 用时</button>
-      <button type="button" value="rssMiB" aria-pressed="false">常驻内存</button>
+      <button type="button" value="rssMiB" aria-pressed="false">内存占用</button>
     </div>
     <figure class="trend-plot">
-      <svg id="trendChart" role="img" aria-label="服务器性能趋势" aria-describedby="trendStats trendGuide"></svg>
-      <figcaption><span id="trendStats">正在读取采样…</span><span id="trendGuide"></span></figcaption>
+      <svg id="trendChart" role="img" aria-label="服务端性能趋势" aria-describedby="trendStats trendGuide"></svg>
+      <figcaption><span id="trendStats">正在读取采样……</span><span id="trendGuide"></span></figcaption>
     </figure>
     <div class="sample-controls" id="sampleRow">
       <div class="sample-row"><label for="trendPoint">查看采样</label><output id="trendReading" for="trendPoint">—</output></div>
@@ -582,7 +582,7 @@
     <div class="row profile-choice" id="profileChoice" hidden><label for="profileSelect">查看采样</label><mc-select id="profileSelect" aria-label="查看诊断采样"></mc-select></div>
     <div id="profileReport" class="stack" hidden>
       <p id="profileStats"></p><p class="hint" id="profileTiming"></p>
-      <table class="monitor-table"><caption>游戏线程耗时环节</caption><thead><tr><th scope="col">计时路径</th><th scope="col" class="numeric">占 tick 工作时间</th></tr></thead><tbody id="profileRows"></tbody></table>
+      <table class="monitor-table"><caption>游戏线程耗时分布</caption><thead><tr><th scope="col">耗时环节</th><th scope="col" class="numeric">占 tick 工作时间</th></tr></thead><tbody id="profileRows"></tbody></table>
     </div>
   </section>
 </section>
