@@ -66,7 +66,7 @@ func TestOfficialRangeResumeAndCancel(t *testing.T) {
 	var arrived atomic.Int32
 	allRanges := make(chan struct{})
 	mockOfficialTransfer(t, func(req *http.Request) (*http.Response, error) {
-		if req.UserAgent() != "mc-panel/0.6.0" {
+		if req.UserAgent() != "mc-panel/"+panelVersion {
 			t.Errorf("UA %q", req.UserAgent())
 		}
 		if phase.Load() == 1 {

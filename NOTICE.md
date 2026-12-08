@@ -1,5 +1,28 @@
 # 更新公告
 
+## v0.7.0（2026-12-08）
+
+### 新功能
+
+- **Linux 版**：新增 Linux x64 和 ARM64 安装包，可在 Linux 电脑或云服务器上运行面板。
+- **Java 管理**：Windows 和 Linux 版也能识别本机已有的 Java，缺少时可下载。Windows 版还能找到 Minecraft 官方启动器自带的 Java。用启动脚本开服时，脚本中的 `java` 使用所选版本，无需加入系统 PATH。在「设置 → 服务端资料 → Java」中查看或更换。
+- **属性对照**：「世界 → 服务端属性」中的每项设置同时显示中文名和原始键名，方便对照游戏文档。
+
+### 修复
+
+- 修复中文 Windows 上控制台和日志中的中文显示为乱码的问题。
+- 修复找不到 Java 或 Java 意外退出后，启动脚本停在「按任意键继续」时，面板一直显示「开服中」的问题。
+- 修复服务端目录位于软链接路径下（如链接到外置硬盘）时，启动失败后仍显示「开服中」的问题。
+- 修复 Windows 上 TPS 和平均 tick 用时有时读取失败的问题。
+
+### 升级说明
+
+- 全新安装：在 [Releases](https://github.com/git-yafaya/minecraft-server-panel/releases) 下载对应系统的安装包。macOS 选 `MC-Server-Panel-macOS-arm64.zip`，Windows 选 `MC-Server-Panel-Windows-amd64.zip`，Linux 按处理器选 `MC-Server-Panel-Linux-amd64.zip` 或 `MC-Server-Panel-Linux-arm64.zip`。
+- 从旧版升级：先退出旧版面板（macOS 双击「退出面板.command」，Windows 在启动窗口按 Ctrl+C），再启动新版。已接入的服务端、备份、计划任务和历史记录都会保留。
+- Linux：解压后在终端运行 `./MC-Server-Panel/start-panel.sh`，按 Ctrl+C 退出。在云服务器上使用时，按包内「使用说明.md」通过 SSH 访问面板。
+
+*注：* macOS 版适用于搭载 Apple Silicon、运行 macOS 13.0 或更高版本的 Mac。Linux 版需要 glibc 2.34 或更高版本（如 Ubuntu 22.04、Debian 12 及以上）。Windows 和 Linux 版未经实机验证，暂不支持新建服务端。
+
 ## v0.6.0（2026-12-07）
 
 首个公开版本。

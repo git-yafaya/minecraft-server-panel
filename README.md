@@ -10,7 +10,7 @@
 
 [![版本](https://img.shields.io/github/v/release/git-yafaya/minecraft-server-panel?color=2F7A4F)](https://github.com/git-yafaya/minecraft-server-panel/releases)
 [![许可证](https://img.shields.io/badge/license-MIT-2F7A4F)](LICENSE)
-[![平台](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-1B1E1C)](#运行环境)
+[![平台](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-1B1E1C)](#运行环境)
 
 <img src="docs/images/overview.png" width="860" alt="概览页：运行中的服务端、性能指标和在线玩家">
 
@@ -37,7 +37,7 @@
 
 - 搭载 Apple Silicon、运行 macOS 13.0 或更高版本的 Mac。
 - 面板优先使用本机兼容的 Java，缺少时可下载。创建需要 Java 8 的旧版服务端前，请先安装 ARM64 Java 8。
-- Windows 10 或更高版本（64 位）可使用 Windows 版。Windows 版未经实机验证，不支持新建服务端和 Java 管理。
+- Windows 10 或更高版本（64 位）可使用 Windows 版。Linux 版支持 x64 和 ARM64，需要 glibc 2.34 或更高版本（如 Ubuntu 22.04、Debian 12 及以上）。这两个版本未经实机验证，不支持新建服务端。
 
 ## 快速开始
 
@@ -48,7 +48,11 @@
 
 关闭浏览器不会停止服务端。要退出面板，双击「退出面板.command」。
 
-Windows：下载 `MC-Server-Panel-Windows-amd64.zip`，解压后双击「start-panel.cmd」，用法见包内的「使用说明.md」。
+Windows：下载 `MC-Server-Panel-Windows-amd64.zip`，解压后双击「start-panel.cmd」。
+
+Linux：按处理器下载 `MC-Server-Panel-Linux-amd64.zip` 或 `MC-Server-Panel-Linux-arm64.zip`，解压后在终端运行 `./MC-Server-Panel/start-panel.sh`。在云服务器上使用时，通过 SSH 端口转发访问面板。
+
+Windows 和 Linux 的详细用法见包内的「使用说明.md」。
 
 ### 从源码运行
 
@@ -66,8 +70,8 @@ CGO_ENABLED=1 go build -o .build/mc-panel ./backend
 | 项目 | 说明 |
 | --- | --- |
 | `-port` | 从源码运行时的面板端口，默认 `8765`。 |
-| `MC_PANEL_PORT` | 双击「启动面板.command」时的面板端口，默认 `8765`。 |
-| `MC_PANEL_HOME` | 面板数据目录，默认 `~/Library/Application Support/MC Server Panel`。 |
+| `MC_PANEL_PORT` | 用启动器（如「启动面板.command」）启动时的面板端口，默认 `8765`。 |
+| `MC_PANEL_HOME` | 面板数据目录。macOS 默认 `~/Library/Application Support/MC Server Panel`，Windows 默认 `%LOCALAPPDATA%\MC Server Panel`，Linux 默认 `~/.config/mc-panel`。 |
 
 服务端目录下的 `.mc-panel/` 保存接入资料，默认也存放该服务端的备份。计划任务、历史记录和 Java 选择保存在面板数据目录。
 

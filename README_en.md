@@ -10,7 +10,7 @@ A local web panel for creating, running and managing Minecraft servers on a Mac.
 
 [![Version](https://img.shields.io/github/v/release/git-yafaya/minecraft-server-panel?color=2F7A4F)](https://github.com/git-yafaya/minecraft-server-panel/releases)
 [![License](https://img.shields.io/badge/license-MIT-2F7A4F)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-1B1E1C)](#requirements)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-1B1E1C)](#requirements)
 
 <img src="docs/images/overview.png" width="860" alt="Overview page: a running server with performance metrics and online players">
 
@@ -39,7 +39,7 @@ The panel interface is in Simplified Chinese.
 
 - A Mac with Apple Silicon running macOS 13.0 or later.
 - The panel uses a compatible local Java runtime when available and can download one if needed. To create an older server that requires Java 8, install an ARM64 Java 8 runtime first.
-- Windows 10 or later (64-bit) can use the Windows package. It has not been tested on real hardware and does not support creating servers or managing Java.
+- Windows 10 or later (64-bit) can use the Windows package. The Linux packages support x64 and ARM64 and require glibc 2.34 or later (for example Ubuntu 22.04 or Debian 12 and newer). Neither has been tested on real hardware, and neither supports creating servers.
 
 ## Quick start
 
@@ -50,7 +50,11 @@ The panel interface is in Simplified Chinese.
 
 Closing the browser does not stop the server. To quit the panel, double-click `退出面板.command` (Quit Panel).
 
-On Windows, download `MC-Server-Panel-Windows-amd64.zip`, unzip it and double-click `start-panel.cmd`. See `使用说明.md` in the package for details.
+On Windows, download `MC-Server-Panel-Windows-amd64.zip`, unzip it and double-click `start-panel.cmd`.
+
+On Linux, download `MC-Server-Panel-Linux-amd64.zip` or `MC-Server-Panel-Linux-arm64.zip` for your processor, unzip it and run `./MC-Server-Panel/start-panel.sh` in a terminal. On a cloud server, reach the panel through SSH port forwarding.
+
+For Windows and Linux details, see `使用说明.md` in the package.
 
 ### Run from source
 
@@ -68,8 +72,8 @@ The panel runs at `http://127.0.0.1:8765` and only accepts connections from the 
 | Item | Description |
 | --- | --- |
 | `-port` | Panel port when running from source. Default: `8765`. |
-| `MC_PANEL_PORT` | Panel port when starting with `启动面板.command`. Default: `8765`. |
-| `MC_PANEL_HOME` | Panel data folder. Default: `~/Library/Application Support/MC Server Panel`. |
+| `MC_PANEL_PORT` | Panel port when starting with a launcher such as `启动面板.command`. Default: `8765`. |
+| `MC_PANEL_HOME` | Panel data folder. Defaults: `~/Library/Application Support/MC Server Panel` on macOS, `%LOCALAPPDATA%\MC Server Panel` on Windows and `~/.config/mc-panel` on Linux. |
 
 Each server's `.mc-panel/` folder holds its profile and, by default, its world backups. The panel data folder stores schedules, history and per-server Java selections.
 
