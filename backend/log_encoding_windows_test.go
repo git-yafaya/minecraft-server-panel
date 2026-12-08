@@ -30,11 +30,10 @@ func TestWindowsPaperPipeProbeCachedPerLaunch(t *testing.T) {
 	bin := filepath.Join(root, "java.exe")
 	exe, err := os.Executable()
 	must(t, err)
-	if err = os.Link(exe, bin); err != nil {
-		data, err := os.ReadFile(exe)
-		must(t, err)
-		must(t, os.WriteFile(bin, data, 0700))
-	}
+	// Windows 不允许删除运行中程序的硬链接，复制一份才能让 TempDir 清理成功。
+	data, err := os.ReadFile(exe)
+	must(t, err)
+	must(t, os.WriteFile(bin, data, 0700))
 	journal := filepath.Join(root, "args")
 	t.Setenv("MC_PANEL_TEST_CHARSET_PROBE", journal)
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
