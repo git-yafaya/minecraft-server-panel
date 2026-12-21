@@ -2,7 +2,8 @@
 <html lang="zh-CN" data-binding="pending" data-session="loading">
 <head><script>window.MOCK_THEME="light";// 截图用假数据：拦截面板的 /api 请求，按场景返回固定数据。
 (function () {
-  const scene = (location.hash.match(/^#scene-([a-z-]+)/) || [])[1] || 'running';
+  const scene = new URLSearchParams(location.search).get('scene') || (location.hash.match(/^#scene-([a-z-]+)/) || [])[1] || 'running';
+  if (new URLSearchParams(location.search).get('theme')) window.MOCK_THEME = new URLSearchParams(location.search).get('theme');
   if (location.hash.startsWith('#scene-')) history.replaceState(null, '', location.pathname + '#overview');
   try { localStorage.setItem('mc-panel-theme', window.MOCK_THEME || 'light'); } catch {}
   const now = Date.now();
