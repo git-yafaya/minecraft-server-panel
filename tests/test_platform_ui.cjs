@@ -206,26 +206,26 @@ test('诊断图不把停服占位当读数，少量样本按实际首尾绘制�
   const paint = samples => {
     ctx.readings = samples; run('trendData = {samples:readings,interval:15,start:0,end:3600000}; drawTrend()');
   };
-  for (const samples of [[],[{at:1000,tps:null}]]) {
+  for (const [samples,message] of [[[],'这段时间服务端没有运行，没有性能记录。'],[[{at:1000,tps:null}],'这段时间没有 TPS 读数。']]) {
     paint(samples);
-    assert.equal(byId('trendEmpty').textContent,'所选时段没有记录');
-    for (const id of ['trendPlot','sampleRow','trendStatus']) assert.equal(byId(id).hidden,true,id);
+    assert.equal(byId('trendEmpty').textContent,message);
+    assert.equal(byId('trendPlot').hidden,true);
   }
   paint([{at:1000,tps:null},{at:20000,tps:20}]);
   assert.equal(byId('trendPlot').hidden,false); assert.equal(byId('trendEmpty').hidden,true);
-  assert.match(byId('trendStats').textContent,/1 个样本 · 实际覆盖 0 秒/);
+  assert.match(byId('trendStats').textContent,/只覆盖了 0 秒/); assert.equal(byId('trendStats').title,'1 个样本');
   assert.equal(run('trendScale.x(20000)'),162);
   paint([{at:1000,tps:null},{at:20000,tps:18},{at:35000,tps:null},{at:54000,tps:20},{at:70000,tps:null}]);
-  assert.match(byId('trendStats').textContent,/2 个样本 · 实际覆盖 34 秒/);
+  assert.match(byId('trendStats').textContent,/只覆盖了 34 秒/); assert.equal(byId('trendStats').title,'2 个样本');
   assert.equal(run('trendScale.x(20000)'),36); assert.equal(run('trendScale.x(54000)'),288);
   assert.ok(!run("trendTrace.getAttribute('d')").includes('L'));
   run('trackSample(36)'); assert.equal(run('selectedAt'),20000);
   run('selectSample(1)'); assert.match(byId('trendReading').textContent,/无读数/);
   run('trackSample(288)'); assert.equal(run('selectedAt'),null);
   paint(Array.from({length:5},(_,i) => ({at:20000+i*15000,tps:20})));
-  assert.match(byId('trendStats').textContent,/5 个样本 · 实际覆盖 60 秒/);
+  assert.match(byId('trendStats').textContent,/只覆盖了 60 秒/);
   paint(Array.from({length:6},(_,i) => ({at:20000+i*15000,tps:20})));
-  assert.doesNotMatch(byId('trendStats').textContent,/实际覆盖/);
+  assert.doesNotMatch(byId('trendStats').textContent,/只覆盖/);
   assert.equal(run('trendScale.first'),0); assert.equal(run('trendScale.last'),3600000);
 });
 
@@ -251,7 +251,7 @@ test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的�
     load('addons','workspace','world');
     ctx.showView = () => {}; // 本用例检查绑定更新，随后分别进入扩展和文件列表。
     ctx.applyProfile({edition:'java',capabilities:caps});
-    for (const id of ['worldRules','worldChunky','permissions','newRank','profileCard','joinCheck']) {
+    for (const id of ['worldRules','worldChunky','permissions','newRank','profileCard']) {
       assert.equal(byId(id).hasAttribute('data-unavailable'),true,id);
     }
     for (const id of ['lists','addonsNav','playersNav','propertyPanel','#backups']) {
@@ -343,7 +343,7 @@ test('两个裸服的白名单、OP、玩家/IP 封禁使用 Java 名单入口�
   }
 });
 
-test('计划的未来操作按能力筛选，立即执行还核对受管进程，原任务的空服条件不会丢失', async () => {
+test('定时任务按能力筛选操作，立即执行核对受管进程，原任务的等空服条件不会丢失', async () => {
   const {ctx,data,caps,load,byId} = page('fabric');
   let action = 'backup';
   ctx.monitorSegmentValue = () => action;
@@ -360,9 +360,9 @@ test('计划的未来操作按能力筛选，立即执行还核对受管进程�
   await refresh();
   assert.equal(backup.hidden,false); assert.equal(backup.disabled,false);
   assert.equal(byId('saveSchedule').disabled,false); assert.equal(byId('scheduleEmptyOption').hidden,false);
-  const more = byId('scheduleRows').children[0].cells.at(-1).firstElementChild;
+  const more = byId('scheduleRows').children[0].children.at(-1);
   const runNow = byId('scheduleMenu').querySelector('[value=run]');
-  more.onclick(); assert.equal(runNow.disabled,true);
+  more.onclick(); assert.equal(runNow.disabled,true); assert.match(runNow.title,/开服后/);
   data.game.online = data.game.processActive = true;
   more.onclick(); assert.equal(runNow.disabled,false);
   data.game.managed = false;
@@ -377,72 +377,117 @@ test('计划的未来操作按能力筛选，立即执行还核对受管进程�
   await refresh(); assert.equal(byId('scheduleEmptyOption').hidden,true); assert.equal(byId('saveSchedule').disabled,false);
 });
 
-test('备份页保留独立恢复按钮和空服备份，空服维护入口属于计划页', () => {
+test('列表行写清执行条件，已结束的一次性任务单独分组，立即执行影响玩家时先确认', async () => {
   const {ctx,data,load,byId} = page('paper');
-  load('world');
+  ctx.monitorSegmentValue = () => 'daily';
+  load('world','schedules');
+  byId('workspace').dataset.view = 'schedules';
+  const tasks = [
+    {id:'b',name:'每日备份',enabled:true,action:'backup',rule:{type:'daily',times:['04:00']},emptyOnly:true,emptyWait:'30m',
+      nextAt:'2026-12-08T04:00:00Z',last:{status:'skipped',at:'2026-12-07T04:30:00Z',message:'一直有玩家在线'}},
+    {id:'r',name:'周末重启',enabled:true,action:'restart',rule:{type:'weekly',times:['05:00'],weekdays:[6,0]},
+      announcements:[{seconds:300,message:'x'}],nextAt:'2026-12-12T05:00:00Z'},
+    {id:'o',name:'等空服时备份',enabled:false,action:'backup',rule:{type:'once',at:'2026-12-07T08:00'},emptyOnly:true,emptyWait:'24h',
+      last:{status:'success',at:'2026-12-07T08:03:00Z',message:'当前存档已备份'}}
+  ];
+  const requests = [];
+  ctx.panelRequest = async (url,options) => {
+    if (options?.body) requests.push(JSON.parse(options.body));
+    return {ok:true,json:async () => ({now:'2026-12-07T09:00:00Z',timezone:'UTC',tasks})};
+  };
+  const confirms = [];
+  ctx.confirmAction = async (title,message,accept,options = {}) => { confirms.push([title,accept,Boolean(options.danger)]); return true; };
+  ctx.notice = () => {};
+  await ctx.window.updateScheduleView();
+  const [first,second] = byId('scheduleRows').children, [done] = byId('scheduleDoneRows').children;
+  assert.equal(byId('scheduleRows').children.length,2); assert.equal(byId('scheduleDone').hidden,false);
+  assert.equal(first.children[1].children[1].textContent,'备份 · 每天 04:00 · 等空服时，最多等 30 分钟');
+  assert.equal(first.children[1].children[2].textContent,'上次跳过 · 今天 04:30 · 一直有玩家在线');
+  assert.equal(first.children[1].children[2].dataset.status,'skipped');
+  assert.equal(first.children[2].children[1].textContent,'明天 04:00');
+  assert.equal(second.children[1].children[1].textContent,'重启 · 周末 05:00 · 到点执行，提前公告');
+  assert.equal(done.children[0].children[0].hidden,true); assert.equal(done.children[0].children[1].hidden,false);
+  data.game.count = 3;
+  second.children.at(-1).onclick();
+  await byId('scheduleMenu').onclick({target:{closest:() => ({value:'run'})}});
+  assert.deepEqual(confirms,[['立即重启服务端？','立即重启',true]]);
+  first.children.at(-1).onclick();
+  await byId('scheduleMenu').onclick({target:{closest:() => ({value:'run'})}});
+  assert.equal(confirms.length,1);
+  assert.deepEqual(requests.map(r => [r.op,r.id]),[['run','r'],['run','b']]);
+  await byId('clearScheduleDone').onclick({currentTarget:byId('clearScheduleDone')});
+  assert.deepEqual(requests.at(-1),{op:'delete',id:'o'});
+});
+
+test('启用开关各自保存，失败时退回原状态并说明原因', async () => {
+  const {ctx,load,byId} = page('paper');
+  load('world','schedules');
+  byId('workspace').dataset.view = 'schedules';
+  const task = {id:'t',name:'晚间公告',enabled:true,action:'command',commands:['say hi'],rule:{type:'daily',times:['20:00']},nextAt:'2026-12-07T20:00:00Z'};
+  let fail = true;
+  const messages = [];
+  ctx.notice = (text,error) => messages.push([text,error]);
+  ctx.panelRequest = async (url,options) => {
+    if (options?.body && fail) return {ok:false,json:async () => ({error:'数据库暂时不可写'})};
+    return {ok:true,json:async () => ({now:'2026-12-07T09:00:00Z',timezone:'UTC',tasks:[task]})};
+  };
+  await ctx.window.updateScheduleView();
+  const toggle = byId('scheduleRows').children[0].children[0].children[0];
+  toggle.checked = false;
+  await toggle.onchange();
+  assert.equal(toggle.checked,true); assert.equal(toggle.disabled,false);
+  assert.deepEqual(messages,[['数据库暂时不可写',true]]);
+});
+
+test('备份页：立即备份和等空服时备份在工具栏，自动备份摘要链接定时任务，等待中可以取消', async () => {
+  const {ctx,data,load,byId} = page('paper');
+  load('world','schedules','backups');
   const views = web('index.html').split(/<section\b[^>]* data-views="([^"]+)"[^>]*>/);
   const backups = views[views.indexOf('backups') + 1], schedules = views[views.indexOf('schedules') + 1];
-  assert.match(backups,/<th\b[^>]*class="restore-cell"[^>]*aria-label="[^"]+"[^>]*><\/th>/);
-  assert.doesNotMatch(backups,/id="maintenanceCard"/);
-  assert.match(schedules,/id="maintenanceCard"/);
-  Object.assign(data,{emptyBackup:{phase:'idle'},backups:{points:[
-    {id:'split',world:'world',at:1000,reason:'manual',bytes:1024,dimensions:['主世界','下界','末地']},
-    {id:'old',world:'旧世界',at:0,reason:'manual',bytes:512}
+  assert.match(backups,/class="page-toolbar"[\s\S]*id="backupWorld"/);
+  assert.match(schedules,/class="page-toolbar"[\s\S]*id="newSchedule"/);
+  for (const html of [backups,schedules]) assert.doesNotMatch(html,/maintenanceCard|planMaintenance/);
+  for (const name of ['schedules.js','backups.js','world.js']) assert.doesNotMatch(web(name),/schedule-empty-(?:backup|restart)/,name);
+  let tasks = [];
+  const requests = [];
+  ctx.panelRequest = async (url,options) => {
+    if (options?.body) requests.push(JSON.parse(options.body));
+    return {ok:true,json:async () => ({now:'2026-12-07T09:00:10+09:00',timezone:'Asia/Tokyo',tasks})};
+  };
+  ctx.notice = () => {};
+  Object.assign(data,{backups:{points:[
+    {id:'split',world:'world',at:1000,reason:'empty',bytes:1024,dimensions:['主世界','下界','末地']},
+    {id:'old',world:'旧世界',at:0,reason:'manual',bytes:512,dimensions:['主世界']}
   ]}});
+  data.game.managed = true;
   byId('workspace').dataset.view = 'backups';
   ctx.paintWorldViews();
+  await new Promise(setImmediate);
   const [split, old] = byId('backupList').children;
-  assert.equal(split.cells[1].textContent,'world · 主世界、下界、末地');
-  assert.equal(old.cells[1].textContent,'旧世界');
-  const restore = split.cells.at(-1).firstElementChild;
-  assert.equal(restore.textContent,'恢复'); assert.equal(restore.className,'ghost');
-  assert.equal(restore.dataset.point,'split'); assert.match(restore.getAttribute('aria-label'),/world/);
+  assert.equal(split.children[0].children[0].children[1].textContent,'空服时');
+  assert.equal(split.children[0].children[1].hidden,true);
+  assert.equal(old.children[0].children[1].textContent,'来自存档 旧世界 · 只含主世界');
+  assert.equal(byId('backupCount').textContent,'共 2 份 · 1.5 KiB');
+  assert.equal(byId('backupAutoText').textContent,'还没有设置自动备份');
+  assert.equal(byId('backupAutoLink').href,'#schedules?new=backup');
   for (const id of ['scheduleBackup','backupWorld']) assert.equal(byId(id).hidden,false,id);
+  await byId('scheduleBackup').onclick({currentTarget:byId('scheduleBackup')});
+  assert.deepEqual(requests.at(-1),{op:'create',task:{name:'等空服时备份',enabled:true,action:'backup',
+    rule:{type:'once',at:'2026-12-07T09:01'},emptyOnly:true,emptyWait:'24h'}});
+  tasks = [{id:'wait',name:'等空服时备份',enabled:false,running:true,action:'backup',emptyOnly:true,emptyWait:'24h',rule:{type:'once',at:'2026-12-07T09:01'}},
+    {id:'daily',name:'每日备份',enabled:true,action:'backup',rule:{type:'daily',times:['04:00']},nextAt:'2026-12-08T04:00:00+09:00'}];
+  await ctx.window.scheduleBook.read();
+  data.game.count = 2;
+  ctx.paintWorldViews();
+  assert.equal(byId('backupPending').hidden,false); assert.match(byId('backupPendingText').textContent,/当前 2 人在线/);
+  assert.equal(byId('scheduleBackup').hidden,true);
+  assert.equal(byId('backupAutoText').textContent,'每天 04:00 自动备份 · 下次 明天 04:00');
+  assert.equal(byId('backupAutoLink').href,'#schedules');
+  await byId('cancelBackup').onclick({currentTarget:byId('cancelBackup')});
+  assert.deepEqual(requests.at(-1),{op:'delete',id:'wait'});
   data.game.online = data.game.processActive = false; ctx.paintWorldViews();
   assert.equal(byId('scheduleBackup').hidden,true);
   assert.equal(byId('backupWorld').hidden,false);
-});
-
-test('计划页能安排一次空服重启、在等待行取消，停服和无能力时不提供创建操作', async () => {
-  const {ctx,data,caps,load,byId} = page('paper');
-  load('world','schedules');
-  byId('workspace').dataset.view = 'schedules';
-  data.maintenance = {phase:'idle'};
-  const requests = [], button = byId('planMaintenance');
-  ctx.panelRequest = async () => ({ok:true,json:async () => ({now:'2026-12-07T09:00:00Z',tasks:[],maintenance:data.maintenance})});
-  ctx.confirmAction = async () => true;
-  ctx.notice = () => {};
-  ctx.submitWorld = async body => {
-    requests.push([body.action,body.current]);
-    data.maintenance = {id:'job',phase:'waiting',message:'等待玩家离开'};
-    ctx.paintWorldViews();
-    assert.equal(byId('maintenanceCard').hidden,false);
-    assert.equal(byId('cancelMaintenance').dataset.ticket,'job');
-    return true;
-  };
-  ctx.postAction = async body => {
-    requests.push([body.action,body.id]);
-    data.maintenance = {phase:'cancelled',message:'本次计划已取消'};
-    return {};
-  };
-  ctx.paintWorldViews();
-  assert.equal(button.hidden,false); assert.equal(button.disabled,false);
-  await button.onclick({currentTarget:button});
-  await new Promise(setImmediate);
-  const [row] = byId('scheduleRows').children;
-  assert.equal(byId('newSchedule').hidden,false); assert.equal(byId('scheduleEmpty').hidden,true);
-  assert.equal(row.cells[3].textContent,'仅此一次'); assert.equal(row.cells[4].textContent,'等待玩家离开');
-  assert.equal(byId('maintenanceCard').hidden,true);
-  await row.cells.at(-1).firstElementChild.onclick();
-  await new Promise(setImmediate);
-  ctx.paintWorldViews();
-  assert.deepEqual(requests,[['schedule-empty-restart','world'],['cancel-empty-restart','job']]);
-  assert.equal(byId('scheduleRows').children.length,0); assert.equal(button.hidden,false);
-  assert.equal(byId('newSchedule').hidden,true); assert.equal(byId('scheduleEmpty').hidden,false);
-  data.game.online = data.game.processActive = false; ctx.paintWorldViews();
-  assert.equal(button.hidden,true);
-  caps.players = false; ctx.paintWorldViews();
-  assert.equal(byId('maintenanceCard').hidden,true);
 });
 
 test('确认接入保存完整路径提示，重选目录沿用完整输入', () => {
@@ -739,7 +784,7 @@ test('网络图深链首屏和刷新保持静态，切换时段只在最新响�
   assert.deepEqual(shown,[true]);
 });
 
-test('倒计时和任务状态变化后保留计划行、开关及行菜单按钮', async () => {
+test('倒计时和任务状态变化后保留任务行、开关及行菜单按钮', async () => {
   const {ctx,byId,load} = page('paper');
   byId('workspace').dataset.view = 'schedules';
   const task = {id:'task',name:'保存',action:'command',enabled:true,rule:{type:'daily',times:['08:00']},nextAt:'2026-12-07T09:00:20Z'};
@@ -748,14 +793,14 @@ test('倒计时和任务状态变化后保留计划行、开关及行菜单按�
   load('world','schedules');
   await ctx.window.updateScheduleView();
   const list = byId('scheduleRows'), row = list.firstElementChild;
-  const checkbox = row.cells[0].firstElementChild, menu = row.cells[6].firstElementChild;
-  assert.equal(row.cells[4].textContent,'20 秒后');
+  const checkbox = row.children[0].children[0], menu = row.children[3];
+  assert.equal(row.children[2].children[1].textContent,'20 秒后');
   state.now = '2026-12-07T09:00:05Z';
   state.tasks = [{...task,id:'other',name:'另一任务'}, {...task,name:'新名称',enabled:false}];
   await ctx.window.updateScheduleView();
-  assert.equal(list.children[1],row); assert.equal(row.cells[4].textContent,'15 秒后');
-  assert.equal(row.cells[0].firstElementChild,checkbox); assert.equal(checkbox.checked,false);
-  assert.equal(row.cells[6].firstElementChild,menu); assert.equal(menu.getAttribute('aria-label'),'新名称 的操作');
+  assert.equal(list.children[1],row); assert.equal(row.children[2].children[1].textContent,'已停用');
+  assert.equal(row.children[0].children[0],checkbox); assert.equal(checkbox.checked,false);
+  assert.equal(row.children[3],menu); assert.equal(menu.getAttribute('aria-label'),'「新名称」的操作');
   state.tasks.shift(); await ctx.window.updateScheduleView();
   assert.equal(list.firstElementChild,row);
 });
