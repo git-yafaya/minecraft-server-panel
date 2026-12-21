@@ -300,7 +300,7 @@ if (typeof document !== 'undefined') (() => {
       byId('newSchedule').disabled = false;
       render(d);
       if (scheduleActions[params.get('new')] && !dialog.open) {
-        history.replaceState(null,'','#schedules');
+        window.history.replaceState(null,'','#schedules');
         editor(null,false,params.get('new'));
       }
     } catch (error) {

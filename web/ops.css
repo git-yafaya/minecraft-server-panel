@@ -76,7 +76,7 @@
 .ops-at label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
 .ops-at mc-select,.entry-grid mc-select { display:block; width:100%; }
 .ops-editor label :is(input,textarea),.ops-editor mc-select { color:var(--ink); }
-#scheduleTime { width:100%; }
+#scheduleTime,#scheduleEditor #scheduleDate { width:100%; }
 .ops-preview { display:grid; gap:4px; padding:10px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:12px; }
 .ops-preview:not(:has(li)):has(.hint:empty) { display:none; }
 #schedulePreview { margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
