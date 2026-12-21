@@ -733,6 +733,8 @@ dialog label,.entry-fields label,.instance-fields label { display:grid; gap:4px;
 #scheduleEditor .world-switch { padding-block:0; }
 #scheduleEditor .rank-footer { justify-content:flex-end; flex-wrap:wrap; }
 #scheduleFeedback { margin:0 auto 0 0; }
+.page-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+.page-note { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; padding:10px 14px; border-radius:10px; background:var(--surface-2); color:var(--muted); font-size:13px; }
 </style>
   <style>.dashboard { container:dashboard / inline-size; }
 .dash-status { display:flex; align-items:center; gap:16px; }
@@ -1637,7 +1639,6 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
       <div id="powerActions" role="group" aria-label="服务端控制">
         <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" hidden>停服</button>
       </div>
-      <button type="button" id="newSchedule" class="primary" hidden>新建任务</button>
     </div>
   </div></header>
   <div id="workspace" data-view="overview">
