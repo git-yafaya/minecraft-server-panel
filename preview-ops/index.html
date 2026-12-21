@@ -1445,7 +1445,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .ops-at label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
 .ops-at mc-select,.entry-grid mc-select { display:block; width:100%; }
 .ops-editor label :is(input,textarea),.ops-editor mc-select { color:var(--ink); }
-#scheduleTime { width:100%; }
+#scheduleTime,#scheduleEditor #scheduleDate { width:100%; }
 .ops-preview { display:grid; gap:4px; padding:10px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:12px; }
 .ops-preview:not(:has(li)):has(.hint:empty) { display:none; }
 #schedulePreview { margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
@@ -6580,8 +6580,8 @@ if (typeof document !== 'undefined') (() => {
     if (reload) { clearTimeout(pollTimer); requestNumber++; if (view) void load(); }
   };
   document.addEventListener('visibilitychange', window.updateRoutesView);
-  // 开服、停服后一秒内切换入口行的检测状态。
-  setInterval(() => { if (view && isOnline() !== serverOnline) window.updateRoutesView(); }, 1000);
+  // 开服、停服或换了服务端类型后，一秒内切换入口行的检测状态。
+  setInterval(() => { if (view && (isOnline() !== serverOnline || hasCapability('routesProbe') !== probeEnabled)) window.updateRoutesView(); }, 1000);
   window.updateRoutesView();
 })();
 
@@ -8125,7 +8125,7 @@ function paintBackupBook() {
   box.hidden = !pending.length;
   if (pending.length) {
     const running = pending.some(t => t.running), count = panelData?.game?.online ? panelData.game.count : 0;
-    opsNote('backupPendingText',running ? (count ? '正在等玩家下线后备份，当前 ' + count + ' 人在线' : '没人在线了，空服满 60 秒后开始备份') : '已安排等空服时备份一次');
+    opsNote('backupPendingText',running ? (count ? '正在等玩家下线后备份，当前 ' + count + ' 人在线' : '没人在线了，空服满 60 秒后开始备份') : '已安排：玩家都下线满 60 秒后备份一次');
     byId('cancelBackup').dataset.tasks = pending.map(t => t.id).join(',');
   }
   const auto = supported && book ? backupAutoSummary(book.tasks,book.now) : null;
