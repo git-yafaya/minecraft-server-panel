@@ -25,6 +25,11 @@ window.mockExtra.push((url, method, body, ctx) => {
 });
 // ?quiet 时隐藏右下角的脚本错误框，便于截图。
 if (/[?&]quiet\b/.test(location.search)) document.write('<style>#mockErr{display:none!important}</style>');
+// ?banner 时演示全局横幅：运行中显示上次异常退出，停服时显示启动失败。
+if (/[?&]banner\b/.test(location.search)) window.mockState.push((state, url, ctx) => {
+  if (ctx.online) state.crashAlert = {id:'c1', at:ctx.now - 2 * 86400000, summary:'Ticking entity：minecraft:villager 处理 AI 时出错'};
+  else { state.game.startFailure = '找不到可用的 Java 21'; state.game.state = 'startup-failed'; }
+});
 
 // 截图用假数据：拦截面板的 /api 请求，按场景返回固定数据。
 (function () {
@@ -1392,19 +1397,19 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
   [data-motion] .disclosure-body { min-height:0; }
   [data-motion] summary::before { transition:transform 200ms var(--ease); }
 
-  [data-motion] #workspace>section[data-views] { transition:opacity 180ms var(--ease),transform 180ms var(--ease); }
+  [data-motion] #workspace>section[data-views] { transition:opacity 180ms var(--ease); }
   [data-motion] [data-segment-enter] { animation:segment-in 180ms var(--ease); }
-  [data-motion] :is(#notice,#crashBanner,#connectionIssue) {
+  [data-motion] :is(#notice,#crashBanner,#connectionIssue,#controlHint) {
     transition:opacity 160ms var(--ease),transform 160ms var(--ease),display 160ms var(--ease) allow-discrete;
   }
-  [data-motion] :is(#notice,#crashBanner,#connectionIssue)[hidden] { opacity:0; pointer-events:none; }
+  [data-motion] :is(#notice,#crashBanner,#connectionIssue,#controlHint)[hidden] { opacity:0; pointer-events:none; }
   @starting-style {
     [data-motion] [popover]:popover-open,
     [data-motion] mc-select::part(menu):popover-open { opacity:0; }
     [data-motion] dialog[open] { opacity:0; transform:scale(.98); }
     [data-motion] dialog[open]::backdrop { opacity:0; }
-    [data-motion] #workspace>section[data-views]:not([hidden]) { opacity:0; transform:translateY(4px); }
-    [data-motion] :is(#notice,#crashBanner,#connectionIssue):not([hidden]) { opacity:0; transform:translateY(-4px); }
+    [data-motion] #workspace>section[data-views]:not([hidden]) { opacity:0; }
+    [data-motion] :is(#notice,#crashBanner,#connectionIssue,#controlHint):not([hidden]) { opacity:0; transform:translateY(-4px); }
   }
   @media (max-width:899.98px) {
     [data-motion] .sidebar { transition:transform 180ms var(--ease),visibility 180ms var(--ease); }
