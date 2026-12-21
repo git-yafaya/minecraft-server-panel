@@ -47,6 +47,7 @@
 .activity-list time { flex:none; width:96px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
 .activity-list .player-link,.activity-list strong { flex:1; min-width:0; justify-content:flex-start; min-height:32px; padding:0; color:var(--ink); font-size:14px; font-weight:500; text-align:start; overflow-wrap:anywhere; }
 .activity-list strong { display:flex; align-items:center; }
+.activity-list .player-link { border:0; }
 .activity-list .tag { flex:none; margin-inline-start:auto; }
 .activity-list summary::before { order:9; color:var(--faint); }
 .activity-list .disclosure-body { display:grid; gap:8px; padding:0 0 16px 108px; }
