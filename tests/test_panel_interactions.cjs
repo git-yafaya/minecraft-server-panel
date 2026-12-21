@@ -99,7 +99,8 @@ async function checkInteractions() {
     testStep('概览载入');
     const {state,requests,errors} = window.fixture;
     await wait(40);
-    check(get('workspace').dataset.view === 'overview' && get('overviewWorld').textContent === 'test_world','默认首页应展示已绑定存档');
+    check(get('workspace').dataset.view === 'overview' && get('overviewName').textContent === 'Test' && get('overviewWorld').textContent === 'test_world','默认首页应展示服务端名称和已绑定存档');
+    check(!visible(get('overviewStart')) && get('workspace').querySelector('.dashboard').dataset.run === 'running','运行中的概览不显示正文开服按钮');
     check(requests.find(url => url.startsWith('/api/state')).includes('access=0'), '概览不应加载管理员完整目录');
     check(requests.includes('/api/routes?frp=0') && !requests.includes('/api/routes'),'默认收起时不应采集本机 FRP');
     testStep('设置与隧道刷新');
@@ -117,12 +118,13 @@ async function checkInteractions() {
     const retained = lines.children[300]; await wait(1600);
     check(lines.contains(retained),'追加一条日志不应重建保留的 399 行');
     lines.scrollTop = 80; lines.dispatchEvent(new Event('scroll'));
-    check(!get('follow').checked, '阅读历史应暂停滚动');
+    check(visible(get('logBottom')), '阅读历史应暂停跟随并显示回到最新');
     const text = lines.firstElementChild.textContent;
     await wait(1650);
     check(lines.scrollTop === 80 && lines.firstElementChild.textContent === text, '轮询改变了历史日志');
+    check(/有 \d+ 条新日志/.test(get('logBottomText').textContent), '暂停跟随时应累计新日志条数');
     get('logBottom').click();
-    check(get('follow').checked && lines.scrollTop > 80, '回到底部应跟随最新');
+    check(get('logBottom').hidden && lines.scrollTop > 80 && get('logBottomText').textContent === '回到最新', '回到最新应恢复跟随并清零');
     testStep('日志搜索、键盘下拉与主题');
     get('search').value='[x+]'; get('search').dispatchEvent(new Event('input')); await wait(200);
     check(lines.querySelector('mark')?.textContent === '[x+]', '搜索须按字面高亮');
@@ -132,8 +134,11 @@ async function checkInteractions() {
     trigger.focus(); key('ArrowDown'); key('ArrowDown'); key('Enter');
     check(get('command').value && !preset.shadowRoot.querySelector('[popover]').matches(':popover-open'),'键盘应能选择常用指令');
     trigger.click(); key('Escape'); check(trigger.getAttribute('aria-expanded') === 'false','Esc 应收起自绘下拉');
-    document.querySelector('[data-theme-choice=dark]').click(); check(document.documentElement.dataset.theme === 'dark','深色主题应立即生效');
-    document.querySelector('[data-theme-choice=system]').click(); check(!document.documentElement.dataset.theme,'系统主题应移除显式覆盖');
+    check(!document.querySelector('.sidebar [data-theme-choice]') && document.querySelector('[data-theme-choice]').closest('[data-views]').dataset.views === 'settings','主题切换只在设置页外观里');
+    document.querySelector('[data-theme-choice=dark]').click();
+    check(document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.scheme === 'dark','深色主题应立即生效');
+    document.querySelector('[data-theme-choice=system]').click();
+    check(!document.documentElement.dataset.theme && document.documentElement.dataset.scheme === (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),'系统主题应移除显式覆盖并按系统明暗显示');
     testStep('世界设置草稿');
     await navigate('world');
     const distance = get('viewDistance');
@@ -171,6 +176,7 @@ async function checkInteractions() {
     testStep('未接管服务端的操作限制');
     await navigate('console'); state.game.managed = false; await wait(1550);
     check(get('sendCommand').disabled && get('commandHint').textContent.includes('原控制台'),'外部运行的游戏服应解释怎样接管');
+    check(visible(get('controlHint')) && get('controlHintText').textContent.includes('其他控制台'),'任何页面的全局横幅都应说明外部运行');
     await navigate('overview');
     check(document.querySelector('[data-power="stop-server"]').disabled,'外部进程不能从面板停服');
     testStep('基岩版能力与旧深链');
@@ -183,7 +189,7 @@ async function checkInteractions() {
     check(!visible(document.querySelector('.probe')) && !visible(get('exportJoinCheck')), '基岩版不应显示 Java 入口测速和模组自检');
     check(!visible(relays), '不提供本机 FRP 检测的平台不应展示其入口');
     await navigate('world?section=backups');
-    check(get('workspace').dataset.view === 'settings' && get('bindingEdition').textContent === '基岩版','不支持的旧深链应说明本服能力');
+    check(get('workspace').dataset.view === 'overview' && location.hash === '#overview' && get('noticeText').textContent.includes('基岩版'),'不支持的旧深链应回概览并说明本服能力');
     await navigate('console');
     check(!visible(get('preset')) && !get('sendCommand').disabled,'基岩服仍可手动发送命令');
     check(requests.filter(url => url === '/api/probe').length === probes,'基岩版不应发送 Java 探测');

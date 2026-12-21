@@ -32,6 +32,18 @@ function setPlatformVersion(element, identity) {
   return label;
 }
 
+// 全站统一的短时间：今天 19:10、昨天 19:10、12 月 19 日 19:10，悬停处另给完整时间。
+function panelTimeLabel(at, now = Date.now()) {
+  const date = new Date(at), today = new Date(now);
+  if (!Number.isFinite(date.getTime())) return '—';
+  const clock = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+  const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((day(today) - day(date)) / 86400000);
+  if (diff === 0) return '今天 ' + clock;
+  if (diff === 1) return '昨天 ' + clock;
+  return (date.getFullYear() !== today.getFullYear() ? date.getFullYear() + ' 年 ' : '') + (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日 ' + clock;
+}
+
 // 整数计数保留精确的零。连续量的已采样零与 null 分别显示。
 function metricNumber(value, digits = 1) {
   if (!Number.isFinite(value)) return '—';

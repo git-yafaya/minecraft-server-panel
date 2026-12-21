@@ -1,39 +1,49 @@
+/* 主题只定三个种子色：底 --bg、墨 --ink、强调 --accent。其余颜色都从种子推导。
+   controls.js 把「跟随系统」解析成 data-scheme，深色只需在一处改种子和明暗相关的推导。 */
 :root {
   color-scheme:light;
   --bg:#F4F3EE; --ink:#1B1E1C; --accent:#2F7A4F;
   --surface:color-mix(in oklab,var(--bg),white 60%);
-  --surface-2:color-mix(in oklab,var(--surface),var(--ink) 2%);
-  --line:color-mix(in oklab,var(--bg),var(--ink) 12%);
-  --muted:color-mix(in oklab,var(--ink),var(--bg) 40%);
-  --faint:color-mix(in oklab,var(--ink),var(--bg) 62%);
+  --surface-2:color-mix(in oklab,var(--surface),var(--ink) 3%);
+  --line:color-mix(in oklab,var(--bg),var(--ink) 11%);
+  --terminal:color-mix(in oklab,var(--ink) 92%,var(--accent));
+  --terminal-ink:color-mix(in oklab,var(--bg),var(--ink) 6%);
+
+  --muted:color-mix(in oklab,var(--ink),var(--bg) 42%);
+  --faint:color-mix(in oklab,var(--ink),var(--bg) 64%);
   --accent-soft:color-mix(in oklab,var(--accent),var(--surface) 88%);
-  --accent-ink:var(--bg); --ok:var(--accent); --warn:#C2871F; --danger:#B4473A;
+  --accent-ink:var(--bg);
+  --ok:var(--accent);
+  /* 警告和危险沿用强调色的明度与彩度，只换色相，三者在同一套明暗里保持协调。 */
+  --warn:oklch(from var(--accent) calc(l * .9 + .17) calc(c * 1.3) 75);
+  --danger:oklch(from var(--accent) calc(l * .95) calc(c * 1.35) 29);
+  --warn-soft:color-mix(in oklab,var(--warn),var(--surface) 88%);
+  --danger-soft:color-mix(in oklab,var(--danger),var(--surface) 90%);
   --input-focus:color-mix(in oklab,var(--bg),var(--ink) 45%);
-  --ring:color-mix(in oklab,var(--bg),var(--ink) 55%);
-  --shadow:0 8px 24px color-mix(in oklab,var(--ink) 13%,transparent);
+  --ring:color-mix(in oklab,var(--bg),var(--ink) 50%);
+  --shadow:0 8px 24px color-mix(in oklab,var(--ink) 12%,transparent);
   --scrim:color-mix(in oklab,var(--terminal) 35%,transparent);
-  --terminal:#0E1210; --terminal-ink:#E4E7E2;
+
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",system-ui,sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --sidebar:232px; --ease:cubic-bezier(.2,.7,.2,1);
   font:400 14px/1.5 var(--sans); color:var(--ink); background:var(--bg);
   font-variant-numeric:tabular-nums;
 }
+:root[data-scheme=dark] {
+  color-scheme:dark;
+  --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
+  --surface:color-mix(in oklab,var(--bg),var(--ink) 5%);
+  --surface-2:color-mix(in oklab,var(--surface),var(--ink) 4%);
+  --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
+  --terminal:color-mix(in oklab,var(--bg),var(--ink) 2%);
+  --terminal-ink:var(--ink);
+}
+/* 键盘焦点用中性细环；只能由脚本聚焦的标题和区域（tabindex=-1）不画环。 */
 :focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+[tabindex="-1"]:focus { outline:none; }
 :is(input:not([type=checkbox],[type=radio],[type=file]),textarea):is(:focus,:focus-visible) { outline:none; border-color:var(--input-focus); }
 summary { display:flex; gap:8px; align-items:center; list-style:none; cursor:pointer; }
 summary::-webkit-details-marker { display:none; }
 summary::before { content:""; flex:none; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
 details[open]>summary::before { transform:rotate(45deg); }
-:root[data-theme=dark] {
-  color-scheme:dark; --surface-2:color-mix(in oklab,var(--surface),var(--ink) 4%); --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
-  --surface:color-mix(in oklab,var(--bg),var(--ink) 5%); --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
-  --accent-ink:#0F1311; --warn:#D9A441; --danger:#D9695A;
-}
-@media(prefers-color-scheme:dark) {
-  :root:not([data-theme]) {
-    color-scheme:dark; --surface-2:color-mix(in oklab,var(--surface),var(--ink) 4%); --bg:#121614; --ink:#E4E7E2; --accent:#62B585;
-    --surface:color-mix(in oklab,var(--bg),var(--ink) 5%); --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
-    --accent-ink:#0F1311; --warn:#D9A441; --danger:#D9695A;
-  }
-}

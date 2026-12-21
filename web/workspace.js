@@ -55,6 +55,7 @@ function applyProfile(next) {
 function drawInstanceDetails({identity,world}) {
   const name = identity.name || 'Minecraft';
   setText('serverName', name);
+  setText('headServer', name);
   byId('switchInstance').setAttribute('aria-label', '切换服务端，当前为「' + name + '」');
   setPlatformVersion(byId('version'), identity);
   const software = byId('bindingSoftware');
@@ -175,9 +176,15 @@ function showView(focus = false) {
   if (view === 'access') view = 'players';
   if (view === 'world' && params.get('section') === 'backups') view = 'backups';
   let link = viewLinks.find(item => item.hash === '#' + view) || viewLinks[0];
-  if (profile !== undefined && (!available(link) || view === 'diagnostics' && diagnosticTab(params) === 'lag' && profile && profile.edition !== 'java')) {
-    link = viewLinks.at(-1); window.history.replaceState(null,'','#settings');
-    notice('当前服务端未提供此功能');
+  // 当前服务端不支持的页面不再跳到设置：整页不适用就回概览，诊断里只有卡顿分区不适用就留在诊断。
+  const edition = editionNames[profile?.edition] || '当前服务端';
+  if (profile !== undefined && !available(link)) {
+    const title = link.querySelector('span').textContent;
+    link = viewLinks[0]; window.history.replaceState(null,'','#overview');
+    notice(edition + '没有「' + title + '」页面，已回到概览');
+  } else if (profile !== undefined && view === 'diagnostics' && diagnosticTab(params) === 'lag' && profile && profile.edition !== 'java') {
+    window.history.replaceState(null,'','#diagnostics');
+    notice(edition + '不提供卡顿分析，已显示性能记录');
   }
   view = link.hash.slice(1);
   const workspace = byId('workspace'), before = workspace.dataset.view;
@@ -207,8 +214,8 @@ function showView(focus = false) {
     window.updateJavaView?.();
   }
   groups.forEach(slide);
-  if (focus && view === 'settings' && params.get('section') === 'routes') byId('routeSettings').scrollIntoView({block:'start'});
-  if (focus && view === 'settings' && params.get('section') === 'extensions') byId('extensionsSection').scrollIntoView({block:'start'});
+  if (focus && view === 'settings' && params.get('section') === 'routes') byId('routeSettings')?.scrollIntoView({block:'start'});
+  if (focus && view === 'settings' && params.get('section') === 'extensions') byId('extensionsSection')?.scrollIntoView({block:'start'});
   if (view === 'world') {
     const target = {heap:'worldHeap',properties:'propertyPanel',chunks:'worldChunky',rules:'worldRules'}[params.get('section')];
     const section = target && byId(target);

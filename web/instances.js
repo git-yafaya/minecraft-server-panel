@@ -66,7 +66,8 @@ function instanceFeedback(text, error = false) {
 }
 function chooseDirectory(dir) {
   inspected = null;
-  byId('instanceTitle').textContent = '接入服务端';
+  byId('instanceTitle').textContent = '接入已有目录';
+  byId('setupLead').hidden = byId('recentSetup').hidden = true;
   byId('chooseInstance').hidden = false;
   byId('instanceProfile').hidden = true;
   byId('instanceDir').value = dir;
@@ -85,10 +86,9 @@ function openInstancePicker(dir = '') {
   picking = true;
   chooseDirectory(dir);
   byId('setupChoices').hidden = true;
-  byId('savedSetup').hidden = true;
   byId('closeInstance').hidden = false;
   setupVisible(true);
-  byId('instanceDir').focus();
+  byId(!dir && registry.canBrowse ? 'browseInstance' : 'instanceDir').focus();
 }
 function closePicker() {
   if (!picking || byId('closeInstance').disabled) return;
@@ -107,11 +107,39 @@ function closePicker() {
     byId(registry.canProvision ? 'createSetup' : 'openSetup').focus();
   }
 }
+// 首次接入页：最近用过的服务端排在最前，下面是「新建」和「接入」两张选择卡。
 function showSetupChoices() {
-  setText('instanceTitle',registry.canProvision ? '添加服务端' : '接入服务端');
+  setText('instanceTitle',registry.canProvision ? '开始使用' : '接入服务端');
+  byId('setupLead').hidden = false;
   byId('createSetup').hidden = !registry.canProvision;
   byId('setupChoices').hidden = false;
-  byId('savedSetup').hidden = !registry?.recent?.length;
+  drawRecentSetup();
+}
+function drawRecentSetup() {
+  const recent = registry?.recent || [], list = byId('recentSetupList');
+  byId('recentSetup').hidden = !recent.length;
+  list.replaceChildren(...recent.slice(0, 5).map(record => {
+    const li = make('li'), use = make('button'), label = make('span', undefined, 'instance-label');
+    const mark = make('span', undefined, 'server-mark');
+    mark.append(svgIcon('i-server')); showServerIcon(mark, record);
+    use.type = 'button';
+    label.append(make('strong', record.name || record.dir), make('small', record.dir));
+    use.append(mark, label, svgIcon('i-next'));
+    use.title = record.dir;
+    use.setAttribute('aria-label', '打开「' + (record.name || record.dir) + '」');
+    use.onclick = () => switchToRecent(record, error => instanceFeedback(error.message, true));
+    li.append(use);
+    return li;
+  }));
+}
+async function switchToRecent(record, fail) {
+  if (pendingInstance) return;
+  if (record.dir === pageInstance && hasPanelInstance()) { closeInstanceMenu(true); return; }
+  const request = new AbortController();
+  pendingInstance = request; instanceMenu.inert = true;
+  try { await postInstance('select',{dir:record.dir},request.signal); reloadInstance(); }
+  catch (error) { fail(error); }
+  finally { pendingInstance = null; instanceMenu.inert = false; }
 }
 function setInstanceBusy(busy, selecting = false) {
   byId('chooseInstance').inert = byId('instanceProfile').inert = busy;
@@ -150,7 +178,7 @@ function showInstanceProfile(data) {
   byId('chooseInstance').hidden = true;
   byId('instanceProfile').hidden = false;
   const editing = data.confirmed && data.dir === pageInstance;
-  byId('instanceTitle').textContent = editing ? '编辑服务端资料' : '确认服务端资料';
+  byId('instanceTitle').textContent = editing ? '编辑服务端资料' : '接入已有目录';
   byId('selectInstance').textContent = editing ? '保存服务端资料' : '确认接入';
   const path = byId('inspectedDir'), letters = Array.from(data.dir), middle = Math.ceil(letters.length / 2);
   path.title = data.dir;
@@ -170,6 +198,7 @@ function showInstanceProfile(data) {
   byId('instanceName').value = data.name || '';
   byId('instancePack').value = data.packName || '';
   byId('instancePackVersion').value = data.packVersion || '';
+  byId('instancePackMore').open = Boolean(data.packName || data.packVersion);
   instanceFeedback('');
 }
 async function inspectInstance(browse = false) {
@@ -224,22 +253,14 @@ async function openInstanceMenu(event) {
         li = make('li'); li.dataset.key = key;
         const use = make('button',undefined,'ghost'), label = make('span',undefined,'instance-label');
         use.type = 'button'; use.setAttribute('role','menuitem');
-        label.append(make('strong'),make('small'),make('small',record.dir));
+        label.append(make('strong'),make('small'));
         const mark = byId('switchInstance').querySelector('.server-mark').cloneNode(false);
-        const icon = monitorSvg('svg',{class:'ui-icon','aria-hidden':'true'});
-        icon.append(monitorSvg('use',{href:'#i-server'})); mark.append(icon); showServerIcon(mark,record);
-        use.append(mark,label,make('span',undefined,'dot')); li.append(use);
-        use.onclick = async () => {
-          if (pendingInstance) return;
-          if (record.dir === pageInstance) { closeInstanceMenu(true); return; }
-          const request = new AbortController();
-          pendingInstance = request; instanceMenu.inert = true;
-          try { await postInstance('select',{dir:record.dir},request.signal); reloadInstance(); }
-          catch (error) { setText('switchFeedback',error.message); }
-          finally { pendingInstance = null; instanceMenu.inert = false; }
-        };
+        mark.append(svgIcon('i-server')); showServerIcon(mark,record);
+        use.append(mark,label,make('span',undefined,'dot'),svgIcon('i-check','ui-icon menu-check')); li.append(use);
+        use.onclick = () => switchToRecent(record, error => setText('switchFeedback',error.message));
       }
       const use = li.firstElementChild, [,label,dot] = use.children, [name,version] = label.children;
+      if (record.dir === pageInstance) use.setAttribute('aria-current','true'); else use.removeAttribute('aria-current');
       const state = record.dir === pageInstance && connected ? panelData?.game.state : data.states?.[record.dir];
       const stateText = {online:'运行中',starting:'开服中','startup-failed':'启动失败','restart-pending':'即将重启',offline:'已停服',unresponsive:'服务端未响应'}[state] || '状态未知';
       dot.dataset.state = state || ''; dot.title = stateText;
@@ -247,15 +268,13 @@ async function openInstanceMenu(event) {
       const identity = (record.dir === pageInstance && panelData?.identity) || record.identity;
       version.hidden = !identity;
       if (identity) setPlatformVersion(version,identity);
-      use.title = stateText + ' · ' + record.dir;
+      use.title = record.dir;
       use.setAttribute('aria-label',[record.name, identity && version.textContent, stateText, record.dir].filter(Boolean).join('，'));
       return li;
     });
     syncMonitorRows(target,rows);
   };
   byId('instanceDraftWarning').hidden = !(hasWorldDraft() || command.value.trim());
-  byId('addInstanceChoices').hidden = true;
-  if (registry.canProvision) byId('addInstance').setAttribute('aria-expanded','false');
   setText('switchFeedback','');
   // 先显示缓存，只在打开切换器时重新核对其他实例的状态。
   render(registry);
@@ -280,13 +299,7 @@ switcher.onkeydown = event => {
   if (event.key === 'ArrowDown') { event.preventDefault(); void openInstanceMenu(); }
 };
 instanceMenu.onkeydown = event => {
-  const buttons = [...instanceMenu.querySelectorAll('button')].filter(button => !button.closest('[hidden]')), i = buttons.indexOf(document.activeElement);
-  if (event.key === 'ArrowLeft' && !byId('addInstanceChoices').hidden) {
-    event.preventDefault(); toggleAddChoices(false); byId('addInstance').focus(); return;
-  }
-  if (registry.canProvision && event.key === 'ArrowRight' && document.activeElement === byId('addInstance')) {
-    event.preventDefault(); toggleAddChoices(true); return;
-  }
+  const buttons = [...instanceMenu.querySelectorAll('button')].filter(button => !button.closest('[hidden]') && !button.hidden), i = buttons.indexOf(document.activeElement);
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeInstanceMenu(true); }
   if (event.key === 'Tab') closeInstanceMenu(true);
   if (['ArrowDown','ArrowUp'].includes(event.key)) {
@@ -296,23 +309,15 @@ instanceMenu.onkeydown = event => {
 document.addEventListener('pointerdown', e => {
   if (!instanceMenu.contains(e.target) && !menuAnchor.contains(e.target)) closeInstanceMenu();
 });
-function toggleAddChoices(open) {
-  byId('addInstanceChoices').hidden = !open;
-  byId('addInstance').setAttribute('aria-expanded', String(open));
-  positionPanelMenu(instanceMenu,menuAnchor,true);
-  if (open) byId('createFromMenu').focus();
-}
-byId('addInstance').onclick = () => registry.canProvision ? toggleAddChoices(byId('addInstanceChoices').hidden) : openInstancePicker();
 byId('createFromMenu').onclick = () => window.openCreateServer(menuAnchor);
 byId('attachFromMenu').onclick = () => openInstancePicker();
-byId('savedSetup').onclick = openInstanceMenu;
 byId('openSetup').onclick = () => openInstancePicker(registry.initialDir || '');
 byId('createSetup').onclick = event => window.openCreateServer(event.currentTarget);
 byId('editInstance').onclick = () => { openInstancePicker(pageInstance); void inspectInstance(); };
 byId('removeInstance').onclick = async event => {
   const button = event.currentTarget, name = panelData?.identity?.name;
   if (!name || button.disabled) return;
-  if (!await confirmAction('从面板移除「' + name + '」？', '只从面板列表移除，不删除服务端文件和存档。面板为它保存的计划任务、指标历史和联机入口等记录会一起清除。', '移除', {danger:true, match:name, matchLabel:'服名'})) return;
+  if (!await confirmAction('从面板移除「' + name + '」？', '只从面板列表移除，不删除服务端文件和存档。面板为它保存的定时任务、指标历史和联机入口等记录会一起清除。', '移除', {danger:true, match:name, matchLabel:'服务端名称'})) return;
   button.disabled = true;
   button.setAttribute('aria-busy','true');
   try { await postInstance('remove', {name}); reloadInstance(); }
@@ -330,7 +335,7 @@ byId('instanceProfile').onsubmit = event => {
   if (!inspected || pendingInstance) return;
   const entry = (entryMode() ? byId('manualEntry') : byId('instanceEntry')).value;
   const name = byId('instanceName').value.trim();
-  if (!entry.trim() || !name) { instanceFeedback('请填写启动入口和服名', true); return; }
+  if (!entry.trim() || !name) { instanceFeedback('请填写服务端名称和启动方式', true); return; }
   const values = {entry, name, packName:byId('instancePack').value.trim(), packVersion:byId('instancePackVersion').value.trim()};
   const saved = inspected.confirmed && Object.entries(values).every(([k,v]) => (inspected[k] || '') === v);
   void selectInstance(saved ? {dir:inspected.dir} : {dir:inspected.dir,...values});
@@ -357,18 +362,12 @@ async function loadInstances() {
     document.documentElement.dataset.session = active ? 'active' : 'unbound';
     setupVisible(!active);
     switcher.disabled = !registry;
-    if (!registry?.canProvision) {
-      setText('addInstanceLabel','接入已有目录');
-      byId('addInstance').removeAttribute('aria-controls');
-      byId('addInstance').removeAttribute('aria-expanded');
-    }
+    byId('createFromMenu').hidden = !registry?.canProvision;
     byId('removeInstance').hidden = byId('editInstance').hidden = !registry || !active;
     for (const id of ['revealBindingDir','revealCrash']) byId(id).hidden = !active || !registry?.canReveal;
-    byId('savedSetup').hidden = active || !registry?.recent?.length;
     for (const el of document.querySelectorAll('.panel-version')) el.textContent = registry?.version || '—';
     const dataLocation = [registry?.dataDirectory, registry?.database].find(path => typeof path === 'string' && path.trim());
     setPath('dataLocation', dataLocation, '当前面板未提供数据目录');
-    if (!active) byId('instanceLanding').append(byId('panelAbout'));
     const record = registry?.recent.find(item => item.dir === pageInstance);
     for (const mark of document.querySelectorAll('.instance-switch .server-mark,.dash-world-icon')) showServerIcon(mark,record);
     const launch = new URL(location.href);
@@ -381,7 +380,7 @@ async function loadInstances() {
     if (active) showView();
     if (registry && (setup || !active && !registry.canProvision)) openInstancePicker(dir);
     else if (registry && !active) showSetupChoices();
-    if (active) { await poll(); window.focusCreatedServer?.(); }
+    if (active) { window.loadConsoleMemory?.(); await poll(); window.focusCreatedServer?.(); }
   } catch (error) {
     setText('instanceTitle','无法读取接入资料');
     instanceFeedback(error.message, true);

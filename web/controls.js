@@ -1,12 +1,24 @@
 'use strict';
 
 const themeKey = 'mc-panel-theme';
+// data-theme 记录用户的显式选择，data-scheme 是实际生效的明暗，供 theme.css 只写一份深色种子。
+const systemDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
 function applyTheme(choice) {
   const root = document.documentElement;
   if (choice === 'light' || choice === 'dark') root.dataset.theme = choice;
   else delete root.dataset.theme;
+  root.dataset.scheme = root.dataset.theme || (systemDark?.matches ? 'dark' : 'light');
 }
+systemDark?.addEventListener?.('change', () => { if (!document.documentElement.dataset.theme) applyTheme('system'); });
 try { applyTheme(localStorage.getItem(themeKey)); } catch { applyTheme('system'); }
+
+// 引用页面顶部 SVG 图标表里的符号。
+function svgIcon(symbol, className = 'ui-icon') {
+  const ns = 'http://www.w3.org/2000/svg', icon = document.createElementNS(ns, 'svg'), use = document.createElementNS(ns, 'use');
+  icon.setAttribute('class', className); icon.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '#' + symbol); icon.append(use);
+  return icon;
+}
 
 function putMonitorText(element, text) {
   if (element.textContent !== text) element.textContent = text;

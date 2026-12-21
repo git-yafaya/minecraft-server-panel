@@ -169,11 +169,16 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
     }
     assert.ok(cards.every(c => c.querySelector('strong').textContent === '—'));
   }
-  Object.assign(data.game,{managed:false,processActive:false,startFailure:'启动脚本仍在等待输入'});
+  Object.assign(data.game,{managed:false,processActive:false,startFailure:'启动脚本仍在等待输入',lastInactiveAt:Date.now()});
   ctx.window.drawDashboard(data,[]);
-  assert.equal(byId('controlHint').hidden,false);
-  assert.equal(byId('controlHint').textContent,data.game.startFailure);
-  assert.equal(byId('controlHint').title,'');
+  assert.equal(byId('overviewName').textContent,'Minecraft');
+  assert.equal(byId('dashboardStopped').hidden,false);
+  assert.match(byId('dashboardStopped').textContent,/^启动失败，停于 今天 \d\d:\d\d$/);
+  assert.equal(byId('dashboardLogTitle').textContent,'上次运行的日志');
+  data.game.performance = {tps:12,mspt:60}; Object.assign(data.game,{online:true,processActive:true,startFailure:''});
+  ctx.window.drawDashboard(data,[]);
+  assert.deepEqual(cards.map(c => c.querySelector('.metric-flag').textContent),['','过低','过高','']);
+  assert.equal(byId('dashboardStopped').hidden,true);
 });
 
 test('玩家表在人数不变时也会刷新停服、开服中和未响应提示', () => {
@@ -542,7 +547,7 @@ test('控制台记住采集开关，导出的原文跟随当前选择', async ()
   assert.equal(await exported.text(),(ctx.raw + '\n').repeat(2));
 });
 
-test('开服失败后页头显示原因，下一次启动清除旧提示', () => {
+test('开服失败后全局横幅显示原因，下一次启动清除旧提示', () => {
   const {ctx,load,run,byId,data} = page('paper');
   load('console_tools','app','instances');
   Object.assign(ctx,{state:data, trendData:null, paintWorldViews() {}});
@@ -552,11 +557,20 @@ test('开服失败后页头显示原因，下一次启动清除旧提示', () =>
   ctx.paintWorldControls();
   assert.equal(byId('status').textContent,'启动失败');
   assert.equal(byId('status').title,'找不到 Java');
-  assert.equal(byId('worldProgress').textContent,'找不到 Java');
+  assert.equal(byId('controlHint').hidden,false);
+  assert.equal(byId('controlHint').dataset.tone,'danger');
+  assert.equal(byId('controlHintText').textContent,'启动失败：找不到 Java');
+  assert.equal(byId('controlHintLink').hidden,false);
+  assert.equal(byId('worldProgress').textContent,'');
   Object.assign(data.game,{processActive:true,state:'starting',startFailure:''});
   ctx.paintWorldControls();
   assert.equal(byId('status').textContent,'开服中');
   assert.equal(byId('status').title,'');
+  assert.equal(byId('controlHint').hidden,true);
+  Object.assign(data.game,{processActive:true,online:true,managed:false,state:'online'});
+  ctx.paintWorldControls();
+  assert.equal(byId('controlHint').hidden,false);
+  assert.match(byId('controlHintText').textContent,/其他控制台运行/);
 });
 
 test('从面板移除需要停服并输入完整服名', async () => {
@@ -581,7 +595,7 @@ test('从面板移除需要停服并输入完整服名', async () => {
   ctx.reloadInstance = () => { reloads++; };
   const wait = button.onclick({currentTarget:button});
   assert.match(byId('confirmMessage').textContent,/不删除服务端文件和存档/);
-  assert.match(byId('confirmMatchLabel').firstElementChild.textContent,/输入服名 海岛服/);
+  assert.match(byId('confirmMatchLabel').firstElementChild.textContent,/输入服务端名称 海岛服/);
   const field = byId('confirmMatch'), accept = byId('confirmAccept');
   for (const [value,blocked] of [['',true],['海岛',true],['海岛服',false]]) {
     field.value = value; field.oninput(); assert.equal(accept.disabled,blocked);
@@ -787,10 +801,10 @@ test('玩家网络图移动采样窗口时只更新读数和坐标，保留滑�
 // 使用页面脚本实际的表单、任务回调和按钮入口，测试期间不启动系统文件选择器或浏览器。
 function provisionPage() {
   const p = page('paper'), {ctx,byId,make,data,load} = p;
-  const streams = [], stored = new Map(), stepButtons = Array.from({length:5}, () => make('button'));
+  const streams = [], stored = new Map(), stepButtons = Array.from({length:3}, () => make('button')), notices = [];
   Object.assign(ctx, {
     registry:{canProvision:true,canManageJava:true,canBrowse:true}, instanceStale:false, reloadingInstance:false, pageInstance:'/servers/old',
-    profile:{edition:'java'}, enterSegment() {}, setDrawer() {}, notice() {}, dismissNotice() {},
+    profile:{edition:'java'}, enterSegment() {}, setDrawer() {}, notice:text => notices.push(text), dismissNotice() {},
     backupSize:n => n + ' B', localStorage:{getItem:k => stored.get(k),setItem:(k,v) => stored.set(k,v)},
     EventSource:class { constructor(url) { this.url = url; streams.push(this); } close() { this.closed = true; }
       send(job) { this.onmessage({data:JSON.stringify(job)}); } }
@@ -815,11 +829,12 @@ function provisionPage() {
     Object.defineProperty(el, 'selectedIndex', {set(i) { this.value = this.children[i]?.value || ''; }});
   }
   load('provision');
-  return {...p,streams,stored,stepButtons,flush:() => new Promise(setImmediate),submit:() => form.onsubmit({preventDefault() {}})};
+  const chooseType = type => { form.elements.serverType.value = type; form.onchange({target:{name:'serverType'}}); };
+  return {...p,streams,stored,stepButtons,notices,chooseType,flush:() => new Promise(setImmediate),submit:() => form.onsubmit({preventDefault() {}})};
 }
 
-test('四类版本从打开时并发预取，切换后丢弃旧回包，版本和加载器可分别重试', async () => {
-  const {ctx,byId,load,stepButtons,flush,submit} = provisionPage();
+test('四类版本从打开时并发预取，同一步切换类型后丢弃旧回包，版本和加载器可分别重试', async () => {
+  const {ctx,byId,load,flush,chooseType} = provisionPage();
   const waiting = new Map(), requests = [], version = byId('createVersion'), loader = byId('createLoader');
   ctx.panelRequest = url => new Promise(resolve => {
     const endpoint = url.slice('/api/provision/'.length);
@@ -827,10 +842,8 @@ test('四类版本从打开时并发预取，切换后丢弃旧回包，版本�
   });
   load('create_server'); ctx.window.openCreateServer();
   assert.deepEqual(requests.slice().sort(), ['fabric','neoforge','paper','vanilla'].map(type => 'versions?type=' + type));
-  await submit(); assert.equal(version.getAttribute('aria-busy'),'true');
-  const selectType = async type => {
-    stepButtons[0].onclick(); byId('createForm').elements.serverType.value = type; await submit();
-  };
+  assert.equal(version.getAttribute('aria-busy'),'true'); assert.equal(byId('createVersionPane').hidden,false);
+  const selectType = async type => { chooseType(type); await Promise.resolve(); };
   await selectType('fabric');
   waiting.get('versions?type=paper')({versions:['1.19']}); await flush();
   assert.equal(version.value,''); assert.equal(version.getAttribute('aria-busy'),'true');
@@ -932,8 +945,8 @@ test('向导仅在放弃已修改或已确认的步骤时询问，放弃运行�
   }
 });
 
-test('新建五步保留选择，校验目录和端口，逐项显示下载进度，取消和失败后都可重试', async () => {
-  const {ctx,byId,load,streams,stored,stepButtons,flush,submit} = provisionPage();
+test('新建三步保留选择，校验目录和端口，逐项显示下载进度，取消和失败后都可重试，完成后不再弹回向导', async () => {
+  const {ctx,byId,load,streams,stored,stepButtons,notices,flush,submit,chooseType} = provisionPage();
   const calls = [], completed = [], form = byId('createForm'), next = byId('createNext');
   let jobs = 0;
   stored.set('mc-panel.create-parent','/last');
@@ -954,10 +967,11 @@ test('新建五步保留选择，校验目录和端口，逐项显示下载进�
   ctx.window.openCreateServer();
   assert.equal(byId('createDialog').open,true);
   assert.equal(form.elements.serverType.value,'paper');
-  await submit(); await flush();
+  await flush();
   assert.equal(byId('createVersion').value,'1.21.4'); assert.equal(byId('createMore').hidden,true);
-  stepButtons[0].onclick(); form.elements.serverType.value = 'fabric';
-  await submit(); await flush();
+  assert.equal(byId('createType').hidden,false); assert.equal(byId('createVersionPane').hidden,false);
+  assert.equal(stepButtons[0].getAttribute('aria-current'),'step'); assert.equal(next.textContent,'下一步');
+  chooseType('fabric'); await flush();
   assert.equal(byId('createMore').hidden,false); assert.equal(byId('createLoader').value,'0.20');
   byId('createVersion').value = '1.21.1'; await byId('createVersion').onchange(); byId('createLoader').value = '0.19';
   await submit(); await flush();
@@ -966,8 +980,10 @@ test('新建五步保留选择，校验目录和端口，逐项显示下载进�
   const memory = byId('createMemory'), key = key => memory.onkeydown({key,preventDefault() {}});
   key('Home'); key('ArrowDown'); assert.equal(memory.getAttribute('aria-valuenow'),'1');
   key('End'); key('ArrowUp'); assert.equal(memory.getAttribute('aria-valuenow'),'8');
-  await submit(); assert.match(byId('createFeedback').textContent,/25566/);
+  await submit(); assert.match(byId('createFeedback').textContent,/25566/); assert.equal(byId('createAdvanced').open,true);
   byId('createPort').value = 25566; await submit(); assert.equal(next.disabled,true);
+  assert.equal(stepButtons[2].getAttribute('aria-current'),'step'); assert.equal(next.textContent,'创建服务端');
+  assert.equal(stepButtons[0].disabled,false); assert.equal(byId('createLocationPane').hidden,true);
   await submit(); assert.equal(jobs,0);
   byId('createEula').checked = true; byId('createEula').onchange();
   let work = submit(); await flush();
@@ -985,16 +1001,15 @@ test('新建五步保留选择，校验目录和端口，逐项显示下载进�
   work = byId('retryCreate').onclick(); await flush();
   streams[2].send({id:'job3',status:'done',stage:'config',dir:'/games/我的服务器'}); await work;
   assert.deepEqual(completed,['/games/我的服务器']);
-  let starts = 0;
-  const button = ctx.document.querySelector('[data-power="start-server"]');
-  Object.assign(button, {click() { starts++; }, getClientRects:() => [1], closest:() => null});
+  // 重新载入后由停服状态的概览承担引导：只提示一次，把焦点给概览里的「开服」，不再打开向导。
+  byId('createDialog').close();
+  let focused = 0;
+  byId('overviewStart').focus = () => { focused++; };
   ctx.window.history = {state:{createdDir:completed[0]},replaceState(value) { this.state = value; }};
   ctx.pageInstance = completed[0]; ctx.window.focusCreatedServer();
-  assert.equal(byId('createTitle').textContent,'服务端已创建'); assert.equal(next.textContent,'开服');
-  assert.equal(ctx.window.history.state,null); assert.equal(starts,0);
-  await byId('closeCreate').onclick(); assert.equal(starts,0); assert.equal(byId('createDialog').open,false);
-  ctx.window.history.state = {createdDir:completed[0]}; ctx.window.focusCreatedServer();
-  await submit(); assert.equal(starts,1); assert.equal(byId('createDialog').open,false);
+  assert.equal(byId('createDialog').open,false); assert.equal(ctx.window.history.state,null);
+  assert.equal(focused,1); assert.match(notices.at(-1),/已创建「.+」，点「开服」即可启动/);
+  ctx.window.focusCreatedServer(); assert.equal(focused,1);
 });
 
 test('Java 设置显示标记与来源，缺少 Java 时下载后只在原服务端继续开服', async () => {
@@ -1117,14 +1132,14 @@ test('进度推送断线后以原任务编号读取终态，不重复创建任�
   assert.deepEqual(paths,['/api/provision/create','/api/provision/job?id=lost']);
 });
 
-test('支持创建的未绑定面板优先展示新建，指定目录和较旧平台仍进入原接入流程', async () => {
+test('支持创建的未绑定面板优先展示最近使用和新建，指定目录和较旧平台仍进入原接入流程', async () => {
   for (const [canProvision,search,choose] of [[true,'',true],[true,'?setup=1&dir=/from-launcher',false],[false,'',false]]) {
     const {ctx,byId,load} = page('paper'), posts = [];
     Object.assign(ctx,{Headers,setPath() {},setDrawer() {},enableMotionAfterPaint() {}});
     ctx.location.href = 'http://panel.invalid/' + search; ctx.location.origin = 'http://panel.invalid';
     ctx.window.history = {replaceState() {}};
     ctx.fetch = async (url,options) => {
-      if (url === '/api/instances') return Response.json({active:'',recent:[],initialDir:'/suggested',canProvision});
+      if (url === '/api/instances') return Response.json({active:'',recent:[{dir:'/srv/生存服',name:'生存服'}],initialDir:'/suggested',canProvision});
       posts.push([url,options.headers.get('X-MC-Instance')]); return Response.json({ok:true});
     };
     byId('chooseInstance').hidden = byId('setupChoices').hidden = true;
@@ -1132,14 +1147,18 @@ test('支持创建的未绑定面板优先展示新建，指定目录和较旧�
     assert.equal(byId('setupChoices').hidden,!choose); assert.equal(byId('chooseInstance').hidden,choose);
     if (choose) {
       assert.equal(byId('createSetup').hidden,false);
-      assert.match(web('index.html'),/id="setupChoices"[^>]*><button id="createSetup"[^>]*>新建服务端<\/button><button id="openSetup"/);
+      assert.equal(byId('instanceTitle').textContent,'开始使用',byId('instanceFeedback').textContent);
+      assert.equal(byId('recentSetup').hidden,false);
+      assert.equal(byId('recentSetupList').children.length,1);
+      assert.equal(byId('recentSetupList').children[0].children[0].getAttribute('aria-label'),'打开「生存服」');
+      assert.match(web('index.html'),/id="setupChoices"[^>]*>\s*<button id="createSetup"[^>]*>[\s\S]*?新建服务端[\s\S]*?<\/button>\s*<button id="openSetup"/);
       await ctx.panelRequest('/api/provision/validate',{method:'POST'});
       assert.deepEqual(posts,[['/api/provision/validate','']]);
     } else assert.equal(byId('instanceDir').value,search ? '/from-launcher' : '/suggested');
   }
 });
 
-test('关于卡支持空首页和旧接口，能复制真实路径，缺少目录时说明原因', async () => {
+test('设置页的关于面板支持旧接口，能复制真实路径，缺少目录时说明原因；首次接入页只留版本小字', async () => {
   for (const [active,dataDirectory,database] of [['','/panel/data',''],['/server','/panel/data','/panel/history/db'],['/server','','/old/db'],['','',''],[null,'','']]) {
     const {ctx,byId,load} = page('paper'), copies = [];
     byId('settings').append(byId('panelAbout'));
@@ -1149,7 +1168,7 @@ test('关于卡支持空首页和旧接口，能复制真实路径，缺少目�
     ctx.fetch = async () => active === null ? new Response(null,{status:404}) : Response.json({active,recent:[],canProvision:true,dataDirectory,database});
     load('instances'); await ctx.loadInstances();
     const path = dataDirectory || database, button = byId('dataLocation');
-    assert.equal(byId('panelAbout').parentElement,byId(active === '' ? 'instanceLanding' : 'settings'));
+    assert.equal(byId('panelAbout').parentElement,byId('settings'));
     assert.equal(byId(active === '' ? 'instanceLanding' : 'mainContent').hidden,false);
     assert.equal(button.title,path); assert.equal(button.disabled,!path);
     if (path) { await button.onclick(); assert.deepEqual(copies,[path]); }

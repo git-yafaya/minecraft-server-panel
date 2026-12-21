@@ -2,13 +2,14 @@
 const byId = id => document.getElementById(id);
 const entryLabel = name => name.endsWith('入口') ? name : name + '入口';
 const lines = byId('lines');
-const follow = byId('follow');
+// 日志停在底部时自动跟随；向上翻看即暂停，并在「回到最新」按钮上累计新日志条数。
+let following = true, newLogCount = 0;
 const showCollection = byId('showCollection'), collectionKey = 'mc-panel.showCollection';
 try { showCollection.checked = localStorage.getItem(collectionKey) === '1'; } catch { showCollection.checked = false; }
 const search = byId('search');
 const level = byId('level');
 const command = byId('command');
-const history = [];
+let history = [];
 let draft = '', historyIndex = 0, cursor = '', entries = [];
 let noticeTimer, lastSeverity = '';
 const make = (tag, text, className) => {
@@ -59,7 +60,7 @@ function confirmAction(title, message, action, {danger = false, match = '', matc
   label.firstElementChild.textContent = match ? '输入' + matchLabel + ' ' + match + ' 以确认' : '';
   field.value = '';
   field.disabled = !match;
-  accept.className = danger ? 'btn-danger' : 'primary';
+  accept.className = danger ? 'danger' : 'primary';
   accept.textContent = action;
   accept.disabled = Boolean(match);
   field.oninput = () => { accept.disabled = field.value !== match; };
@@ -103,21 +104,26 @@ function appendLog(raw, collection, panel) {
 let pausedEntries = null, logQuery = '', searchTimer, programmedTop = null;
 let drawnSearch, drawnLevel, drawnCollection;
 const drawnLogRows = new Map();
+function paintLogBottom() {
+  const button = byId('logBottom');
+  button.hidden = following;
+  button.toggleAttribute('data-new', newLogCount > 0);
+  setText('logBottomText', newLogCount > 0 ? '有 ' + newLogCount + ' 条新日志' : '回到最新');
+}
 function logFollow(enabled) {
-  follow.checked = enabled;
-  byId('logBottom').hidden = enabled;
-  if (enabled) { pausedEntries = null; drawLog(); }
+  following = enabled;
+  if (enabled) { pausedEntries = null; newLogCount = 0; drawLog(); }
   else if (!pausedEntries) pausedEntries = entries;
+  paintLogBottom();
 }
 function trackLogScroll() {
   if (!lines.clientHeight || (programmedTop !== null && Math.abs(lines.scrollTop - programmedTop) < 1)) return;
   programmedTop = null;
   const atBottom = lines.scrollHeight - lines.clientHeight - lines.scrollTop <= 24;
-  if (follow.checked !== atBottom) logFollow(atBottom);
+  if (following !== atBottom) logFollow(atBottom);
 }
 lines.addEventListener('scroll', trackLogScroll, {passive:true});
 byId('logBottom').onclick = () => { logFollow(true); lines.focus({preventScroll:true}); };
-for (const radio of document.querySelectorAll('[name=scrollMode]')) radio.onchange = () => logFollow(follow.checked);
 function highlight(element, pattern) {
   const text = element.textContent;
   let offset = 0;
@@ -165,10 +171,16 @@ function drawLog() {
     lines.querySelector('.logempty')?.remove();
     if (fragment.childNodes.length) lines.append(fragment);
   }
-  lines.scrollTop = follow.checked ? lines.scrollHeight : oldScroll;
+  lines.scrollTop = following ? lines.scrollHeight : oldScroll;
   programmedTop = lines.scrollTop;
 }
 
+// 导出文件名带服务端名称和本地时间，多台服务端的日志放在一起也分得清。
+function exportLogName(name, at) {
+  const pad = n => String(n).padStart(2, '0');
+  const safe = String(name || 'minecraft').replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-').trim() || 'minecraft';
+  return safe + '-' + at.getFullYear() + '-' + pad(at.getMonth() + 1) + '-' + pad(at.getDate()) + '-' + pad(at.getHours()) + pad(at.getMinutes()) + '.log';
+}
 byId('exportLog').onclick = () => {
   const shown = filteredConsoleLines(pausedEntries || entries, level.value, logQuery, showCollection.checked);
   if (!shown.length) return;
@@ -176,12 +188,23 @@ byId('exportLog').onclick = () => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'mc-' + new Date().toISOString().replace(/:/g, '-') + '.log';
+  link.download = exportLogName(panelData?.identity?.name, new Date());
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+  closeConsoleMenu();
 };
+const consoleMenu = byId('consoleMenu'), consoleMore = byId('consoleMore');
+function closeConsoleMenu() {
+  if (consoleMenu.matches?.(':popover-open')) consoleMenu.hidePopover();
+}
+consoleMore.onclick = () => {
+  if (consoleMenu.matches(':popover-open')) { consoleMenu.hidePopover(); return; }
+  consoleMenu.showPopover();
+  positionPanelMenu(consoleMenu, consoleMore);
+};
+consoleMenu.addEventListener?.('toggle', event => consoleMore.setAttribute('aria-expanded', String(event.newState === 'open')));
 
 let pollTimer, polling = false, pollAgain = false;
 let cursorIncludesCollection = false;
@@ -244,9 +267,14 @@ async function poll() {
       trackLogScroll();
       if (log.reset) { entries = []; lastSeverity = ''; }
       const collection = new Set(log.collection), panelRows = new Set(log.panel);
-      entries = entries.concat(log.lines.map((raw, i) => appendLog(raw, collection.has(i), panelRows.has(i)))).slice(-400);
+      const added = log.lines.map((raw, i) => appendLog(raw, collection.has(i), panelRows.has(i)));
+      entries = entries.concat(added).slice(-400);
       if (changedLogMode && pausedEntries && view === 'console') pausedEntries = entries;
-      if (follow.checked || changedLogMode) drawLog();
+      if (following || changedLogMode) drawLog();
+      else if (!log.reset) {
+        newLogCount += filteredConsoleLines(added, level.value, logQuery, showCollection.checked).length;
+        paintLogBottom();
+      }
     }
     drawActivity();
     drawDashboard(data, entries);
@@ -322,6 +350,7 @@ function paintCommandControls() {
     game?.processActive ? '等待服务端响应' : '开服后可发送指令';
   byId('commandHint').hidden = online;
   if (!online) setText('commandHint', hint);
+  command.placeholder = online ? '输入指令，回车发送' : hint;
   for (const button of [byId('sendCommand'), ...byId('shortcuts').querySelectorAll('[data-query]')]) {
     button.disabled = !online || button.hasAttribute('aria-busy');
   }
@@ -378,6 +407,7 @@ function paintWorldControls() {
   const running = Boolean(panelData?.game.processActive || panelData?.game.online);
   remove.disabled = !connected || !panelData || running || waiting || Boolean(panelData.world.busy || pendingWorld || remove.hasAttribute('aria-busy'));
   remove.title = waiting ? '请先取消自动重启' : running ? '请先停服' : '';
+  setText('removeHint', waiting ? '请先取消自动重启，再从面板移除。' : running ? '请先停服，再从面板移除。' : '只从列表移除，不删除服务端文件和存档。');
   paintCommandControls();
   paintWorldViews();
   const diagnose = byId('profileServer');
@@ -389,18 +419,22 @@ function paintWorldControls() {
   }
   if (!connected || !panelData) {
     for (const button of powerButtons) button.disabled = true;
-    window.updateCreatedStart?.();
+    paintControlHint(null);
+    paintOverviewStart();
     return;
   }
   const {game, world} = panelData;
+  // 开停服按钮的样式在所有页面一致：开服始终是主按钮，停服是危险描边，重启是默认按钮。
+  const external = game.processActive && !managed(game);
   for (const button of powerButtons) {
     const start = button.dataset.power === 'start-server';
     button.hidden = waiting || (start ? game.processActive : !game.processActive);
     const ready = start ? !game.processActive : managed(game) && (button.dataset.power === 'stop-server' || game.online);
     button.disabled = Boolean(pendingWorld || world.busy || !ready);
-    button.classList.toggle('primary', start && !['backups','schedules'].includes(byId('workspace').dataset.view) && !(byId('workspace').dataset.view === 'world' && hasWorldDraft()));
+    button.title = !start && external ? '服务端由其他控制台运行，请在原控制台停服' : '';
   }
-  window.updateCreatedStart?.();
+  paintControlHint(game);
+  paintOverviewStart();
   const stopping = world.busy && /停服/.test(world.progress);
   const starting = !stopping && (game.state === 'starting' || world.busy && /开服|启动|载入/.test(world.progress));
   const label = stopping ? '停服中' : starting ? '开服中' : game.online ? '运行中' : game.processActive ? '服务端未响应' : '已停服';
@@ -411,6 +445,7 @@ function paintWorldControls() {
     drawRestartCountdown();
   } else {
     if (starting) status.dataset.state = 'starting';
+    else if (game.startFailure) status.dataset.state = 'startup-failed';
     else delete status.dataset.state;
     setText('status', game.startFailure ? '启动失败' : label);
   }
@@ -418,9 +453,29 @@ function paintWorldControls() {
   status.classList.toggle('busy', waiting || stopping || starting);
   const steady = !world.busy && ((game.online && ['服务端已启动','服务端进程已启动，可在控制台查看加载进度'].includes(world.progress)) ||
     (!game.processActive && world.progress === '服务端已停服'));
-  const overview = byId('workspace').dataset.view === 'overview';
-  setText('worldProgress', game.startFailure ? (overview ? '' : game.startFailure) : steady ? '' : world.progress || '');
+  setText('worldProgress', game.startFailure || steady ? '' : world.progress || '');
 }
+// 「按钮为什么不能点」和启动失败原因放在全局横幅里，任何页面都能看到。
+function paintControlHint(game) {
+  const failure = game?.startFailure || '';
+  const external = Boolean(game?.processActive && !managed(game));
+  const text = failure ? '启动失败：' + failure :
+    external ? '服务端由其他控制台运行。请在原控制台正常停服，再从面板开服以接管。' :
+    game?.state === 'unresponsive' ? '服务端进程在运行，但暂时没有响应。可以在控制台查看日志。' : '';
+  const box = byId('controlHint');
+  setText('controlHintText', text);
+  box.hidden = !text;
+  box.dataset.tone = failure ? 'danger' : 'warn';
+  byId('controlHintLink').hidden = !failure;
+}
+// 停服时概览正文里也放一个开服按钮，和页头的按钮做同一件事。
+function paintOverviewStart() {
+  const start = document.querySelector('[data-power="start-server"]'), button = byId('overviewStart');
+  const game = panelData?.game;
+  button.hidden = !connected || !game || game.processActive || start.hidden;
+  button.disabled = start.disabled;
+}
+byId('overviewStart').onclick = () => document.querySelector('[data-power="start-server"]').click();
 async function submitWorld(body, button, feedback, perform = postAction) {
   if (pendingWorld || !connected || button.matches(':disabled') || body.current !== panelData?.world.name) return false;
   const posting = submit(body, button, feedback, '处理中……', perform);
@@ -482,6 +537,7 @@ async function sendConsoleCommand(text, button) {
     if (history.at(-1) !== text) history.push(text);
     if (history.length > 50) history.shift();
     historyIndex = history.length;
+    saveHistory();
   }
   paintCommandControls();
   return sent;
@@ -500,6 +556,7 @@ byId('preset').addEventListener('change', event => {
 
 function prepareCommand(value, hint) {
   command.value = value;
+  paintFavoriteButton();
   byId('targetPlayer').value = '';
   showPlayerPicker();
   historyIndex = history.length;
@@ -512,11 +569,66 @@ function prepareCommand(value, hint) {
   } else if (hint) notice(hint);
 }
 
+// 收藏、最近发送和指令面板的开关都按当前服务端记在浏览器里。
+function consoleScope() {
+  return typeof pageInstance === 'string' ? pageInstance : '';
+}
+function currentFavoritePrefix() {
+  return favoritePrefixFor(consoleScope());
+}
+function migrateFavorites() {
+  const prefix = currentFavoritePrefix(), marker = 'mc-panel.favorite-migrated@' + encodeURIComponent(consoleScope());
+  if (prefix === favoritePrefix) return;
+  try {
+    if (localStorage.getItem(marker)) return;
+    if (!favoriteCommands(localStorage, prefix).length) {
+      for (const text of favoriteCommands(localStorage)) localStorage.setItem(prefix + text, localStorage.getItem(favoritePrefix + text));
+    }
+    localStorage.setItem(marker, '1');
+  } catch { /* 无法写入时继续显示当前服务端已有的收藏。 */ }
+}
+function saveHistory() {
+  try { localStorage.setItem(historyKeyFor(consoleScope()), JSON.stringify(history.slice(-50))); } catch { /* 当前页仍保留历史。 */ }
+  drawHistory();
+}
+function drawHistory() {
+  const list = byId('historyList');
+  const recent = [...new Set(history.slice().reverse())].slice(0, 10);
+  list.replaceChildren(...recent.map(text => {
+    const row = make('li'), fill = make('button', text, 'favorite-fill');
+    fill.type = 'button';
+    fill.title = text;
+    fill.setAttribute('aria-label', '填入最近发送的指令 ' + text);
+    fill.onclick = () => prepareCommand(text);
+    row.append(fill);
+    return row;
+  }));
+  if (!recent.length) list.append(make('li', '发送过的指令会出现在这里。', 'empty'));
+}
+window.loadConsoleMemory = () => {
+  migrateFavorites();
+  try {
+    const saved = JSON.parse(localStorage.getItem(historyKeyFor(consoleScope())) || '[]');
+    history = Array.isArray(saved) ? saved.filter(text => typeof text === 'string').slice(-50) : [];
+  } catch { history = []; }
+  historyIndex = history.length;
+  drawHistory();
+  drawFavorites();
+};
+function paintFavoriteButton() {
+  const button = byId('saveFavorite');
+  let saved = false;
+  try { saved = command.value.trim() !== '' && localStorage.getItem(currentFavoritePrefix() + command.value.trim()) !== null; } catch { saved = false; }
+  button.setAttribute('aria-pressed', String(saved));
+  const label = saved ? '取消收藏当前指令' : '收藏当前指令';
+  button.setAttribute('aria-label', label);
+  button.title = label;
+}
 function drawFavorites() {
   const list = byId('favoriteList');
   let saved;
   try {
-    saved = favoriteCommands(window.localStorage);
+    saved = favoriteCommands(window.localStorage, currentFavoritePrefix());
   } catch {
     byId('favoriteCount').textContent = '—';
     list.replaceChildren(make('li', '无法读取收藏，请检查浏览器的网站存储权限。', 'empty'));
@@ -524,40 +636,66 @@ function drawFavorites() {
   }
   byId('favoriteCount').textContent = saved.length;
   list.replaceChildren(...saved.map(text => {
-    const row = make('li'), fill = make('button', text, 'favorite-fill'), remove = make('button', '移除');
+    const row = make('li'), fill = make('button', text, 'favorite-fill'), remove = make('button', '移除', 'favorite-remove');
     fill.type = remove.type = 'button';
+    fill.title = text;
     fill.setAttribute('aria-label', '填入收藏指令 ' + text);
     remove.setAttribute('aria-label', '移除收藏指令 ' + text);
     fill.onclick = () => prepareCommand(text);
     remove.onclick = () => {
-      try { localStorage.removeItem(favoritePrefix + text); }
+      try { localStorage.removeItem(currentFavoritePrefix() + text); }
       catch { notice('无法移除收藏，请检查浏览器的网站存储权限。', true); return; }
       drawFavorites();
-      byId('saveFavorite').focus();
+      byId('command').focus();
       notice('已移除收藏');
     };
     row.append(fill, remove);
     return row;
   }));
-  if (!saved.length) list.append(make('li', '输入指令后可点「收藏当前输入」。', 'empty'));
+  if (!saved.length) list.append(make('li', '在输入框里写好指令，点星标即可收藏。', 'empty'));
+  paintFavoriteButton();
 }
 
 byId('saveFavorite').onclick = () => {
   let text;
   try { text = favoriteText(command.value); }
   catch (error) { notice(error.message, true); command.focus(); return; }
+  const key = currentFavoritePrefix() + text;
+  let removed = false;
   try {
-    const key = favoritePrefix + text;
-    if (localStorage.getItem(key) !== null) { notice('这条指令已经收藏'); return; }
-    localStorage.setItem(key, String(Date.now()));
+    if (localStorage.getItem(key) !== null) { localStorage.removeItem(key); removed = true; }
+    else localStorage.setItem(key, String(Date.now()));
   } catch { notice('浏览器未能保存收藏，请检查本地存储空间和权限', true); return; }
   drawFavorites();
-  notice('已收藏指令');
+  notice(removed ? '已取消收藏' : '已收藏指令');
 };
 window.addEventListener('storage', event => {
-  if (event.key === null || event.key.startsWith(favoritePrefix)) drawFavorites();
+  if (event.key === null || event.key.startsWith('mc-panel.favorite')) drawFavorites();
 });
 drawFavorites();
+drawHistory();
+
+const toolsToggle = byId('consoleToolsToggle'), consoleTools = byId('consoleTools'), toolsKey = 'mc-panel.consoleTools';
+function showConsoleTools(open, remember = true) {
+  consoleTools.hidden = !open;
+  toolsToggle.setAttribute('aria-expanded', String(open));
+  if (remember) { try { localStorage.setItem(toolsKey, open ? '1' : '0'); } catch { /* 当前页保留开关。 */ } }
+}
+toolsToggle.onclick = () => showConsoleTools(consoleTools.hidden);
+try { showConsoleTools(localStorage.getItem(toolsKey) === '1', false); } catch { showConsoleTools(false, false); }
+const levelButtons = byId('levelButtons');
+window.syncConsoleLevel = () => {
+  for (const button of levelButtons.querySelectorAll('button')) {
+    const pressed = String(button.value === level.value);
+    if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+  }
+};
+levelButtons.onclick = event => {
+  const button = event.target.closest('button');
+  if (!button || button.value === level.value) return;
+  level.value = button.value;
+  applyLogFilter();
+};
 
 function inConsole(action) {
   if (byId('workspace').dataset.view === 'console') { action(); return; }
@@ -600,7 +738,7 @@ byId('preparePlayer').onclick = () => {
 function showPlayerPicker() {
   byId('targetPlayer').hidden = !command.value.includes('<玩家>');
 }
-command.oninput = showPlayerPicker;
+command.oninput = () => { showPlayerPicker(); paintFavoriteButton(); };
 byId('targetPlayer').onchange = event => {
   if (event.target.value && command.value.includes('<玩家>')) {
     command.value = fillPlayerTarget(command.value, event.target.value);
@@ -626,6 +764,7 @@ command.onkeydown = event => {
   historyIndex = Math.max(0, Math.min(history.length, historyIndex + (event.key === 'ArrowUp' ? -1 : 1)));
   command.value = history[historyIndex] ?? draft;
   showPlayerPicker();
+  paintFavoriteButton();
 };
 setupRankEditor();
 function applyLogFilter() {
