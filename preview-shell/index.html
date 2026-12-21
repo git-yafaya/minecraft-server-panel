@@ -914,7 +914,8 @@ dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
 #saveFavorite[aria-pressed=true] svg { fill:currentColor; color:var(--warn); }
 .terminal #sendCommand { margin-inline-start:4px; }
 .terminal #targetPlayer { max-width:36%; --surface:var(--term-field); --ink:var(--terminal-ink); --line:var(--term-line); }
-#commandHint { flex:none; padding:0 16px 8px; font-size:12px; color:var(--term-muted); }
+/* 发不了指令的原因已写在输入框占位文字里，这一行只留给读屏播报。 */
+#commandHint { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 /* 指令面板：填入模板、一键查询、收藏、最近发送，四块用标题区分。 */
 .console-side { width:280px; flex:none; display:flex; flex-direction:column; gap:20px; padding:16px; overflow:auto; overscroll-behavior:contain; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
 .console-side h3 { font-size:13px; }
