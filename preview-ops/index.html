@@ -1,6 +1,102 @@
 <!doctype html>
 <html lang="zh-CN" data-binding="pending" data-session="loading">
 <head><script>window.MOCK_THEME="light";window.mockExtra=[];window.mockState=[];
+// manage 区域补充的演示数据：玩家名单结构、在线时长与延迟、动态时间线、模组更新和属性保存回显。
+(function () {
+  const minute = 60000;
+  let listState = null, propertyState = null, propertyRevision = 1;
+  function lists(ctx) {
+    if (!listState) {
+      listState = {};
+      for (const [kind, entries] of Object.entries(ctx.lists)) listState[kind] = {entries: entries.map(e => ({...e})), revision: 'v1'};
+      listState.ops.entries.push({name: 'Alex', uuid: '853c80ef-3c37-49fd-aa49-938b674adae6', level: 2});
+      listState.whitelist.entries.push({name: 'Mira', uuid: '4e77a4e9-4444-4f4f-9a9a-444444444444'}, {name: 'Noah', uuid: '5f88b5fa-5555-4f4f-9a9a-555555555555'});
+      listState['banned-ips'].entries.push({ip: '203.0.113.7', reason: '刷屏', created: '2026-12-10 21:00:00 +0800', source: 'Server', expires: 'forever'});
+    }
+    return listState;
+  }
+  function properties(ctx) {
+    propertyState ||= {...ctx.properties, 'rcon.password': undefined};
+    delete propertyState['rcon.password'];
+    return propertyState;
+  }
+  window.mockExtra.push((url, method, body, ctx) => {
+    const p = url.pathname;
+    if (p === '/api/config/lists') {
+      const data = lists(ctx);
+      if (method === 'POST') {
+        const req = JSON.parse(body), list = data[req.list];
+        if (req.action === 'add') list.entries.push(req.list === 'banned-ips' ? {ip: req.target, reason: req.reason || '', expires: 'forever'} : {name: req.target, level: req.level, reason: req.reason, expires: 'forever'});
+        else list.entries = list.entries.filter(row => (row.name || row.ip) !== req.target);
+        list.revision += 'x';
+        return {...list, message: (req.action === 'add' ? '已添加 ' : '已移除 ') + req.target};
+      }
+      return data;
+    }
+    if (p === '/api/config/properties') {
+      const values = properties(ctx);
+      if (method === 'POST') { Object.assign(values, JSON.parse(body).changes); propertyRevision++; }
+      return {revision: 'r' + propertyRevision, edition: 'java', values, writeOnly: ['rcon.password']};
+    }
+    if (p === '/api/addons/check' && method === 'POST') {
+      return {results: ctx.mods.map((m, i) => ({file: m.file, state: i === 0 ? 'available' : i === 2 ? 'available' : 'current', version: i === 0 ? '2.21.0' : i === 2 ? '22.5' : m.version})),
+        checkedAt: ctx.iso(ctx.now), updateRevision: 'u1', cached: false};
+    }
+    if (p === '/api/addons') {
+      const items = ctx.mods.map((m, i) => ({...m, environment: i === 1 ? 'server' : m.environment,
+        homepage: i === 0 ? 'https://essentialsx.net/' : '', source: i === 0 ? 'https://github.com/EssentialsX/Essentials' : ''}));
+      return {items, updates: [{file: ctx.mods[0].file, state: 'available', version: '2.21.0'}], checkedAt: ctx.iso(ctx.now - 12 * minute), updateRevision: 'u1'};
+    }
+    if (p === '/api/player-history') {
+      const end = ctx.now, start = end - Number(url.searchParams.get('minutes') || 15) * minute;
+      const player = [], server = [];
+      for (let at = start; at <= end; at += 15000) {
+        const i = (at - start) / 15000;
+        player.push({at, ms: Math.round(38 + 9 * Math.sin(i / 5) + (i % 17 === 0 ? 40 : 0)), route: '生存服入口'});
+        server.push({at, tps: 19.9 + 0.08 * Math.sin(i / 7)});
+      }
+      return {start, end, interval: 15, closedAt: null, player, server, warnings: []};
+    }
+    return undefined;
+  });
+  window.mockState.push((state, url, ctx) => {
+    const now = ctx.now;
+    state.world.rules = {...state.world.rules, allowFlight: false, doFireTick: true, mobGriefing: true, protectExplosionBlocks: false};
+    if (state.game.online) {
+      state.game.network = {Steve: {route: '生存服入口', ms: 32}, Alex: {route: '生存服入口', ms: 58}, Kai: {route: '生存服入口', ms: 121}, Sunny: {route: '生存服入口', ms: 44}};
+      state.game.joinedAt = {Steve: now - 37 * minute, Alex: now - 29 * minute, Kai: now - 12 * minute, Sunny: now - 5 * minute};
+      state.compatibility.capabilities.playerNetwork = true;
+    }
+    state.game.offlineLogin = false;
+    if (url.searchParams.get('disconnects') === '1') {
+      state.disconnects = {total: 4, events: [
+        {at: now - 3 * minute, name: 'Mira', reason: '离开游戏（日志未提供原因）'},
+        {at: now - 48 * minute, name: 'Noah', reason: 'Timed out'},
+        {at: now - 95 * minute, name: 'Kai', reason: 'Flying is not enabled on this server'},
+        {at: now - 180 * minute, name: 'Mira', reason: 'Disconnected'}],
+        joins: [{at: now - 5 * minute, name: 'Sunny'}, {at: now - 12 * minute, name: 'Kai'}, {at: now - 20 * minute, name: 'Mira'},
+          {at: now - 29 * minute, name: 'Alex'}, {at: now - 37 * minute, name: 'Steve'}, {at: now - 70 * minute, name: 'Noah'}]};
+    }
+    if (url.searchParams.get('access') === '1') {
+      state.ops = [{name: 'Steve', uuid: '069a79f4-44e9-4726-a5be-fca90e38aaf5', level: 4}, {name: 'Alex', uuid: '853c80ef-3c37-49fd-aa49-938b674adae6', level: 2}];
+    }
+  });
+  // 演示页单独构建 manage 分支时，壳层的工具栏和说明条样式可能还没合入，这里补一个最小的替身。
+  document.addEventListener('DOMContentLoaded', () => {
+    const probe = document.createElement('div');
+    probe.className = 'page-toolbar';
+    document.body.append(probe);
+    const missing = getComputedStyle(probe).display !== 'flex';
+    probe.remove();
+    if (!missing) return;
+    const style = document.createElement('style');
+    style.textContent = '.page-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}' +
+      '.page-note{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 8px 8px 12px;border-radius:8px;background:var(--surface-2);color:var(--muted);font-size:13px}' +
+      'button.danger{color:var(--accent-ink);background:var(--danger);border-color:transparent}';
+    document.head.append(style);
+  });
+})();
+
 // ops 区域补充的演示数据：定时任务（含等空服时和已结束的一次性任务）、预览、卡顿和性能采样、崩溃详情、联机入口的隧道。
 (function () {
   const pad = n => String(n).padStart(2, '0');
@@ -6889,11 +6985,11 @@ if (typeof document !== 'undefined') (() => {
       byId('newSchedule').disabled = false;
       render(d);
       if (scheduleActions[params.get('new')] && !dialog.open) {
-        history.replaceState(null,'','#schedules');
+        window.history.replaceState(null,'','#schedules');
         editor(null,false,params.get('new'));
       }
     } catch (error) {
-      if (!req.signal.aborted) opsNote('scheduleStatus',error.fromPanel ? error.message : 'DEBUG ' + error.stack);
+      if (!req.signal.aborted) opsNote('scheduleStatus',error.fromPanel ? error.message : '暂时读不到定时任务，稍后自动重试。');
     } finally { if (reading === req && current()) poll = setTimeout(load,5000); }
   }
   window.updateScheduleView = () => { if (dialog.open) paintScheduleSupport(); return load(); };
