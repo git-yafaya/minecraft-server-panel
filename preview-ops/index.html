@@ -1413,7 +1413,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 
 /* 任务编辑器 */
 .ops-editor { width:min(560px,calc(100vw - 32px)); padding:0; }
-.ops-editor>form { display:grid; gap:20px; padding:20px 24px; max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; }
+.ops-editor>form { display:grid; gap:20px; padding:20px 24px; max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 .ops-editor>form>.card-head { margin:0; }
 .ops-step { display:grid; gap:12px; margin:0; padding:0; border:0; min-width:0; }
 .ops-step+.ops-step { padding-top:20px; border-top:1px solid var(--line); }
@@ -1443,10 +1443,12 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .ops-stepper input { width:5ch; text-align:center; }
 .ops-at { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:12px; align-items:start; }
 .ops-at label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
+.ops-at mc-select,.entry-grid mc-select { display:block; width:100%; }
+.ops-editor label :is(input,textarea),.ops-editor mc-select { color:var(--ink); }
 #scheduleTime { width:100%; }
 .ops-preview { display:grid; gap:4px; padding:10px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:12px; }
 .ops-preview:not(:has(li)):has(.hint:empty) { display:none; }
-.ops-preview ol { margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
+#schedulePreview { margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
 .ops-choice { display:grid; grid-template-columns:18px minmax(0,1fr); gap:10px; align-items:start; padding:10px 12px; border:1px solid var(--line); border-radius:10px; cursor:pointer; }
 .ops-choice:has(:checked) { border-color:color-mix(in oklab,var(--accent),var(--line) 40%); background:color-mix(in oklab,var(--accent-soft),var(--surface) 40%); }
 .ops-choice input { margin:3px 0 0; }
@@ -6553,6 +6555,7 @@ if (typeof document !== 'undefined') (() => {
   };
   window.updateRoutesView = () => {
     const page = byId('workspace').dataset.view;
+    if (page !== 'overview' && dialog.open && !saving) dialog.close();
     const next = hasPanelInstance() && !document.hidden && profile !== undefined && page === 'overview' ? page : '';
     const canProbe = hasCapability('routesProbe'), online = isOnline();
     if (view === next && probeEnabled === canProbe && serverOnline === online) return;
@@ -6869,6 +6872,8 @@ if (typeof document !== 'undefined') (() => {
   }
   async function load() {
     clearTimeout(poll); reading?.abort();
+    // 离开本页（例如浏览器后退）时收起编辑器，不让隐藏的弹窗挡住其他页面。
+    if (byId('workspace').dataset.view !== 'schedules' && dialog.open && !saving) dialog.close();
     if (!current()) { closeMenu(); return; }
     const params = new URLSearchParams(location.hash.split('?')[1]);
     const req = new AbortController(); reading = req;
