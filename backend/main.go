@@ -335,6 +335,8 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 		return queue("已开始切换存档", func() error { return p.newWorld(name, retireWorld) })
 	case "backup-world":
 		return queue("已开始备份当前存档", func() error { return p.backup(name) })
+	case "delete-backup":
+		return 200, "备份已删除", p.deleteBackup(str(b["point"]))
 	case "restore-world":
 		id := str(b["point"])
 		if _, e := p.pointPath(id); e != nil {

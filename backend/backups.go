@@ -184,6 +184,28 @@ func (p *panel) pointsList() (object, error) {
 	})
 	return object{"points": points, "damaged": damaged}, nil
 }
+// 删除单份备份。占用操作槽，避免和正在读取同一文件的恢复、正在写入的备份交错。
+func (p *panel) deleteBackup(id string) error {
+	path, e := p.pointPath(id)
+	if e != nil {
+		return e
+	}
+	if !p.claim() {
+		return invalid("正在执行存档操作，请稍后再删除备份")
+	}
+	defer p.release()
+	p.pointsMu.Lock()
+	defer p.pointsMu.Unlock()
+	if e = os.Remove(path); e != nil {
+		if os.IsNotExist(e) {
+			return invalid("备份已移走或不存在，请刷新")
+		}
+		return e
+	}
+	delete(p.points, id)
+	return nil
+}
+
 func worldFiles(folder string) (map[string]fileMark, error) {
 	files := map[string]fileMark{}
 	e := filepath.WalkDir(folder, func(path string, d fs.DirEntry, e error) error {
