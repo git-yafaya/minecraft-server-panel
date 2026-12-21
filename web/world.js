@@ -1,12 +1,24 @@
 'use strict';
 
-// 单份世界草稿覆盖实时规则与下次启动参数，数据刷新时保留用户正在编辑的字段。
+// 世界设置只有一份草稿：规则、属性和启动参数按生效时机分组，数据刷新时保留正在编辑的字段。
 const worldForm = byId('worldForm');
-const worldSwitches = ['keepInventory','allowFlight','protectExplosionBlocks','doFireTick','mobGriefing'];
-const worldRuleKeys = ['ruleMode','ruleDifficulty', ...worldSwitches];
+const worldSwitches = ['allowFlight','keepInventory','doFireTick','mobGriefing','protectExplosionBlocks'];
 const worldHeapKeys = ['heapInitial','heapMax'];
-const worldDraft = {name:null, base:{}, latest:{}};
-let worldHeapUnit = 1024;
+const worldStatic = {
+  ruleMode:{rule:'mode', prop:'gamemode', label:'默认游戏模式'},
+  ruleDifficulty:{rule:'difficulty', prop:'difficulty', label:'难度'},
+  allowFlight:{rule:'allowFlight', prop:'allow-flight', label:'允许持续悬空'},
+  keepInventory:{rule:'keepInventory', label:'死亡不掉落'},
+  doFireTick:{rule:'doFireTick', label:'火焰自然蔓延'},
+  mobGriefing:{rule:'mobGriefing', label:'生物改动地形'},
+  protectExplosionBlocks:{rule:'protectExplosionBlocks', label:'爆炸不破坏方块'},
+  heapMax:{heap:'maxMiB', label:'最大内存'},
+  heapInitial:{heap:'initialMiB', label:'初始内存'},
+  viewDistance:{prop:'view-distance', legacy:'view', label:'视距'},
+  simulationDistance:{prop:'simulation-distance', legacy:'simulation', label:'模拟距离'}
+};
+const worldDraft = {name:null, base:{}, source:{}};
+let worldHeapUnit = 1024, worldRestartPending = null, worldChoicesEdition, savingWorld = false;
 const worldField = key => worldForm.elements.namedItem(key);
 
 function worldMessage(id, value) {
@@ -15,80 +27,118 @@ function worldMessage(id, value) {
   node.hidden = !value;
 }
 
-function worldFieldValue(key) {
-  const field = worldField(key);
-  if (worldSwitches.includes(key)) return String(field.checked);
-  if (worldHeapKeys.includes(key) && field.value !== '') return String(field.valueAsNumber * worldHeapUnit);
-  return field.value;
-}
-
-function setWorldField(key, value) {
-  const field = worldField(key);
-  if (worldSwitches.includes(key)) field.checked = value === 'true';
-  else if (worldHeapKeys.includes(key) && value !== '') field.value = Number(value) / worldHeapUnit;
-  else field.value = value;
-}
-
-function changedWorldKeys() {
-  return Object.keys(worldDraft.base).filter(key => worldFieldValue(key) !== worldDraft.base[key]);
-}
-
 function hasGenericProperties() {
   return typeof profile !== 'undefined' && ['java','bedrock'].includes(profile?.edition) && profile.capabilities?.properties === true;
 }
-function hasWorldDraft() { return changedWorldKeys().length > 0 || byId('propertyPanel')?.dataset?.dirty === 'true'; }
+function simulationProperty() { return profile?.edition === 'bedrock' ? 'tick-distance' : 'simulation-distance'; }
+function staticProperty(key) { return key === 'simulationDistance' ? simulationProperty() : worldStatic[key].prop; }
 
 function beforeDraftUnload(event) { event.preventDefault(); event.returnValue = ''; }
-
 function syncUnloadGuard() {
   if (document.querySelector('[data-dirty="true"]')) window.addEventListener('beforeunload', beforeDraftUnload);
   else window.removeEventListener('beforeunload', beforeDraftUnload);
 }
 
-function worldSource(world) {
-  const data = {};
-  if (hasCapability('rules') && world.rules) {
-    data.ruleMode = world.rules.mode;
-    data.ruleDifficulty = world.rules.difficulty;
-    for (const key of worldSwitches) if (typeof world.rules[key] === 'boolean') data[key] = String(world.rules[key]);
+function worldFieldValue(key) {
+  const field = worldField(key);
+  if (worldSwitches.includes(key)) return String(field.checked);
+  if (worldHeapKeys.includes(key) && field.value !== '') return String(Math.round(field.valueAsNumber * worldHeapUnit));
+  return field.value;
+}
+function setWorldField(key, value) {
+  const field = worldField(key);
+  if (worldSwitches.includes(key)) field.checked = value === 'true';
+  else if (worldHeapKeys.includes(key) && value !== '') field.value = Number(value) / worldHeapUnit;
+  else {
+    if (field.options && value !== '' && !field.options.some(option => option.value === value)) field.append(new Option(value,value));
+    field.value = value;
   }
-  if (hasCapability('startup')) {
-    if (!hasGenericProperties() && world.view && world.simulation) {
-      data.viewDistance = String(world.view);
-      data.simulationDistance = String(world.simulation);
-    }
-    if (world.heap) {
-      data.heapInitial = String(world.heap.initialMiB);
-      data.heapMax = String(world.heap.maxMiB);
-    }
+}
+
+// 运行中且规则桥接已同步时，规则走游戏指令立即生效；否则写入属性，下次开服生效。
+function liveRules(world, game) {
+  return Boolean(connected && game?.online && managed(game) && hasCapability('rules') && world.rules);
+}
+function worldSource(world, game = panelData?.game) {
+  const values = {}, source = {};
+  const live = liveRules(world, game), props = hasGenericProperties() ? propertyData?.values : null;
+  for (const [key, spec] of Object.entries(worldStatic)) {
+    const prop = spec.prop && staticProperty(key);
+    let value;
+    if (spec.rule && live && world.rules[spec.rule] !== undefined) { source[key] = 'rule'; value = world.rules[spec.rule]; }
+    else if (prop && props && Object.hasOwn(props, prop)) { source[key] = 'property'; value = props[prop]; }
+    else if (spec.heap && hasCapability('startup') && world.heap) { source[key] = 'heap'; value = world.heap[spec.heap]; }
+    else if (spec.legacy && hasCapability('startup') && !hasGenericProperties() && world.view && world.simulation) { source[key] = 'legacy'; value = world[spec.legacy]; }
+    else continue;
+    values[key] = String(value);
   }
-  return data;
+  return {values, source};
+}
+
+function changedWorldKeys() {
+  return Object.keys(worldDraft.base).filter(key => worldFieldValue(key) !== worldDraft.base[key]);
+}
+function hasWorldDraft() {
+  return changedWorldKeys().length > 0 || (typeof propertyChanges === 'function' && Object.keys(propertyChanges()).length > 0);
 }
 
 function syncWorldDraft(world, discard = false) {
-  const source = worldSource(world), dirty = changedWorldKeys();
-  worldDraft.latest = source;
-  if (!discard && worldDraft.name !== world.name && dirty.length) return;
+  const {values, source} = worldSource(world), dirty = discard ? [] : changedWorldKeys();
+  if (!discard && worldDraft.name !== null && worldDraft.name !== world.name && dirty.length) return;
   if (discard || worldDraft.name !== world.name) {
     worldDraft.base = {};
     dirty.length = 0;
   }
   worldDraft.name = world.name;
-  for (const [key, value] of Object.entries(source)) {
+  worldDraft.source = source;
+  for (const [key, value] of Object.entries(values)) {
     if (!dirty.includes(key) && worldFieldValue(key) !== value) setWorldField(key, value);
     worldDraft.base[key] = value;
   }
   for (const key of Object.keys(worldDraft.base)) {
-    if (!Object.hasOwn(source, key) && !dirty.includes(key)) delete worldDraft.base[key];
+    if (!Object.hasOwn(values, key) && !dirty.includes(key)) delete worldDraft.base[key];
   }
 }
 
+// 备份、定时任务等页面也用这句话说明为什么暂时不能操作。
 function gameEditHint(game) {
   if (!connected) return '面板连接中断，正在重试。';
   if (!game.online && !game.processActive) return '开服后可使用。';
   if (!managed(game)) return '请在原控制台停服，再从面板开服。';
   if (!game.online) return '等待服务端完成开服。';
   return '';
+}
+
+function formatMiB(value) {
+  const mib = Number(value);
+  if (!Number.isFinite(mib)) return '—';
+  return mib % 1024 === 0 || mib >= 10240 ? (mib / 1024).toLocaleString('zh-CN',{maximumFractionDigits:2}) + ' GiB' : mib + ' MiB';
+}
+function describeWorldValue(field, value) {
+  if (field?.type === 'checkbox') return value === 'true' ? '开' : '关';
+  if (field?.options) return field.options.find(option => option.value === value)?.textContent || value;
+  const text = String(value);
+  return text === '' ? '空' : Array.from(text).length > 24 ? Array.from(text).slice(0,24).join('') + '…' : text;
+}
+// 草稿里每一项改了什么、什么时候生效。
+function worldChanges() {
+  const {game} = panelData, list = [];
+  for (const key of changedWorldKeys()) {
+    const source = worldDraft.source[key], spec = worldStatic[key];
+    const heap = worldHeapKeys.includes(key);
+    list.push({key, label:spec.label, source,
+      from:heap ? formatMiB(worldDraft.base[key]) : describeWorldValue(worldField(key), worldDraft.base[key]),
+      to:heap ? formatMiB(worldFieldValue(key)) : describeWorldValue(worldField(key), worldFieldValue(key)),
+      timing:source === 'rule' ? 'now' : game.processActive ? 'restart' : 'next'});
+  }
+  for (const [key, value] of Object.entries(propertyChanges())) {
+    const field = propertyControls.get(key);
+    list.push({key, label:field.getAttribute('aria-label') || key, source:'property',
+      from:field.type === 'password' ? '原值' : describeWorldValue(field, field.dataset.base),
+      to:field.type === 'password' ? (value ? '新值' : '空') : describeWorldValue(field, value),
+      timing:game.processActive ? 'restart' : 'next'});
+  }
+  return list;
 }
 
 function validateWorldHeap() {
@@ -98,10 +148,10 @@ function validateWorldHeap() {
   for (const key of worldHeapKeys) {
     const field = worldField(key), value = field.valueAsNumber * worldHeapUnit;
     let error = '';
-    if (heap && !byId('heapFields').hidden) {
-      if (!Number.isInteger(value) || value < 1) error = '内存须能换算为正整数 MiB。';
-      else if (value > hostMiB) error = '内存不能超过本机的 ' + hostMiB.toLocaleString('zh-CN') + ' MiB。';
-      else if (key === 'heapMax' && initial > value) error = '最大堆内存不能小于初始堆内存。';
+    if (heap && worldDraft.source[key] === 'heap') {
+      if (!Number.isInteger(Math.round(value * 1000) / 1000) || value < 1) error = '内存须能换算为正整数 MiB。';
+      else if (hostMiB > 0 && value > hostMiB) error = '内存不能超过本机的 ' + formatMiB(hostMiB) + '。';
+      else if (key === 'heapMax' && initial > value) error = '最大内存不能小于初始内存。';
     }
     field.setCustomValidity(error);
     field.setAttribute('aria-invalid', String(Boolean(error)));
@@ -113,118 +163,217 @@ function validateWorldHeap() {
 
 function paintWorldDraft() {
   if (!panelData) return;
-  const {world, game} = panelData, changed = changedWorldKeys();
-  const dirty = changed.length > 0, stale = worldDraft.name !== world.name;
-  const needsRules = changed.some(key => worldRuleKeys.includes(key));
-  const needsStartup = changed.some(key => !worldRuleKeys.includes(key));
+  const {world, game} = panelData, changes = worldChanges();
+  const dirty = changes.length > 0, stale = worldDraft.name !== world.name;
+  const restartCount = changes.filter(change => change.timing === 'restart').length;
   const validHeap = validateWorldHeap();
-  const unavailable = changed.some(key => !Object.hasOwn(worldDraft.latest,key)) ||
-    needsRules && byId('rules').hidden || needsStartup && byId('distances').hidden;
-  const save = byId('saveWorld');
+  const unavailable = changes.some(change => change.source !== 'property' && !worldDraft.source[change.key]);
+  const save = byId('saveWorld'), restart = byId('saveRestartWorld');
   worldForm.dataset.dirty = String(dirty);
-  byId('worldSaveBar').hidden = !dirty && !save.hasAttribute('aria-busy');
-  const hint = stale ? '存档已切换，放弃旧草稿后可继续。' : unavailable || !connected ? '有未保存的修改，等待服务端设置就绪。' :
-    needsStartup && !world.beforeFirstStart ? '有未保存的修改，保存后将' + (game.processActive ? '重启。' : '开服。') : '有未保存的修改';
-  setText('worldDraftStatus',dirty ? hint : '');
-  byId('discardWorld').disabled = Boolean(pendingWorld);
-  save.disabled = !dirty || stale || unavailable || !connected || Boolean(pendingWorld || world.busy) ||
-    needsStartup && (!validHeap || !hasGenericProperties() && (!byId('viewDistance').validity.valid || !byId('simulationDistance').validity.valid));
+  byId('worldSaveBar').hidden = !dirty && !savingWorld;
+  const status = stale ? '存档已切换，请先放弃之前的修改。' : unavailable || !connected ? changes.length + ' 项修改，等待服务端设置就绪' :
+    game.processActive ? (restartCount ? changes.length + ' 项修改，其中 ' + restartCount + ' 项重启后生效' : changes.length + ' 项修改，保存后立即生效') :
+    changes.length + ' 项修改，下次开服生效';
+  if (!savingWorld) setText('worldDraftStatus', dirty ? status : '');
+  const blocked = !dirty || stale || unavailable || !connected || savingWorld || Boolean(pendingWorld || world.busy) || !validHeap;
+  save.disabled = blocked;
+  restart.hidden = !(game.processActive && restartCount > 0);
+  restart.disabled = blocked || !game.online || !managed(game);
+  restart.title = game.processActive && !managed(game) ? '服务端不是由面板启动的，请在原控制台重启' : '';
+  byId('discardWorld').disabled = savingWorld || Boolean(pendingWorld);
   syncUnloadGuard();
 }
 
-function worldFieldset(id, hintId, hint, busy) {
-  const fields = byId(id);
-  fields.hidden = Boolean(hint);
-  fields.disabled = Boolean(hint || busy);
-  worldMessage(hintId, hint);
+function fillRuleChoices() {
+  const edition = profile?.edition === 'bedrock' ? 'bedrock' : 'java';
+  if (worldChoicesEdition === edition) return;
+  worldChoicesEdition = edition;
+  const spec = propertySpecFor(edition);
+  for (const [id, key] of [['ruleMode','gamemode'],['ruleDifficulty','difficulty']]) {
+    const field = byId(id), value = field.value;
+    field.replaceChildren(...Object.entries(spec.get(key)[1]).map(([val, name]) => new Option(name, val)));
+    if (value) setWorldField(id, value);
+  }
+  const bedrock = edition === 'bedrock';
+  Object.assign(byId('viewDistance'), {min:bedrock ? '5' : '3', max:bedrock ? '96' : '32'});
+  Object.assign(byId('simulationDistance'), {min:bedrock ? '4' : '3', max:bedrock ? '12' : '32'});
+}
+
+function ruleStatus(world, game) {
+  if (!hasCapability('rules') || liveRules(world, game)) return '';
+  if (!connected) return '面板连接中断，正在重试。';
+  if (!game.processActive) return '死亡不掉落等规则要开服后才能修改。';
+  if (!managed(game)) return '服务端不是由面板启动的，死亡不掉落等规则暂时不能修改。';
+  if (!game.online) return '等服务端开服完成后，就能修改死亡不掉落等规则。';
+  return '正在等待游戏规则桥接同步……';
 }
 
 function drawWorldPage({world, game, chunky}) {
-  const liveHint = gameEditHint(game), busy = pendingWorld || world.busy;
-  worldForm.hidden = !connected || !hasCapability('rules') && !hasCapability('startup');
-  byId('worldChunky').hidden = byId('worldDanger').hidden = !connected;
+  refreshPropertiesIfStale();
+  fillRuleChoices();
   syncWorldDraft(world);
   const stale = worldDraft.name !== world.name;
+  const busy = !connected || stale || savingWorld || Boolean(pendingWorld || world.busy);
+  const source = worldDraft.source, later = game.processActive ? '重启后生效' : '下次开服生效';
   setText('worldInfo', world.name || '—');
-  setPath('boundGameDir', world.directory);
-  const ruleHint = liveHint || (!world.rules ? '等待规则桥同步当前存档。' : '');
-  worldFieldset('rules','ruleStatus',ruleHint,busy || stale);
+
+  const live = liveRules(world, game);
+  byId('ruleModeRow').hidden = !source.ruleMode;
+  byId('ruleDifficultyRow').hidden = !source.ruleDifficulty;
+  let anyRule = Boolean(source.ruleMode || source.ruleDifficulty);
   for (const row of worldForm.querySelectorAll('[data-world-rule]')) {
-    const available = typeof world.rules?.[row.dataset.worldRule] === 'boolean';
-    row.hidden = !available;
-    row.querySelector('input').disabled = !available;
+    row.hidden = !source[row.dataset.worldRule];
+    anyRule ||= !row.hidden;
   }
-  const canStartOffline = !game.processActive && world.heap && connected;
-  const startupHint = canStartOffline ? '' : liveHint;
-  const heapHint = !connected ? liveHint : !world.heap ? world.heapIssue || '等待读取启动内存。' : startupHint;
-  worldFieldset('heapFields','heapStatus',heapHint,busy || stale);
-  worldFieldset('distances','distanceStatus',startupHint,busy || stale);
-  byId('worldDistanceCard').hidden = hasGenericProperties();
-  if (hasGenericProperties()) byId('distances').disabled = true;
-  paintPropertyPanel();
-  worldMessage('heapHint', world.hostMiB > 0 ? '本机 ' + (world.hostMiB / 1024).toLocaleString('zh-CN', {maximumFractionDigits:2}) + ' GiB' : '');
-  const newWorld = byId('newWorld');
-  newWorld.hidden = Boolean(liveHint) || !hasCapability('worlds');
-  newWorld.disabled = Boolean(liveHint || busy);
-  setText('newWorldHint', liveHint || '断开在线玩家并归档当前存档。');
-  drawChunky(chunky, world, liveHint);
+  const rulesNote = ruleStatus(world, game) || (!anyRule && hasGenericProperties() && !propertyData ? propertyError || '正在读取……' : '');
+  worldMessage('ruleStatus', rulesNote);
+  setText('rulesTiming', !anyRule ? '' : live ? '立即生效' : later);
+  byId('worldRules').hidden = !anyRule && !rulesNote;
+  byId('rules').disabled = busy;
+
+  const props = hasGenericProperties();
+  byId('propertyPanel').hidden = !props;
+  worldMessage('propertyStatus', propertyError || (props && !propertyData ? '正在读取服务端属性……' : ''));
+  setText('serverTiming', later);
+  byId('propertyFields').disabled = busy || !propertyData;
+  for (const field of byId('worldAdvanced').querySelectorAll('input,textarea,mc-select,button')) field.disabled = busy || !propertyData;
+  if (!props) byId('worldAdvanced').hidden = true;
+
+  const heap = Boolean(source.heapMax), distances = Boolean(source.viewDistance);
+  byId('heapRow').hidden = !heap;
+  worldMessage('heapHint', heap && world.hostMiB > 0 ? '本机共有 ' + formatMiB(world.hostMiB) + ' 内存。一般给服务端分配一半左右，初始内存可以和最大内存相同。' : '');
+  byId('distanceRow').hidden = byId('distanceHint').hidden = !distances;
+  byId('simulationDistanceRow').hidden = !source.simulationDistance;
+  const heapNote = hasCapability('startup') && !world.heap ? world.heapIssue || '正在读取启动内存……' : '';
+  worldMessage('heapStatus', heapNote);
+  setText('perfTiming', heap || distances ? later : '');
+  byId('worldHeap').hidden = !heap && !distances && !heapNote;
+  byId('heapFields').disabled = busy;
+
+  if (worldRestartPending && (!game.processActive || game.startedAt !== worldRestartPending.startedAt)) worldRestartPending = null;
+  const note = worldRestartPending ? worldRestartPending.count + ' 项设置已保存，重启服务端后生效。' : '';
+  byId('worldNote').hidden = !note;
+  setText('worldNoteText', note);
+  byId('worldNoteAction').hidden = !note || !managed(game) || !game.online;
+
+  const newWorld = byId('newWorld'), unmanaged = game.processActive && !managed(game);
+  newWorld.disabled = busy || !hasCapability('worlds') || unmanaged || game.processActive && !game.online;
+  setText('newWorldHint', !connected ? '面板连接中断，正在重试。' : unmanaged ? '服务端不是由面板启动的，请在原控制台停服后再操作。' :
+    game.processActive && !game.online ? '等服务端开服完成后再操作。' : '换一个全新的世界，当前存档会移到废纸篓。');
+  drawChunky(chunky, world, gameEditHint(game));
   paintWorldDraft();
 }
 
-function startupRequest(world, game) {
-  const body = {action:'save-distances',current:world.name};
-  if (!hasGenericProperties() && world.view && world.simulation) {
-    body.view = byId('viewDistance').valueAsNumber;
-    body.simulation = byId('simulationDistance').valueAsNumber;
+// 「保存」只写入设置；「保存并重启」在需要重启的设置写入后立即重启。
+function worldSavePlan(restart = false) {
+  const {world, game} = panelData, changed = changedWorldKeys(), source = worldDraft.source;
+  const plan = {}, properties = {...propertyChanges()};
+  for (const key of changed) if (source[key] === 'property') properties[staticProperty(key)] = worldFieldValue(key);
+  if (Object.keys(properties).length) plan.properties = properties;
+  if (changed.some(key => source[key] === 'rule') && world.rules) {
+    const values = {mode:world.rules.mode, difficulty:world.rules.difficulty};
+    for (const [key, spec] of Object.entries(worldStatic)) {
+      if (!spec.rule || source[key] !== 'rule') continue;
+      values[spec.rule] = worldSwitches.includes(key) ? worldField(key).checked : worldFieldValue(key);
+    }
+    plan.rules = {action:'save-rules', current:world.name, previous:{...world.rules}, rules:values};
   }
-  if (world.beforeFirstStart) body.beforeFirstStart = true;
-  if (world.heap) Object.assign(body, {action:'save-startup',fromOffline:!game.processActive,heap:{
-    initialMiB:Number(worldFieldValue('heapInitial')), maxMiB:Number(worldFieldValue('heapMax'))
-  }});
-  return body;
-}
-
-function worldSavePlan() {
-  const {world, game} = panelData, changed = changedWorldKeys();
-  let rules, startup;
-  if (changed.some(key => worldRuleKeys.includes(key)) && world.rules) {
-    const values = {mode:worldFieldValue('ruleMode'),difficulty:worldFieldValue('ruleDifficulty')};
-    for (const key of worldSwitches) if (typeof world.rules[key] === 'boolean') values[key] = worldField(key).checked;
-    rules = {action:'save-rules',current:world.name,previous:{...world.rules},rules:values};
+  const heap = changed.some(key => source[key] === 'heap'), legacy = changed.some(key => source[key] === 'legacy');
+  const restartNow = restart && game.processActive;
+  if (heap || legacy) {
+    const body = {action:heap ? 'save-startup' : 'save-distances', current:world.name};
+    if (source.viewDistance === 'legacy' && source.simulationDistance === 'legacy') {
+      body.view = Number(worldFieldValue('viewDistance'));
+      body.simulation = Number(worldFieldValue('simulationDistance'));
+    }
+    if (heap) body.heap = {initialMiB:Number(worldFieldValue('heapInitial')), maxMiB:Number(worldFieldValue('heapMax'))};
+    if (heap && world.beforeFirstStart) {
+      body.beforeFirstStart = true;
+      delete body.view; delete body.simulation;
+    } else if (restartNow) body.fromOffline = false;
+    else body.saveOnly = true;
+    plan.startup = body;
   }
-  if (changed.some(key => !worldRuleKeys.includes(key))) startup = startupRequest(world, game);
-  return {rules,startup};
+  if (restartNow && (!plan.startup || plan.startup.saveOnly || plan.startup.beforeFirstStart)) plan.restart = {action:'restart-server', current:world.name};
+  return plan;
 }
 
 function startupSnapshot({world,game}) {
   return JSON.stringify([world.name,world.view,world.simulation,world.heap?.initialMiB,world.heap?.maxMiB,world.beforeFirstStart,game.online,game.processActive,managed(game)]);
 }
 
-async function applyWorldPlan({rules, startup}, snapshot) {
-  if (!rules) return postAction(startup);
-  const saved = await postAction(rules);
-  if (panelData.world.name === rules.current) {
-    panelData.world.rules = {...panelData.world.rules, ...rules.rules};
-    syncWorldDraft(panelData.world);
-  }
-  if (!startup) return saved;
+async function applyWorldPlan(plan, snapshot) {
+  const done = [];
+  const finish = () => { if (panelData) syncWorldDraft(panelData.world); };
   try {
-    // 规则落盘可能耗时数十秒，重启前须再次核对实例、存档和开服状态。
-    const response = await panelRequest('/api/state?access=0');
-    if (!response.ok) throw Error('未能核对当前开服状态');
-    const now = await response.json();
-    if (now.world.busy || startupSnapshot(now) !== snapshot) throw Error('存档、启动设置或开服状态已变化');
-    const result = await postAction(startup);
-    return {message:saved.message + '。' + result.message};
+    if (plan.properties) {
+      await saveProperties(plan.properties);
+      done.push('服务端属性');
+      finish();
+    }
+    if (plan.rules) {
+      await postAction(plan.rules);
+      if (panelData.world.name === plan.rules.current) panelData.world.rules = {...panelData.world.rules, ...plan.rules.rules};
+      done.push('游戏规则');
+      finish();
+      propertyNextRead = 0;
+    }
+    if (plan.startup && (plan.startup.saveOnly || plan.startup.beforeFirstStart)) {
+      await postAction(plan.startup);
+      done.push('启动设置');
+    }
+    const restart = plan.startup && !plan.startup.saveOnly && !plan.startup.beforeFirstStart ? plan.startup : plan.restart;
+    if (restart) {
+      if (done.length) {
+        // 前面的步骤可能耗时数十秒，重启前须再次核对存档和开服状态。
+        const response = await panelRequest('/api/state?access=0');
+        if (!response.ok) throw Error('未能核对当前开服状态');
+        const now = await response.json();
+        if (now.world.busy || startupSnapshot(now) !== snapshot) throw Error('存档或开服状态已变化，没有重启');
+      }
+      const result = await postAction(restart);
+      return {message:(done.length ? done.join('、') + '已保存。' : '') + result.message};
+    }
+    return {message:'设置已保存' + (plan.startup?.beforeFirstStart ? '，首次开服时生效' : '')};
   } catch (error) {
     refreshState();
-    throw Error('游戏规则已保存，启动设置未完成。' + error.message);
+    throw Error((done.length ? done.join('、') + '已保存，' : '') + error.message);
+  } finally { finish(); }
+}
+
+async function saveWorld(restart) {
+  const button = byId(restart ? 'saveRestartWorld' : 'saveWorld');
+  if (button.disabled || !worldForm.reportValidity()) return;
+  const changes = worldChanges(), {game} = panelData;
+  const restartCount = changes.filter(change => change.timing === 'restart').length;
+  if (restart && !await confirmAction('保存并重启服务端？', '在线玩家会断开连接，重启通常需要一两分钟。', '保存并重启',
+      {danger:true, items:changes.map(change => change.label + '：' + change.from + ' → ' + change.to)})) return;
+  const plan = worldSavePlan(restart), snapshot = startupSnapshot(panelData);
+  if (button.disabled) return;
+  savingWorld = true;
+  setText('worldDraftStatus', '正在保存……');
+  paintWorldDraft();
+  const startedAt = game.startedAt;
+  let ok = false;
+  try {
+    ok = await submitWorld({current:panelData.world.name}, button, byId('worldDraftStatus'), () => applyWorldPlan(plan, snapshot));
+  } finally {
+    savingWorld = false;
+    if (ok && !restart && game.processActive && restartCount) worldRestartPending = {startedAt, count:restartCount};
+    if (panelData) drawWorldPage(panelData);
   }
 }
 
 worldForm.addEventListener('input', paintWorldDraft);
 worldForm.addEventListener('change', paintWorldDraft);
-byId('discardWorld').onclick = () => { syncWorldDraft(panelData.world, true); drawWorldPage(panelData); };
+worldForm.onsubmit = event => { event.preventDefault(); void saveWorld(false); };
+byId('saveRestartWorld').onclick = () => saveWorld(true);
+byId('discardWorld').onclick = () => {
+  if (propertyData) installPropertyData(propertyData);
+  syncWorldDraft(panelData.world, true);
+  drawWorldPage(panelData);
+};
+byId('worldNoteAction').onclick = () => byId('powerActions').querySelector('[data-power="restart-server"]')?.click();
 byId('heapUnit').onchange = () => {
   const values = worldHeapKeys.map(worldFieldValue);
   worldHeapUnit = byId('heapUnit').value === 'MiB' ? 1 : 1024;
@@ -235,35 +384,33 @@ byId('heapUnit').onchange = () => {
   });
   paintWorldDraft();
 };
-worldForm.onsubmit = async event => {
-  event.preventDefault();
-  const save = byId('saveWorld');
-  if (save.disabled || !worldForm.reportValidity()) return;
-  const plan = worldSavePlan(), snapshot = startupSnapshot(panelData);
-  if (plan.startup && !plan.startup.beforeFirstStart) {
-    const {current, view, simulation, heap} = plan.startup;
-    const offline = !panelData.game.processActive, verb = offline ? '保存并开服' : '保存并重启';
-    const settings = [];
-    if (view != null) settings.push('视距 ' + view + '、模拟距离 ' + simulation);
-    if (heap) settings.push('堆内存 ' + heap.initialMiB / 1024 + '–' + heap.maxMiB / 1024 + ' GiB');
-    const message = current + ' 将使用' + settings.join('，') + '。' +
-      (plan.rules ? '先保存游戏规则，再应用启动设置。' : '') + (offline ? '保存后将开服。' : '在线玩家会断开连接。');
-    if (!await confirmAction(verb + '？', message, verb, {danger:!offline})) return;
-  }
-  if (save.disabled || startupSnapshot(panelData) !== snapshot || JSON.stringify(plan) !== JSON.stringify(worldSavePlan())) {
-    notice('当前设置已变化，请核对后重新保存。', true);
-    return;
-  }
-  await submitWorld(plan.rules || plan.startup, save, byId('worldDraftStatus'), () => applyWorldPlan(plan,snapshot));
-};
 
-byId('newWorld').onclick = async event => {
-  const button = event.currentTarget, current = panelData.world.name;
-  if (button.disabled || !current) return;
-  const message = '在线玩家会断开。新档首次保存后，当前存档及角色进度将移入系统废纸篓或服务端的 .mc-panel/retired-worlds/。';
-  if (await confirmAction('替换当前存档并开启新档？', message, '替换并开启新档', {danger:true,match:current})) {
-    await submitWorld({action:'new-world',current}, button);
-  }
+// 开启新档：说清楚后果，可指定种子，输入存档名才能确认。
+const newWorldDialog = byId('newWorldDialog');
+byId('newWorld').onclick = () => {
+  const {world, game} = panelData, button = byId('newWorld');
+  if (button.disabled || !world.name) return;
+  byId('newWorldConsequences').replaceChildren(...[
+    '当前存档「' + world.name + '」会移到系统废纸篓，或服务端目录的 .mc-panel/retired-worlds/，所有玩家的背包和进度也一起移走。',
+    game.processActive ? '在线玩家会断开连接，服务端会用新世界重新开服。' : '面板会开服生成新世界，生成后服务端保持运行。',
+    '新世界默认开启死亡不掉落，之后可以在游戏规则里关闭。'
+  ].map(text => make('li', text)));
+  byId('newWorldSeed').value = '';
+  byId('newWorldMatch').value = '';
+  setText('newWorldMatchLabel', '输入存档名 ' + world.name + ' 以确认');
+  byId('newWorldMatch').dataset.match = world.name;
+  byId('newWorldAccept').disabled = true;
+  newWorldDialog.showModal();
+  byId('newWorldSeed').focus();
+};
+byId('newWorldMatch').oninput = event => { byId('newWorldAccept').disabled = event.target.value !== event.target.dataset.match; };
+byId('newWorldCancel').onclick = () => newWorldDialog.close();
+byId('newWorldForm').onsubmit = async event => {
+  event.preventDefault();
+  const current = byId('newWorldMatch').dataset.match, seed = byId('newWorldSeed').value.trim();
+  if (byId('newWorldMatch').value !== current || current !== panelData?.world.name) return;
+  newWorldDialog.close();
+  await submitWorld(seed ? {action:'new-world', current, seed} : {action:'new-world', current}, byId('newWorld'));
 };
 
 const chunkyPhases = {waiting:'等待空服',running:'正在预生成',pausing:'正在暂停',paused:'已暂停，进度已保留',
@@ -286,10 +433,12 @@ function drawChunky(state, world, liveHint) {
     byId('chunkyRadius').value = job.radius;
     form.dataset.displayed = job.id;
   } else if (!active) delete form.dataset.displayed;
+  const radius = byId('chunkyRadius').valueAsNumber;
+  setText('chunkyEstimate', radius > 0 ? '约 ' + Math.ceil(Math.PI * radius * radius / 256).toLocaleString('zh-CN') + ' 个区块' : '');
   const progress = byId('chunkyProgress');
   progress.hidden = !active || !Number.isFinite(state?.percent);
   if (!progress.hidden) progress.value = state.percent;
-  let message = liveHint || state?.message || '正在读取 Chunky 状态……';
+  let message = liveHint ? (liveHint === '开服后可使用。' ? '开服后才能预生成。' : liveHint) : state?.message || '正在读取预生成状态……';
   if (ready && job) {
     message = (chunkyPhases[job.phase] || '正在读取任务') + ' · 中心 (' + job.x + ', ' + job.z + ') · 半径 ' + job.radius + ' 方块';
     if (!progress.hidden) message += ' · ' + metricNumber(state.percent) + '%';
@@ -316,6 +465,7 @@ async function sendChunky(action, button) {
   await submitWorld(body, button, byId('chunkyStatus'));
 }
 byId('chunkyForm').onsubmit = event => { event.preventDefault(); void sendChunky('start-chunky', byId('startChunky')); };
+byId('chunkyRadius').addEventListener('input', () => { if (panelData) drawChunky(panelData.chunky, panelData.world, gameEditHint(panelData.game)); });
 byId('cancelChunky').onclick = event => sendChunky('cancel-chunky', event.currentTarget);
 
 const backupKinds = {manual:'手动备份',empty:'空服备份','before-restore':'恢复前备份'};
@@ -463,43 +613,16 @@ byId('backupList').onclick = async event => {
   await submitWorld({action:'restore-world',current,point:point.id,wasOnline},button,byId('recoveryStatus'));
 };
 
-const extensionLabels = {connected:'已连接',missing:'未安装',waiting:'待同步',offline:'待开服',unsupported:'不适用',unknown:'待检测',fault:'未就绪'};
-function drawExtensions(data) {
-  const modPlatform = (!profile || profile.edition === 'java') && addonKindsFor(data.identity?.platform).includes('mods');
-  const states = data.extensions;
-  const caps = profile?.capabilities || {};
-  const live = {network:Boolean(data.game.network),rules:Boolean(data.world.rules),ranks:data.ranks?.ready,chunky:data.chunky?.ready};
-  let applicable = false;
-  for (const row of byId('extensionList').querySelectorAll('[data-extension]')) {
-    const key = row.dataset.extension, flag = key === 'network' ? (caps.playerNetwork ?? caps.rules) : caps[key];
-    row.hidden = !modPlatform || states?.[key] === 'unsupported';
-    if (row.hidden) continue;
-    applicable = true;
-    const fallback = live[key] ? 'connected' : flag === false ? 'missing' : flag === true && !data.game.online ? 'offline' : 'unknown';
-    const state = connected ? states?.[key] || fallback : 'unknown';
-    const badge = row.querySelector('.extension-state');
-    badge.dataset.state = state;
-    const label = extensionLabels[state] || extensionLabels.unknown;
-    if (badge.textContent !== label) badge.textContent = label;
-  }
-  byId('extensionsSection').hidden = !applicable;
-  if (!applicable) return;
-  const hint = !connected ? '等待面板重连。' : !states ? '尚未收到完整扩展状态。' :
-    Object.values(states).includes('offline') ? '开服后检测连接。' :
-    Object.values(states).includes('waiting') ? '等待游戏侧桥接同步。' : '';
-  worldMessage('extensionStatus',hint);
-}
-
 function paintWorldViews() {
   const view = byId('workspace').dataset.view;
   if (!panelData) {
     if (byId('connectionIssue')?.hidden !== false) return;
     if (view === 'backups') worldMessage('backupPlanStatus','面板连接中断，正在重试。');
-    if (view === 'settings') worldMessage('extensionStatus','面板连接中断，正在重试。');
+    if (view === 'addons') worldMessage('extensionStatus','面板连接中断，正在重试。');
     return;
   }
   if (view === 'world') drawWorldPage(panelData);
   if (view === 'backups') drawBackupsPage(panelData);
   if (view === 'schedules') drawMaintenancePlan(panelData);
-  if (view === 'settings') drawExtensions(panelData);
+  if (view === 'addons') window.drawExtensions?.(panelData);
 }

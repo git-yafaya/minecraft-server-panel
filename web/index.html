@@ -9,11 +9,13 @@
   <link rel="stylesheet" href="/dashboard.css">
   <link rel="stylesheet" href="/monitor.css">
   <link rel="stylesheet" href="/world.css">
+  <link rel="stylesheet" href="/players.css">
   <link rel="stylesheet" href="/provision.css">
   <script defer src="/format.js"></script>
   <script defer src="/console_tools.js"></script>
   <script defer src="/rank_editor.js"></script>
   <script defer src="/players.js"></script>
+  <script defer src="/roster.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/instances.js"></script>
   <script defer src="/provision.js"></script>
@@ -263,193 +265,183 @@
   </div>
 </section>
 
-<section class="players-view stack" data-views="players" aria-label="玩家" hidden>
-  <div class="segments players-tabs" id="playerTabs" aria-controls="onlineCard activityCard networkHistory listPanel adminCard" role="group" aria-label="玩家分区">
-    <button type="button" value="online" aria-pressed="true" data-capability="players">在线</button>
-    <button type="button" value="activity" aria-pressed="false" data-edition="java">记录</button>
-    <button type="button" value="disconnects" aria-pressed="false" data-edition="java">掉线原因</button>
-    <button type="button" value="lists" aria-pressed="false" data-edition="java">名单</button>
-    <button type="button" value="permissions" aria-pressed="false" data-capability="ranks">指令权限</button>
-  </div>
-  <section class="card people" id="onlineCard" aria-labelledby="players-title">
-    <div class="card-head"><h2 id="players-title">在线玩家</h2><span class="monitor-count" id="playerCount">—</span></div>
-    <div class="config-list-scroll"><table class="monitor-table player-table" aria-labelledby="players-title">
-      <thead><tr><th scope="col">玩家名</th><th scope="col" data-network-column>入口</th><th scope="col" class="numeric" data-network-column>延迟</th><th scope="col" class="numeric">在线时长</th><th scope="col" aria-label="玩家操作"></th></tr></thead>
-      <tbody id="players"><tr><td colspan="5" class="empty">正在读取在线名单……</td></tr></tbody>
-    </table></div>
-  </section>
-  <div id="playerRowMenu" class="player-row-menu" role="menu" aria-label="玩家操作" popover="auto">
-    <button id="playerMenuLogs" role="menuitem" type="button">查看玩家日志</button>
-    <button id="playerMenuCommands" role="menuitem" type="button" data-edition="java" aria-haspopup="dialog">选择玩家指令……</button>
-  </div>
-  <section class="card stack" id="networkHistory" aria-labelledby="networkTitle" hidden>
-    <div class="card-head"><h2 id="networkTitle" tabindex="-1">玩家网络记录</h2><a class="ghost" href="#players">返回在线名单</a></div>
-    <div class="network-controls">
-      <div class="segments" id="networkWindows" aria-controls="networkChart" role="group" aria-label="网络记录时段">
-        <button type="button" value="15" aria-pressed="true">15 分钟</button>
-        <button type="button" value="60" aria-pressed="false">1 小时</button>
-      </div>
-      <button type="button" class="secondary" id="networkRefresh">刷新</button>
+<section class="players-view stack" id="adminCard" data-views="players" aria-label="玩家" hidden>
+  <div class="page-toolbar">
+    <div class="segments" id="playerTabs" aria-controls="rosterPane activityPane" role="group" aria-label="玩家分区">
+      <button type="button" value="roster" aria-pressed="true">名单</button>
+      <button type="button" value="activity" aria-pressed="false" data-edition="java">动态</button>
     </div>
-    <p class="hint" id="networkStatus" role="status"></p>
-    <div id="networkChart" class="drop-comparison" hidden></div>
-  </section>
-  <section class="card" id="activityCard" aria-labelledby="activity-title" hidden>
-    <div class="card-head"><h2 id="activity-title">进出服记录</h2></div>
-    <p class="hint" id="activityHint">最近 400 行日志，最多显示 10 条进出服记录。</p>
-    <ul class="player-events" id="playerActivity"><li class="empty">等待读取日志……</li></ul>
-    <ul class="player-events" id="disconnectList" aria-label="近 24 小时掉线记录" hidden></ul>
-  </section>
-  <section id="listPanel" class="card world-group" data-edition="java" aria-labelledby="listTitle" hidden>
-    <div class="card-head"><h2 id="listTitle">玩家名单</h2><button type="button" id="listReload" class="ghost">刷新</button></div>
-    <div><div class="segments" id="listKinds" aria-controls="gameList listForm" role="group" aria-label="名单类别">
-      <button type="button" value="whitelist" aria-pressed="true">白名单</button><button type="button" value="ops" aria-pressed="false">管理员（OP）</button><button type="button" value="banned-players" aria-pressed="false">玩家封禁</button><button type="button" value="banned-ips" aria-pressed="false">IP 封禁</button>
-    </div></div>
-    <p id="listStatus" class="world-note" role="status"></p>
-    <div class="config-list-scroll"><table class="monitor-table" id="gameList" aria-labelledby="listTitle" hidden><thead id="listHead"></thead><tbody id="listRows"></tbody></table></div>
-    <form id="listForm" class="world-fields"><fieldset id="listFields" class="world-fields" disabled>
-      <div class="world-pair config-grid">
-        <label><span id="listTargetLabel">玩家名</span><input id="listTarget" required maxlength="16" autocomplete="off" spellcheck="false"></label>
-        <label id="listOnlineRow" hidden>在线玩家<mc-select id="listOnline" aria-label="选择在线玩家"><option value="">选择在线玩家</option></mc-select></label>
-        <label id="listLevelRow" hidden>OP 权限等级<mc-select id="listLevel" aria-label="OP 权限等级"><option value="">服务端默认</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></mc-select></label>
-        <label id="listReasonRow" hidden>封禁原因<input id="listReason" maxlength="512" placeholder="可选"></label>
-        <label id="listExpiryRow" hidden>封禁到期时间<input id="listExpiry" type="text" placeholder="YYYY-MM-DD HH:MM" aria-describedby="listExpiryHint listFeedback" autocomplete="off"><small id="listExpiryHint">本地时间，留空为永久</small></label>
+    <button type="button" id="addPlayer" class="primary" data-edition="java" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg>添加玩家</button>
+  </div>
+  <div class="page-note" id="playerNote" hidden><span id="playerNoteText" role="status"></span></div>
+  <section class="card roster-card" id="rosterPane" aria-labelledby="rosterTitle">
+    <h2 id="rosterTitle" class="sr-only">玩家名单</h2>
+    <div class="access-bar" id="accessBar" hidden>
+      <div class="access-copy"><strong id="accessLabel">谁能进服</strong><small id="accessHint"></small></div>
+      <mc-select id="accessMode" aria-labelledby="accessLabel"><option value="everyone">所有人</option><option value="whitelist">仅白名单</option><option value="enforce">仅白名单，立即踢出名单外的人</option></mc-select>
+    </div>
+    <div class="roster-tools">
+      <div class="segments roster-filters" id="rosterFilters" aria-controls="rosterList" role="group" aria-label="筛选玩家">
+        <button type="button" value="online" aria-pressed="true">在线<span class="count" data-count="online"></span></button>
+        <button type="button" value="all" aria-pressed="false" data-edition="java">全部<span class="count" data-count="all"></span></button>
+        <button type="button" value="whitelist" aria-pressed="false" data-edition="java">白名单<span class="count" data-count="whitelist"></span></button>
+        <button type="button" value="ops" aria-pressed="false" data-edition="java">管理员<span class="count" data-count="ops"></span></button>
+        <button type="button" value="banned" aria-pressed="false" data-edition="java">已封禁<span class="count" data-count="banned"></span></button>
+        <button type="button" value="banned-ips" aria-pressed="false" data-edition="java">IP 封禁<span class="count" data-count="banned-ips"></span></button>
       </div>
-      <div class="row"><button id="listAdd" type="submit" class="primary">添加</button></div>
-    </fieldset></form>
-    <p id="listFeedback" class="world-note" role="status"></p>
+      <label class="roster-search" id="rosterSearchLabel"><span class="sr-only">搜索玩家</span><input type="search" id="rosterSearch" placeholder="搜索玩家" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <ul class="roster-list" id="rosterList" aria-label="玩家"></ul>
+    <div class="roster-empty" id="rosterEmpty" hidden><p id="rosterEmptyText" role="status"></p><button type="button" id="rosterEmptyAction" hidden></button></div>
   </section>
-  <section class="card stack" id="adminCard" aria-labelledby="ops-title" hidden>
-    <div class="card-head"><h2 id="ops-title">指令权限</h2><span class="monitor-count" id="opCount">—</span></div>
-    <div id="ops"></div>
-    <form id="opForm" class="stack">
-      <label for="opName">玩家名</label>
-      <div class="row rank-actions">
-        <input id="opName" autocomplete="off" spellcheck="false" maxlength="16" required>
-        <mc-select id="opOnlinePlayer" aria-label="选择在线玩家" hidden><option value="">选择在线玩家</option></mc-select>
-        <button type="submit" id="newRank" class="secondary" data-capability="ranks">按指令授权</button>
-        <a class="ghost" href="#players?tab=lists&amp;list=ops">管理 OP 名单</a>
-      </div>
-    </form>
-    <div class="row rank-hint"><p class="hint" id="rankStatus" role="status"></p>
-      <a class="ghost" id="rankExtensionLink" href="#settings?section=extensions" hidden>查看扩展</a></div>
-    <p id="offlineLoginHint" class="hint" hidden>离线登录允许同名玩家使用授权。</p>
+  <section class="card activity-card" id="activityPane" aria-labelledby="activityTitle" hidden>
+    <div class="card-head"><h2 id="activityTitle">最近 24 小时</h2>
+      <div class="segments" id="activityFilters" role="group" aria-label="筛选动态"><button type="button" value="all" aria-pressed="true">全部</button><button type="button" value="sessions" aria-pressed="false">进出</button><button type="button" value="drops" aria-pressed="false">掉线</button></div>
+    </div>
+    <ul class="activity-list" id="activityList" aria-label="玩家动态"></ul>
+    <div class="activity-foot"><p class="hint" id="activityStatus" role="status"></p><button type="button" id="activityRetry" class="ghost" hidden>重试</button></div>
   </section>
 </section>
 
 <section class="stack world-view" data-views="world" aria-label="世界设置" hidden>
-  <div class="world-context">
-    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>
-    <div><span class="world-caption">当前存档</span><strong id="worldInfo">读取中……</strong></div>
-    <button type="button" id="boundGameDir" class="ghost copy-path world-path"></button>
+  <div class="page-toolbar world-toolbar">
+    <p class="world-current"><span class="world-caption">当前存档</span><strong id="worldInfo">读取中……</strong></p>
   </div>
-  <form id="propertyPanel" class="card world-group" data-capability="properties" aria-labelledby="propertiesTitle" hidden>
-    <div class="card-head"><h2 id="propertiesTitle" tabindex="-1">服务端属性</h2><button type="button" id="propertyReload" class="ghost">重新载入</button></div>
-    <p id="propertyStatus" class="world-note" role="status"></p>
-    <fieldset id="propertyFields" class="world-fields" disabled>
-      <details class="world-guide" id="propertyFrequent" open hidden><summary>常用设置</summary>
-        <div class="disclosure-body"><div id="propertyCommon" class="world-pair config-grid"></div><div id="propertySwitches" class="config-switches"></div></div>
-      </details>
-      <details class="world-guide" id="propertyOther" hidden><summary>更多设置</summary>
-        <div class="disclosure-body"><div id="propertyAdvanced" class="world-pair config-grid"></div><div id="propertyAdvancedSwitches" class="config-switches"></div><div id="propertyExtras" class="world-pair config-grid"></div></div>
-      </details>
-      <a class="ghost" id="propertyRulesLink" href="#world?section=rules" hidden>在游戏规则中修改在线设置</a>
-    </fieldset>
-    <div class="world-savebar" id="propertyBar" hidden><span id="propertyFeedback" role="status"></span><div class="row">
-      <button type="button" id="propertyDiscard" class="ghost">放弃修改</button>
-      <button type="submit" id="propertySave" class="primary" disabled>保存</button>
-    </div></div>
-  </form>
-  <form id="worldForm" class="stack">
-    <div class="world-column">
-    <section id="worldRules" class="card world-group" data-capability="rules" aria-labelledby="worldRulesTitle">
-      <div class="card-head"><h2 id="worldRulesTitle">游戏规则</h2><small class="world-caption">在线生效</small></div>
-      <p id="ruleStatus" class="world-note" role="status"></p>
-      <fieldset id="rules" class="world-fields" aria-labelledby="worldRulesTitle" hidden disabled>
+  <div class="page-note" id="worldNote" hidden><span id="worldNoteText" role="status"></span><button type="button" id="worldNoteAction" class="ghost" hidden>重启服务端</button></div>
+  <form id="worldForm" class="stack" novalidate>
+    <section id="worldRules" class="card world-group" data-capability="rules properties" aria-labelledby="worldRulesTitle">
+      <div class="card-head"><h2 id="worldRulesTitle" tabindex="-1">游戏规则</h2><small class="world-timing" id="rulesTiming"></small></div>
+      <fieldset id="rules" class="world-fields" aria-labelledby="worldRulesTitle">
         <div class="world-pair">
-          <label for="ruleMode">默认游戏模式<mc-select id="ruleMode" name="ruleMode"><option value="survival">生存</option><option value="creative">创造</option><option value="adventure">冒险</option><option value="spectator">旁观</option></mc-select></label>
-          <label for="ruleDifficulty">难度<mc-select id="ruleDifficulty" name="ruleDifficulty"><option value="peaceful">和平</option><option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option></mc-select></label>
+          <label id="ruleModeRow">默认游戏模式<mc-select id="ruleMode" name="ruleMode" aria-label="默认游戏模式"></mc-select></label>
+          <label id="ruleDifficultyRow">难度<mc-select id="ruleDifficulty" name="ruleDifficulty" aria-label="难度"></mc-select></label>
         </div>
         <div class="world-switches">
-          <label class="world-switch" data-world-rule="keepInventory" title="死亡后保留物品和经验。"><span>死亡不掉落</span><input type="checkbox" role="switch" id="ruleKeep" name="keepInventory"></label>
-          <label class="world-switch" data-world-rule="allowFlight" title="允许持续悬空。生存飞行能力由装备或技能提供。"><span>允许持续悬空</span><input type="checkbox" role="switch" name="allowFlight"></label>
-          <label class="world-switch" data-world-rule="protectExplosionBlocks" title="保护爆炸范围内的方块，实体仍会受伤。"><span>爆炸方块保护</span><input type="checkbox" role="switch" name="protectExplosionBlocks"></label>
-          <label class="world-switch" data-world-rule="doFireTick" title="允许普通火焰自然蔓延和熄灭。"><span>火焰自然蔓延</span><input type="checkbox" role="switch" name="doFireTick"></label>
-          <label class="world-switch" data-world-rule="mobGriefing" title="包括末影人搬运方块、村民收割等行为。"><span>生物改动地形</span><input type="checkbox" role="switch" name="mobGriefing"></label>
+          <label class="world-switch" data-world-rule="allowFlight"><span>允许持续悬空<small>关闭时，生存模式下悬空过久会被踢出</small></span><input type="checkbox" role="switch" name="allowFlight"></label>
+          <label class="world-switch" data-world-rule="keepInventory"><span>死亡不掉落<small>死亡后保留物品和经验</small></span><input type="checkbox" role="switch" name="keepInventory"></label>
+          <label class="world-switch" data-world-rule="doFireTick"><span>火焰自然蔓延<small>关闭后火不会烧到别的方块</small></span><input type="checkbox" role="switch" name="doFireTick"></label>
+          <label class="world-switch" data-world-rule="mobGriefing"><span>生物改动地形<small>苦力怕炸坑、末影人搬方块等</small></span><input type="checkbox" role="switch" name="mobGriefing"></label>
+          <label class="world-switch" data-world-rule="protectExplosionBlocks"><span>爆炸不破坏方块<small>爆炸仍会伤害生物</small></span><input type="checkbox" role="switch" name="protectExplosionBlocks"></label>
         </div>
+        <p id="ruleStatus" class="world-note" role="status"></p>
       </fieldset>
     </section>
-    </div><div class="world-column">
-    <section id="worldHeap" class="card world-group" data-capability="startup" aria-labelledby="worldHeapTitle">
-      <div class="card-head"><h2 id="worldHeapTitle" tabindex="-1">启动内存</h2><small id="heapHint" class="world-caption"></small></div>
-      <p id="heapStatus" class="world-note" role="status"></p>
-      <fieldset id="heapFields" class="world-fields" aria-labelledby="worldHeapTitle" hidden disabled>
-        <div class="world-pair world-memory">
-          <label for="heapInitial">初始堆内存<input id="heapInitial" name="heapInitial" type="number" step="any" min="0" aria-describedby="heapError" required></label>
-          <label for="heapMax">最大堆内存<input id="heapMax" name="heapMax" type="number" step="any" min="0" aria-describedby="heapError" required></label>
-          <label for="heapUnit">单位<mc-select id="heapUnit"><option value="GiB">GiB</option><option value="MiB">MiB</option></mc-select></label>
+    <section id="propertyPanel" class="card world-group" data-capability="properties" aria-labelledby="propertiesTitle">
+      <div class="card-head"><h2 id="propertiesTitle" tabindex="-1">服务端</h2><small class="world-timing" id="serverTiming"></small></div>
+      <fieldset id="propertyFields" class="world-fields" aria-labelledby="propertiesTitle">
+        <div id="propertyCommon" class="world-pair config-grid"></div>
+        <div id="propertySwitches" class="config-switches"></div>
+      </fieldset>
+      <p id="propertyStatus" class="world-note" role="status"></p>
+    </section>
+    <section id="worldHeap" class="card world-group" data-capability="startup properties" aria-labelledby="worldHeapTitle">
+      <div class="card-head"><h2 id="worldHeapTitle" tabindex="-1">性能</h2><small class="world-timing" id="perfTiming"></small></div>
+      <fieldset id="heapFields" class="world-fields" aria-labelledby="worldHeapTitle">
+        <div class="world-pair world-memory" id="heapRow">
+          <label for="heapMax">最大内存<input id="heapMax" name="heapMax" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
+          <label for="heapInitial">初始内存<input id="heapInitial" name="heapInitial" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
+          <label for="heapUnit">单位<mc-select id="heapUnit" aria-label="内存单位"><option value="GiB">GiB</option><option value="MiB">MiB</option></mc-select></label>
         </div>
+        <small id="heapHint" class="world-caption"></small>
         <p id="heapError" class="world-error" role="status" hidden></p>
-      </fieldset>
-    </section>
-    <section id="worldDistanceCard" class="card world-group" data-capability="startup" aria-labelledby="worldDistancesTitle">
-      <div class="card-head"><h2 id="worldDistancesTitle">区块距离</h2><small class="world-caption">3–32 区块</small></div>
-      <p id="distanceStatus" class="world-note" role="status"></p>
-      <fieldset id="distances" class="world-fields" aria-labelledby="worldDistancesTitle" hidden disabled>
-        <div class="world-pair">
-          <label for="viewDistance">视距<input type="number" id="viewDistance" name="viewDistance" min="3" max="32" step="1" required></label>
-          <label for="simulationDistance">模拟距离<input type="number" id="simulationDistance" name="simulationDistance" min="3" max="32" step="1" required></label>
+        <div class="world-pair" id="distanceRow">
+          <label for="viewDistance" id="viewDistanceRow">视距（区块）<input type="number" id="viewDistance" name="viewDistance" min="3" max="32" step="1"></label>
+          <label for="simulationDistance" id="simulationDistanceRow"><span id="simulationLabel">模拟距离（区块）</span><input type="number" id="simulationDistance" name="simulationDistance" min="3" max="32" step="1"></label>
         </div>
+        <small id="distanceHint" class="world-caption">视距决定玩家能看多远，模拟距离决定多远的生物和作物会活动。数值越大越占内存和处理器。</small>
       </fieldset>
+      <p id="heapStatus" class="world-note" role="status"></p>
     </section>
-    </div>
+    <details id="worldAdvanced" class="card world-advanced" data-capability="properties">
+      <summary><span>全部属性</span><small id="advancedCount" class="world-caption"></small></summary>
+      <div class="disclosure-body">
+        <p class="world-note">其余的服务端属性，按配置文件里的原名列出，重启后生效。</p>
+        <div id="propertyAdvanced" class="world-pair config-grid"></div>
+        <div id="propertyAdvancedSwitches" class="config-switches"></div>
+      </div>
+    </details>
   </form>
   <section id="worldChunky" class="card world-group" data-capability="chunky" aria-labelledby="chunkyTitle">
-    <div class="card-head"><h2 id="chunkyTitle">区块预生成</h2><small class="world-caption">Chunky · 主世界</small></div>
+    <div class="card-head"><h2 id="chunkyTitle" tabindex="-1">地图预生成</h2><small class="world-timing">主世界</small></div>
+    <p class="world-note">提前生成地形，玩家跑图时就不容易卡。空服 60 秒后才开始，有人进服会自动暂停。</p>
     <p id="chunkyStatus" class="world-note" role="status"></p>
     <form id="chunkyForm" hidden><fieldset id="chunkyFields" class="world-fields" aria-labelledby="chunkyTitle" disabled>
       <div class="world-pair chunky-fields">
         <label for="chunkyX">中心 X<input id="chunkyX" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
         <label for="chunkyZ">中心 Z<input id="chunkyZ" type="number" step="1" min="-29999983" max="29999983" value="0" required></label>
-        <label for="chunkyRadius">圆形半径（方块）<input id="chunkyRadius" type="number" step="1" min="1" max="29999984" value="1000" required></label>
+        <label for="chunkyRadius">半径（方块）<input id="chunkyRadius" type="number" step="1" min="1" max="29999984" value="1000" required></label>
       </div>
-      <div class="world-action-line"><small>空服 60 秒后开始，有人即暂停。</small><button type="submit" id="startChunky" class="secondary">安排预生成</button></div>
+      <div class="world-action-line"><small id="chunkyEstimate"></small><button type="submit" id="startChunky">安排预生成</button></div>
     </fieldset></form>
-    <div class="world-action-line" id="chunkyJob" hidden><progress id="chunkyProgress" aria-label="预生成进度" max="100" hidden></progress><button type="button" id="cancelChunky" class="secondary">取消预生成</button></div>
+    <div class="world-action-line" id="chunkyJob" hidden><progress id="chunkyProgress" aria-label="预生成进度" max="100" hidden></progress><button type="button" id="cancelChunky">取消预生成</button></div>
   </section>
   <section id="worldDanger" class="card world-group world-danger" data-capability="worlds" aria-labelledby="newWorldTitle">
-    <div class="card-head"><h2 id="newWorldTitle">危险区域</h2></div>
-    <div class="world-action-line"><div><strong>开启新档</strong><small id="newWorldHint">断开在线玩家并归档当前存档。</small></div><button type="button" id="newWorld" class="secondary world-danger-button" hidden>开启新档……</button></div>
+    <div class="card-head"><h2 id="newWorldTitle">危险操作</h2></div>
+    <div class="world-action-line"><div><strong>开启新档</strong><small id="newWorldHint">换一个全新的世界，当前存档会移到废纸篓。</small></div><button type="button" id="newWorld" class="world-danger-button" aria-haspopup="dialog">开启新档……</button></div>
   </section>
+  <dialog id="newWorldDialog" closedby="any" aria-labelledby="newWorldDialogTitle">
+    <form id="newWorldForm" class="stack" novalidate>
+      <div class="card-head"><h2 id="newWorldDialogTitle">开启新档</h2></div>
+      <ul class="world-consequences" id="newWorldConsequences"></ul>
+      <label for="newWorldSeed">种子<input id="newWorldSeed" maxlength="64" autocomplete="off" spellcheck="false" placeholder="留空则随机生成"></label>
+      <p class="world-note">需要保留旧世界？先到<a href="#backups">备份</a>页做一次备份。</p>
+      <label for="newWorldMatch"><span id="newWorldMatchLabel"></span><input id="newWorldMatch" autocomplete="off" spellcheck="false"></label>
+      <div class="world-actions confirm-actions"><button type="button" id="newWorldCancel">取消</button><button type="submit" id="newWorldAccept" class="danger" disabled>开启新档</button></div>
+    </form>
+  </dialog>
   <div id="worldSaveBar" class="world-savebar" hidden>
     <span id="worldDraftStatus" role="status"></span>
-    <div class="row"><button type="button" id="discardWorld" class="ghost">放弃修改</button><button type="submit" form="worldForm" id="saveWorld" class="primary">保存</button></div>
+    <div class="row"><button type="button" id="discardWorld" class="ghost">放弃修改</button><button type="button" id="saveRestartWorld" hidden>保存并重启</button><button type="submit" form="worldForm" id="saveWorld" class="primary">保存</button></div>
   </div>
 </section>
 
 <section class="stack addons-view" data-views="addons" aria-label="模组与插件" hidden>
-  <div class="segments players-tabs" id="addonKinds" aria-controls="addonDrop" role="group" aria-label="文件类别" hidden>
-    <button type="button" value="mods" aria-pressed="true">模组</button><button type="button" value="plugins" aria-pressed="false">插件</button>
-  </div>
-  <section class="card stack" id="addonDrop">
-    <div class="addon-toolbar" id="addonToolbar" hidden><span class="hint" id="addonEmpty" hidden></span><label class="addon-search" id="addonSearchLabel"><span class="sr-only">按名称、ID 或文件名搜索</span><input type="search" id="addonSearch" placeholder="搜索名称、ID 或文件名" autocomplete="off"></label>
-      <div class="row"><button type="button" id="addonUpload" class="secondary">上传</button>
-      <input type="file" id="addonFiles" multiple accept=".jar" hidden>
-      <button type="button" id="addonCheck" class="secondary">检查更新</button><button type="button" id="addonUpdateAll" class="secondary" hidden>全部更新</button></div>
+  <div class="page-toolbar addon-toolbar" id="addonToolbar">
+    <div class="addon-toolbar-start">
+      <div class="segments" id="addonKinds" aria-controls="addonDrop" role="group" aria-label="文件类别" hidden><button type="button" value="mods" aria-pressed="true">模组</button><button type="button" value="plugins" aria-pressed="false">插件</button></div>
+      <label class="addon-search" id="addonSearchLabel" hidden><span class="sr-only">按名称、ID 或文件名搜索</span><input type="search" id="addonSearch" placeholder="搜索名称、ID 或文件名" autocomplete="off"></label>
     </div>
+    <div class="row"><button type="button" id="addonCheck" hidden>检查更新</button><button type="button" id="addonUpload" class="primary" aria-describedby="addonUploadHint"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg>上传</button>
+      <input type="file" id="addonFiles" multiple accept=".jar" hidden></div>
+  </div>
+  <div class="page-note" id="addonNote" hidden><span id="addonNoteText" role="status"></span><button type="button" id="addonStop" hidden>停服</button></div>
+  <section class="card addon-card" id="addonDrop" aria-label="文件列表">
     <div class="addon-filters" id="addonFilterBar" hidden><div class="segments" id="addonFilters" aria-controls="addonRows" role="group" aria-label="筛选文件">
-      <button type="button" value="all" aria-pressed="true">全部 <span id="addonTotal">0</span></button>
-      <button type="button" value="available" aria-pressed="false">可更新 <span id="addonAvailable">0</span></button>
-      <button type="button" value="disabled" aria-pressed="false">已禁用 <span id="addonDisabled">0</span></button>
+      <button type="button" value="all" aria-pressed="true">全部<span class="count" id="addonTotal">0</span></button>
+      <button type="button" value="available" aria-pressed="false">可更新<span class="count" id="addonAvailable">0</span></button>
+      <button type="button" value="disabled" aria-pressed="false">已禁用<span class="count" id="addonDisabled">0</span></button>
     </div><span class="hint" id="addonChecked"></span></div>
-    <p class="hint" id="addonStatus" role="status"></p>
+    <div class="addon-updates" id="addonUpdateBar" hidden><span id="addonUpdateText"></span><button type="button" id="addonUpdateAll">全部更新</button></div>
+    <div class="addon-status" id="addonStatusRow" hidden><p class="hint" id="addonStatus" role="status"></p><button type="button" id="addonRetry" class="ghost" hidden>重试</button></div>
     <ul class="addon-results" id="addonResults" aria-live="polite" hidden></ul>
-    <div class="config-list-scroll" id="addonTable" hidden><table class="addon-table monitor-table"><thead><tr><th scope="col">名称与版本</th><th scope="col">适用端</th><th class="numeric" scope="col">大小</th><th scope="col">启用</th><th scope="col" aria-label="文件操作"></th></tr></thead><tbody id="addonRows"></tbody></table></div>
+    <div class="addon-empty" id="addonEmpty" hidden><p id="addonEmptyText"></p></div>
+    <div class="config-list-scroll" id="addonTable" hidden><table class="addon-table monitor-table"><thead><tr><th scope="col">名称与版本</th><th scope="col" class="addon-switch-cell">启用</th><th scope="col" aria-label="文件操作"></th></tr></thead><tbody id="addonRows"></tbody></table></div>
+    <p class="addon-upload-hint" id="addonUploadHint">支持 .jar 文件，单个不超过 256 MiB，也可以直接拖到这里。</p>
   </section>
-  <div id="addonMenu" class="player-row-menu" role="menu" aria-label="文件操作" popover="auto"><button role="menuitem" type="button" id="addonDetails">查看详情</button><button role="menuitem" type="button" id="addonMenuUpdate" hidden></button><button role="menuitem" type="button" id="addonTrash">移除文件</button></div>
-  <dialog id="addonDetail" closedby="any" aria-labelledby="addonTitle"><div class="card-head"><div class="addon-name"><span id="addonIcon"></span><div><h2 id="addonTitle"></h2><small id="addonVersion"></small></div></div><button class="ghost" type="button" id="addonClose" aria-label="关闭详情窗口">关闭</button></div>
+  <section id="extensionsSection" class="card world-group" aria-labelledby="extensionsTitle" hidden>
+    <div class="card-head"><h2 id="extensionsTitle" tabindex="-1">面板桥接</h2></div>
+    <p class="world-note">装上这些可选的小脚本，面板就能显示玩家延迟、在线改游戏规则、按指令授权和预生成地图。</p>
+    <p id="extensionStatus" class="world-note" role="status"></p>
+    <div id="extensionList">
+      <div class="extension-row" data-extension="network"><div><strong>玩家网络</strong><small>玩家延迟和入口</small></div><span class="extension-state"></span></div>
+      <div class="extension-row" data-extension="rules"><div><strong>游戏规则</strong><small>在线修改游戏规则，读取 TPS 和每 tick 用时</small></div><span class="extension-state"></span></div>
+      <div class="extension-row" data-extension="ranks"><div><strong>FTB Ranks 指令授权</strong><small>只给玩家开放几条指令</small></div><span class="extension-state"></span></div>
+      <div class="extension-row" data-extension="chunky"><div><strong>Chunky 预生成</strong><small>在世界页预生成主世界地图</small></div><span class="extension-state"></span></div>
+    </div>
+    <details id="extensionGuide" class="world-guide"><summary>怎么安装</summary><div class="disclosure-body">
+      <p>先在服务端装好 KubeJS，再把发行包「可选桥接」里对应的脚本复制到 <code>kubejs/server_scripts/</code>，重启服务端后回来查看状态。</p>
+      <ul><li>玩家网络和游戏规则共用 <code>panel_player_network.js</code>。</li><li>指令授权需要 FTB Ranks 和 <code>panel_rank_bridge.js</code>。</li><li>预生成需要 Chunky 和 <code>panel_chunky.js</code>。</li></ul>
+    </div></details>
+  </section>
+  <section class="card join-export" id="joinCheckCard" data-capability="joinCheck" aria-labelledby="joinCheckTitle">
+    <div class="world-action-line"><div><strong id="joinCheckTitle">进服自检页</strong><small>导出一个网页发给朋友，打开就能看出自己缺了哪些模组。</small></div><button type="button" id="exportJoinCheck">导出网页</button></div>
+  </section>
+  <div id="addonMenu" class="player-row-menu" role="menu" aria-label="文件操作" popover="auto"><button role="menuitem" type="button" id="addonDetails">查看详情</button><button role="menuitem" type="button" id="addonTrash" class="danger-text">移除文件</button></div>
+  <dialog id="addonDetail" closedby="any" aria-labelledby="addonTitle"><div class="card-head"><div class="addon-name"><span id="addonIcon"></span><div><h2 id="addonTitle" tabindex="-1"></h2><small id="addonVersion"></small></div></div><button class="ghost icon-button" type="button" id="addonClose" aria-label="关闭详情窗口"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
+    <div class="addon-detail-update" id="addonDetailUpdateRow" hidden><span id="addonDetailUpdateText"></span><button class="primary" type="button" id="addonDetailUpdate"></button></div>
+    <label class="world-switch addon-detail-toggle"><span>启用<small id="addonDetailToggleHint"></small></span><input type="checkbox" role="switch" id="addonDetailToggle"></label>
     <div class="addon-links" id="addonLinks"></div><p id="addonDescription"></p><dl class="about-data" id="addonInfo"></dl>
-    <button class="secondary" type="button" id="addonDetailUpdate" hidden></button>
+    <div class="addon-detail-foot"><button type="button" id="addonDetailRemove" class="danger-text">移除文件……</button></div>
   </dialog>
 </section>
 
@@ -614,9 +606,6 @@
   <div class="card-head"><h3 id="routeSettingsTitle">联机入口</h3>
     <button type="button" id="editEntries" class="secondary" aria-haspopup="dialog" disabled>编辑入口</button></div>
   <div id="routeSettingsBody"></div>
-  <div class="join-export" data-capability="joinCheck">
-    <button type="button" id="exportJoinCheck" class="secondary" title="导出离线 HTML，发给朋友检查进服所需模组">导出进服自检页</button>
-  </div>
 </section>
 <section class="card tunnel-settings" id="tunnelSettings" aria-labelledby="tunnelTitle" hidden>
   <div class="card-head"><h3 id="tunnelTitle">隧道</h3><button type="button" class="secondary" id="refreshFrp">刷新状态</button></div>
@@ -651,20 +640,6 @@
     </div>
   </fieldset>
 </template>
-<section id="extensionsSection" class="card world-group" aria-labelledby="extensionsTitle" hidden>
-  <div class="card-head"><h2 id="extensionsTitle">可选扩展</h2></div>
-  <p id="extensionStatus" class="world-note" role="status"></p>
-  <div id="extensionList">
-    <div class="extension-row" data-extension="network"><div><strong>KubeJS 玩家网络桥接</strong><small>玩家延迟与入口</small></div><span class="extension-state"></span></div>
-    <div class="extension-row" data-extension="rules"><div><strong>KubeJS 游戏规则桥接</strong><small>游戏规则、TPS 与 MSPT</small></div><span class="extension-state"></span></div>
-    <div class="extension-row" data-extension="ranks"><div><strong>FTB Ranks</strong><small>按指令授权</small></div><span class="extension-state"></span></div>
-    <div class="extension-row" data-extension="chunky"><div><strong>Chunky</strong><small>主世界区块预生成</small></div><span class="extension-state"></span></div>
-  </div>
-  <details id="extensionGuide" class="world-guide"><summary>安装方法</summary><div class="disclosure-body">
-    <p>在兼容的模组服务端安装 KubeJS。将发行包「可选桥接」中的对应脚本复制到 <code>kubejs/server_scripts/</code>，正常重启后查看连接状态。</p>
-    <ul><li>玩家网络和游戏规则共用 <code>panel_player_network.js</code>。</li><li>指令授权需要 FTB Ranks 和 <code>panel_rank_bridge.js</code>。</li><li>区块预生成需要 Chunky 和 <code>panel_chunky.js</code>。</li></ul>
-  </div></details>
-</section>
 <section class="card" id="panelAbout"><div class="card-head"><h2>关于</h2></div>
 <dl class="about-data"><div><dt>面板版本</dt><dd class="panel-version">—</dd></div><div><dt>数据位置</dt><dd><button type="button" class="ghost copy-path" id="dataLocation">—</button></dd></div></dl></section>
 </section></div></main>
@@ -712,23 +687,82 @@
   <p class="hint" id="changedHint">本页显示的是旧服务端。刷新将载入当前服务端，并清空本页未保存的输入。</p>
   <div class="world-actions"><button id="viewOldInstance" type="button">查看旧页</button><button id="refreshInstance" type="button" class="btn-primary" autofocus>刷新面板</button></div>
 </dialog>
-<dialog id="playerDialog" closedby="any" aria-labelledby="playerTitle">
-  <div class="cardhead"><h2 id="playerTitle">玩家操作</h2><button type="button" id="playerClose" aria-label="关闭玩家操作">关闭</button></div>
-  <button type="button" id="playerLogs">查看玩家日志</button>
-  <label for="playerCommand" data-edition="java">玩家指令</label>
-  <div class="player-command" data-edition="java">
-    <mc-select id="playerCommand"></mc-select>
-    <button type="button" id="preparePlayer" class="btn-primary">填入控制台</button>
+<dialog id="playerDialog" class="player-dialog" closedby="any" aria-labelledby="playerTitle" aria-describedby="playerSummary">
+  <div class="player-head">
+    <span id="playerAvatar"></span>
+    <div><h2 id="playerTitle" tabindex="-1">玩家</h2><p id="playerSummary"></p></div>
+    <button type="button" id="playerClose" class="ghost icon-button" aria-label="关闭玩家详情"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
   </div>
-
+  <p class="player-blocked" id="playerBlocked" role="status" hidden></p>
+  <section class="player-section" id="playerStatusSection" aria-labelledby="playerStatusTitle" hidden>
+    <div class="player-section-head"><h3 id="playerStatusTitle">延迟</h3>
+      <div class="segments" id="networkWindows" aria-controls="networkChart" role="group" aria-label="延迟记录时段"><button type="button" value="15" aria-pressed="true">15 分钟</button><button type="button" value="60" aria-pressed="false">1 小时</button></div></div>
+    <div id="networkHistory">
+      <div id="networkChart" class="drop-comparison" hidden></div>
+      <div class="network-foot"><p class="hint" id="networkStatus" role="status"></p><button type="button" class="ghost" id="networkRefresh">刷新</button></div>
+    </div>
+  </section>
+  <section class="player-section" id="playerAccessSection" aria-labelledby="playerAccessTitle" data-edition="java">
+    <h3 id="playerAccessTitle">身份</h3>
+    <label class="world-switch player-row"><span>白名单<small id="playerWhitelistHint">名单内的玩家在开启白名单后仍能进服</small></span><input type="checkbox" role="switch" id="playerWhitelist"></label>
+    <div class="player-row" id="playerOpRow">
+      <span>管理员（OP）<small id="playerOpHint"></small></span>
+      <div class="row"><mc-select id="playerOpLevel" aria-label="管理员等级"><option value="">服务端默认等级</option><option value="1">1 级</option><option value="2">2 级</option><option value="3">3 级</option><option value="4">4 级</option></mc-select><button type="button" id="playerOp"></button></div>
+    </div>
+    <div class="player-row" id="playerRankRow" data-capability="ranks">
+      <span>指令权限<small id="playerRankHint"></small></span>
+      <button type="button" id="newRank" aria-haspopup="dialog">编辑……</button>
+    </div>
+  </section>
+  <section class="player-section" id="playerDisciplineSection" aria-labelledby="playerDisciplineTitle" data-edition="java">
+    <h3 id="playerDisciplineTitle">处置</h3>
+    <div class="player-banned" id="playerBannedRow" hidden><span id="playerBannedText"></span><button type="button" id="playerPardon">解除封禁</button></div>
+    <div class="player-discipline" id="playerDisciplineForm">
+      <label for="playerReason">原因<input id="playerReason" maxlength="256" placeholder="可选，会显示给玩家" autocomplete="off"></label>
+      <label for="playerBanExpiry" id="playerBanExpiryRow">封禁到期<input id="playerBanExpiry" type="text" placeholder="YYYY-MM-DD HH:MM" autocomplete="off" aria-describedby="playerBanExpiryHint"><small id="playerBanExpiryHint">本地时间，留空为永久封禁</small></label>
+      <div class="row"><button type="button" id="playerKick" class="danger-text">踢出</button><button type="button" id="playerBan" class="danger">封禁……</button></div>
+    </div>
+  </section>
+  <section class="player-section" id="playerQuerySection" aria-labelledby="playerQueryTitle" data-edition="java" hidden>
+    <h3 id="playerQueryTitle">快捷查询</h3>
+    <div class="player-queries" id="playerQueries" role="group" aria-label="直接发送查询">
+      <button type="button" data-player-query="data get entity {name} Pos">坐标</button>
+      <button type="button" data-player-query="data get entity {name} Dimension">维度</button>
+      <button type="button" data-player-query="data get entity {name} Health">生命值</button>
+      <button type="button" data-player-query="data get entity {name} foodLevel">饱食度</button>
+      <button type="button" data-player-query="experience query {name} levels">等级</button>
+    </div>
+    <pre class="player-output" id="playerOutput" aria-live="polite" hidden></pre>
+    <div class="player-command row">
+      <mc-select id="playerCommand" aria-label="更多玩家指令"></mc-select>
+      <button type="button" id="preparePlayer">填入控制台</button>
+    </div>
+  </section>
+  <button type="button" id="playerLogs" class="ghost text-link">在控制台查看这位玩家的日志</button>
+</dialog>
+<dialog id="addPlayerDialog" closedby="any" aria-labelledby="addPlayerTitle">
+  <form id="addPlayerForm" class="stack" novalidate>
+    <div class="card-head"><h2 id="addPlayerTitle">添加玩家</h2><button type="button" id="addPlayerClose" class="ghost icon-button" aria-label="关闭添加玩家"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
+    <div class="segments" id="addPlayerAction" role="group" aria-label="要做什么">
+      <button type="button" value="whitelist" aria-pressed="true">加入白名单</button><button type="button" value="ops" aria-pressed="false">设为管理员</button><button type="button" value="banned-players" aria-pressed="false">封禁玩家</button><button type="button" value="banned-ips" aria-pressed="false">封禁 IP</button>
+    </div>
+    <label for="addPlayerName"><span id="addPlayerNameLabel">玩家名</span><input id="addPlayerName" required maxlength="16" autocomplete="off" spellcheck="false"></label>
+    <div class="player-suggestions" id="addPlayerSuggestions" role="group" aria-label="在线和最近的玩家"></div>
+    <label for="addPlayerLevel" id="addPlayerLevelRow" hidden>管理员等级<mc-select id="addPlayerLevel" aria-label="管理员等级"><option value="">服务端默认等级</option><option value="1">1 级 · 可以无视出生点保护</option><option value="2">2 级 · 可以用作弊指令和命令方块</option><option value="3">3 级 · 可以踢出、封禁玩家</option><option value="4">4 级 · 全部指令，包括停服</option></mc-select></label>
+    <label for="addPlayerReason" id="addPlayerReasonRow" hidden>原因<input id="addPlayerReason" maxlength="256" placeholder="可选" autocomplete="off"></label>
+    <label for="addPlayerExpiry" id="addPlayerExpiryRow" hidden>封禁到期<input id="addPlayerExpiry" type="text" placeholder="YYYY-MM-DD HH:MM" autocomplete="off" aria-describedby="addPlayerExpiryHint"><small id="addPlayerExpiryHint">本地时间，留空为永久封禁</small></label>
+    <p class="world-note" id="addPlayerWarning" hidden></p>
+    <p class="field-error" id="addPlayerFeedback" role="status"></p>
+    <div class="world-actions confirm-actions"><button type="button" id="addPlayerCancel">取消</button><button type="submit" id="addPlayerSubmit" class="primary">加入白名单</button></div>
+  </form>
 </dialog>
 <dialog id="rankDialog" closedby="any" aria-labelledby="rankTitle" aria-describedby="rankMode">
-  <form id="rankForm"><div class="cardhead"><h2 id="rankTitle">指令权限</h2><button type="button" id="rankClose" aria-label="关闭指令权限">关闭</button></div>
-    <p id="rankMode"></p><p class="hint" title="勾选根指令同时开放其子指令。/op 和 /ftbranks 可进一步授予权限。">授权包含所选指令的子指令</p>
-    <label for="rankSearch">查找指令</label><input id="rankSearch" type="search" placeholder="输入指令或别名，如 /tp" autocomplete="off" spellcheck="false">
+  <form id="rankForm"><div class="card-head"><h2 id="rankTitle">指令权限</h2><button type="button" id="rankClose" class="ghost icon-button" aria-label="关闭指令权限"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
+    <p id="rankMode"></p><p class="hint">勾选一条指令，也会同时开放它的子指令。</p>
+    <label for="rankSearch">查找指令<input id="rankSearch" type="search" placeholder="输入指令或别名，如 /tp" autocomplete="off" spellcheck="false"></label>
     <div id="rankChoices" role="group" aria-label="可授予的指令"></div>
     <p class="hint" id="rankFeedback" role="status"></p>
-    <div class="rank-footer"><span id="rankCount"></span><button type="submit" id="rankSave" class="btn-primary" disabled>保存授权</button></div>
+    <div class="rank-footer"><span id="rankCount"></span><button type="submit" id="rankSave" class="primary" disabled>保存授权</button></div>
   </form></dialog>
 <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
   <form method="dialog" id="confirmForm">

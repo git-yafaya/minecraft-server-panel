@@ -1,9 +1,5 @@
-.addon-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
 .addon-search { flex:1; min-width:min(200px,100%); max-width:360px; }
 .addon-search input { width:100%; }
-.addon-toolbar>.row { margin-inline-start:auto; flex-wrap:wrap; }
-.addon-toolbar:has(#addonEmpty:not([hidden])) { justify-content:center; padding-block:12px; }
-.addon-toolbar:has(#addonEmpty:not([hidden]))>.row { margin-inline-start:0; }
 .addon-filters,.addon-links { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
 #addonChecked { margin-inline-start:auto; }
 #addonDrop[data-dragging] { outline:2px dashed var(--accent); outline-offset:-2px; }
@@ -13,13 +9,13 @@
 .addon-table .numeric { text-align:end; }
 .addon-name { display:flex; gap:12px; align-items:center; }
 .addon-name>.dash-avatar,.addon-name img { flex:none; width:32px; height:32px; border-radius:8px; object-fit:contain; }
-.addon-label { display:grid; text-align:start; justify-items:start; white-space:nowrap; }
-.addon-label small,.addon-version { color:var(--muted); font-weight:400; }
-.addon-update { color:var(--accent); padding:0; min-height:24px; }
+.addon-label { display:grid; gap:2px; text-align:start; justify-items:start; min-width:0; }
+.addon-label strong { overflow-wrap:anywhere; }
+.addon-label small { display:flex; flex-wrap:wrap; gap:4px; }
+.addon-version { color:var(--muted); font-weight:400; }
 #addonDetail .card-head { align-items:flex-start; }
 #addonDetail .addon-name { min-width:0; overflow-wrap:anywhere; }
 #addonIcon,#addonIcon>* { display:grid; place-items:center; width:40px; height:40px; flex:none; border-radius:8px; }
-#addonClose { flex:none; }
 #addonVersion,.addon-links small { color:var(--muted); }
 .addon-links>div { display:grid; gap:2px; min-width:0; }
 .addon-links a { display:inline-flex; align-items:center; min-height:28px; padding:2px 8px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:var(--surface); text-decoration:none; overflow-wrap:anywhere; }
@@ -27,14 +23,31 @@
 #addonDescription { white-space:pre-line; overflow-wrap:anywhere; color:var(--muted); }
 #addonInfo { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 16px; margin-top:12px; }
 #addonInfo dd { white-space:pre-line; margin-top:2px; }
-#addonDetailUpdate { margin-top:16px; }
 #confirmItems { max-height:min(35vh,16rem); overflow:auto; overscroll-behavior:contain; }
 #confirmItems li { padding:6px 0; overflow-wrap:anywhere; }
 #confirmItems li+li { border-top:1px solid var(--line); }
-#addonStatus:empty { display:none; }
 @media (max-width:680px) {
-  .addon-toolbar>.row { margin-inline-start:0; }
-  .addon-table :is(td,th):nth-child(2),.addon-table :is(td,th):nth-child(3) { display:none; }
+  .addon-toolbar-start { flex-basis:100%; }
   .addon-table :is(th,td) { padding-inline:4px; }
   .addon-name { gap:8px; }
 }
+
+/* 工具栏：左侧类别和搜索，右侧检查更新和上传。 */
+.addon-toolbar-start { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; flex:1; min-width:0; }
+.addon-toolbar .row { flex-wrap:wrap; }
+.addon-card { display:grid; gap:12px; }
+.addon-updates { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 8px 8px 12px; border-radius:8px; background:var(--accent-soft); color:var(--ink); font-size:13px; }
+.addon-status { display:flex; align-items:center; gap:8px; }
+.addon-status p { margin:0; }
+.addon-empty { padding:32px 16px; text-align:center; color:var(--muted); font-size:14px; border:1px dashed var(--line); border-radius:8px; }
+.addon-upload-hint { margin:0; color:var(--faint); font-size:12px; }
+.addon-switch-cell { width:1%; text-align:center; }
+.addon-table tr.addon-off .addon-name>:first-child { opacity:.5; }
+.addon-table tr.addon-off strong { color:var(--muted); }
+.addon-more { color:var(--muted); }
+.addon-detail-update { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; padding:8px 8px 8px 12px; border-radius:8px; background:var(--accent-soft); font-size:13px; }
+.addon-detail-toggle { border-block:1px solid var(--line); margin-bottom:12px; }
+.addon-detail-foot { display:flex; justify-content:flex-end; margin-top:16px; padding-top:12px; border-top:1px solid var(--line); }
+#addonTitle { font-size:16px; }
+.join-export .world-action-line small { display:block; margin-top:4px; }
+#addonMenu .danger-text { color:var(--danger); }
