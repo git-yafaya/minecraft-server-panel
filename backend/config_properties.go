@@ -323,7 +323,7 @@ func (p *panel) properties(updates map[string]string) error {
 	if err != nil {
 		return err
 	}
-	return savePropertyFile(root, parsePropertyFile(raw), updates, map[string]string{"allow-flight": "false"})
+	return savePropertyFile(root, parsePropertyFile(raw), updates, map[string]string{"allow-flight": "false", "level-seed": ""})
 }
 
 func validBedrockProperty(key, value string) bool {

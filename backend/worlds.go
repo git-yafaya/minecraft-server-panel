@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func worldSettings(props map[string]string) (map[string]string, error) {
@@ -490,7 +491,51 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 	p.setProgress("启动设置已保存，服务端已开服")
 	return nil
 }
-func (p *panel) newWorld(name string, retire func(string) error) (result error) {
+// saveStartupOnly 只写入启动内存和区块距离，不改变服务端的运行状态。
+func (p *panel) saveStartupOnly(name string, updates map[string]string, heap *heapConfig) error {
+	if !p.claim() {
+		return errors.New("已有存档操作正在进行，请稍后保存")
+	}
+	defer p.release()
+	if _, e := p.folder(name); e != nil {
+		return e
+	}
+	if heap != nil {
+		file, e := p.readStartupHeap(heap)
+		if e != nil {
+			return e
+		}
+		if !bytes.Equal(file.before, file.next) {
+			if e = p.writeHeap(file, false); e != nil {
+				return e
+			}
+		}
+	}
+	if len(updates) != 0 {
+		return p.properties(updates)
+	}
+	return nil
+}
+
+// worldSeed 接受空值或一行不超过 64 个字符的种子。
+func worldSeed(v any) (string, error) {
+	if v == nil {
+		return "", nil
+	}
+	seed, ok := v.(string)
+	seed = strings.TrimSpace(seed)
+	if !ok || len([]rune(seed)) > 64 || strings.ContainsFunc(seed, func(c rune) bool { return unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) }) {
+		return "", invalid("种子须为一行，最多 64 个字符")
+	}
+	return seed, nil
+}
+
+func (p *panel) newWorld(name string, retire func(string) error) error {
+	return p.newWorldWithSeed(name, "", retire)
+}
+
+// newWorldWithSeed 在运行中先停服；停服时直接生成新档，失败时只恢复原配置而不开服。
+func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (result error) {
 	folders, e := p.worldFolders(name)
 	if e != nil {
 		return e
@@ -506,6 +551,15 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 	if e = p.checkWorldOwners(folders, pid); e != nil {
 		return e
 	}
+	offline := pid == ""
+	previousSeed := ""
+	if seed != "" {
+		props, err := p.serverProperties()
+		if err != nil {
+			return err
+		}
+		previousSeed = props["level-seed"]
+	}
 	targetName := time.Now().Format("world_20060102_150405")
 	target := filepath.Join(p.game, targetName)
 	for _, dim := range worldDimensions {
@@ -513,8 +567,10 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 			return errors.New("新存档名已存在或无法访问：" + targetName + dim.suffix)
 		}
 	}
-	if e = p.stopWorld(old, false); e != nil {
-		return e
+	if !offline {
+		if e = p.stopWorld(old, false); e != nil {
+			return e
+		}
 	}
 	switched, savedNew := false, false
 	var stopNew func() error
@@ -545,19 +601,32 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 				return err
 			}
 			if switched {
-				if err := p.properties(map[string]string{"level-name": name}); err != nil {
+				restore := map[string]string{"level-name": name}
+				if seed != "" {
+					restore["level-seed"] = previousSeed
+				}
+				if err := p.properties(restore); err != nil {
 					return err
 				}
+			}
+			if offline {
+				return nil
 			}
 			return p.launchWorld(old)
 		}
 		if err := restartOriginal(); err != nil {
 			result = wrap("新档未就绪，请核对原存档和进程", errors.Join(result, err))
+		} else if offline {
+			result = wrap("新档未就绪，已恢复原存档设置", result)
 		} else {
 			result = wrap("新档未就绪，已重新载入原存档", result)
 		}
 	}()
-	if e = p.properties(map[string]string{"level-name": targetName}); e != nil {
+	next := map[string]string{"level-name": targetName}
+	if seed != "" {
+		next["level-seed"] = seed
+	}
+	if e = p.properties(next); e != nil {
 		return e
 	}
 	switched = true

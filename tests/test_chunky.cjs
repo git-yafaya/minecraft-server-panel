@@ -82,16 +82,17 @@ function worldEditorFixture() {
         get value() { return value; },
         set value(next) { value = String(next); },
         get valueAsNumber() { return value === '' ? NaN : Number(value); },
-        checked:false, addEventListener() {}
+        checked:false, dataset:{}, addEventListener() {}
       });
     }
     return elements.get(name);
   }
   byId('worldForm').elements = {namedItem:byId};
   const data = {world:{name:'一号世界',view:'8',simulation:'6',heap:{initialMiB:1024,maxMiB:2048},
-    rules:{mode:'survival',difficulty:'normal',keepInventory:false}}, game:{online:true,managed:true,processActive:true}};
+    rules:{mode:'survival',difficulty:'normal',keepInventory:false}}, game:{online:true,managed:true,processActive:true,startedAt:1}};
   const calls = [];
-  const ctx = vm.createContext({byId, panelData:data, hasCapability:() => true, managed:game => game.managed !== false,
+  const ctx = vm.createContext({byId, panelData:data, profile:null, connected:true, hasCapability:() => true, managed:game => game.managed !== false,
+    propertyChanges:() => ({}), propertyControls:new Map(), propertyNextRead:0, propertyData:undefined,
     postAction:async body => { calls.push(body.action); return {message:body.action}; },
     panelRequest:async () => ({ok:true,json:async () => data}), refreshState() {}});
   vm.runInContext(fs.readFileSync(require.resolve('../web/world.js'), 'utf8'), ctx);
@@ -99,21 +100,26 @@ function worldEditorFixture() {
   return {ctx, data, byId, calls};
 }
 
-test('world drafts keep edited fields across polls, follow untouched values and discard an old world', () => {
+test('世界草稿跨轮询保留正在编辑的字段，跟随未改动的值，切换存档后需要放弃旧草稿', () => {
   const {ctx,data,byId} = worldEditorFixture();
   assert.equal(byId('heapInitial').value, '1');
   byId('viewDistance').value = 16;
   byId('keepInventory').checked = true;
   data.world.simulation = '7';
   ctx.syncWorldDraft(data.world);
-  const {rules,startup} = ctx.worldSavePlan();
+  const {rules,startup,restart} = ctx.worldSavePlan();
   assert.equal(startup.view, 16);
   assert.equal(startup.simulation, 7);
-  assert.equal(startup.heap.initialMiB, 1024);
-  assert.equal(startup.fromOffline, false);
+  assert.equal(startup.heap, undefined);
+  assert.equal(startup.action, 'save-distances');
+  assert.equal(startup.saveOnly, true, '「保存」只写入设置，不重启');
+  assert.equal(restart, undefined);
   assert.equal(rules.previous.keepInventory, false);
   assert.equal(rules.rules.keepInventory, true);
   assert.equal(Object.hasOwn(rules.rules, 'allowFlight'), false);
+  const now = ctx.worldSavePlan(true).startup;
+  assert.equal(now.fromOffline, false);
+  assert.equal(Object.hasOwn(now, 'saveOnly'), false, '「保存并重启」走带回滚的重启');
   data.world.name = '二号世界';
   data.world.view = '12';
   ctx.syncWorldDraft(data.world);
@@ -124,32 +130,52 @@ test('world drafts keep edited fields across polls, follow untouched values and 
   assert.equal(byId('keepInventory').checked, false);
 });
 
-test('saving rules and startup confirms rules first and preserves the startup draft on a partial failure', async () => {
+test('停服时内存只保存不开服，规则没有在线来源时不提交；只改属性也能保存并重启', () => {
+  const {ctx,data,byId} = worldEditorFixture();
+  data.game.online = data.game.processActive = false;
+  ctx.syncWorldDraft(data.world);
+  byId('heapMax').value = 3;
+  const offline = ctx.worldSavePlan(true);
+  assert.equal(offline.startup.action, 'save-startup');
+  assert.equal(offline.startup.saveOnly, true, '停服时没有重启这一步');
+  assert.equal(offline.startup.heap.maxMiB, 3072);
+  assert.equal(offline.restart, undefined);
+  assert.equal(offline.rules, undefined);
+  data.game.online = data.game.processActive = true;
+  ctx.syncWorldDraft(data.world, true);
+  ctx.propertyChanges = () => ({motd:'新公告'});
+  const plan = ctx.worldSavePlan(true);
+  assert.deepEqual({...plan.properties}, {motd:'新公告'});
+  assert.equal(plan.restart.action, 'restart-server');
+});
+
+test('保存并重启时先保存规则；重启前核对状态，失败时保留未完成的草稿', async () => {
   for (const secondStepFails of [false, true]) {
     const {ctx,data,byId,calls} = worldEditorFixture();
     byId('viewDistance').value = 15;
     byId('keepInventory').checked = true;
-    const plan = ctx.worldSavePlan(), snapshot = ctx.startupSnapshot(data);
+    const plan = ctx.worldSavePlan(true), snapshot = ctx.startupSnapshot(data);
     if (secondStepFails) ctx.panelRequest = async () => ({ok:true,json:async () => ({...data,world:{...data.world,name:'新世界'}})});
     const result = ctx.applyWorldPlan(plan, snapshot);
     if (secondStepFails) {
-      await assert.rejects(result, /游戏规则已保存，启动设置未完成/);
+      await assert.rejects(result, /游戏规则已保存，存档或开服状态已变化/);
       assert.deepEqual(calls, ['save-rules']);
       assert.deepEqual([...ctx.changedWorldKeys()], ['viewDistance']);
     } else {
-      assert.match((await result).message, /save-rules.*save-startup/);
-      assert.deepEqual(calls, ['save-rules','save-startup']);
+      assert.match((await result).message, /游戏规则已保存.*save-distances/);
+      assert.deepEqual(calls, ['save-rules','save-distances']);
     }
   }
 });
 
-test('首次开服前只保存内存，已有存档的属性编辑也不会带入过期的区块距离', () => {
+test('首次开服前只保存内存，已有存档使用属性时不带入过期的区块距离', () => {
   const {ctx, data, byId} = worldEditorFixture();
   ctx.profile = {edition:'java',capabilities:{properties:true}};
-  byId('heapMax').value = 3;
   data.world.beforeFirstStart = true;
   data.world.view = data.world.simulation = '';
   data.game.online = data.game.processActive = false;
+  ctx.syncWorldDraft(data.world, true);
+  byId('heapMax').value = 3;
   const fresh = ctx.worldSavePlan().startup;
   assert.equal(fresh.heap.maxMiB, 3072);
   assert.equal(fresh.beforeFirstStart, true);
@@ -158,6 +184,26 @@ test('首次开服前只保存内存，已有存档的属性编辑也不会带�
   data.world.view = '8';
   data.world.simulation = '6';
   const existing = ctx.worldSavePlan().startup;
-  assert.equal(existing.fromOffline, true);
+  assert.equal(existing.saveOnly, true);
   assert.equal(Object.hasOwn(existing, 'simulation'), false);
+});
+
+test('同一个难度设置不随开停服搬家：运行中走游戏规则，停服时写入属性', () => {
+  const {ctx, data, byId} = worldEditorFixture();
+  ctx.profile = {edition:'java',capabilities:{properties:true}};
+  ctx.propertyData = {revision:'r1',writeOnly:[],values:{difficulty:'hard',gamemode:'survival','allow-flight':'false','view-distance':'10','simulation-distance':'8'}};
+  ctx.syncWorldDraft(data.world, true);
+  assert.equal(byId('ruleDifficulty').value, 'normal', '运行中显示游戏里的当前值');
+  byId('ruleDifficulty').value = 'peaceful';
+  assert.equal(ctx.worldSavePlan().rules.rules.difficulty, 'peaceful');
+  assert.equal(ctx.worldSavePlan().properties, undefined);
+  data.game.online = data.game.processActive = false;
+  ctx.syncWorldDraft(data.world);
+  assert.equal(byId('ruleDifficulty').value, 'peaceful', '停服后草稿留在原处');
+  const plan = ctx.worldSavePlan();
+  assert.equal(plan.rules, undefined);
+  assert.deepEqual({...plan.properties}, {difficulty:'peaceful'});
+  byId('viewDistance').value = 12;
+  assert.equal(ctx.worldSavePlan().properties['view-distance'], '12');
+  assert.equal(ctx.worldSavePlan().startup, undefined, '视距由属性保存，不再走启动设置');
 });

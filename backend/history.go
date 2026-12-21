@@ -347,7 +347,9 @@ func (p *panel) performance(minutes int, now int64) (object, error) {
 }
 func (p *panel) recentDisconnects(now int64) (object, error) {
 	return p.snapshot(func(v *historyView) object {
-		return object{"total": v.number("SELECT count(*) FROM disconnects WHERE at BETWEEN ? AND ?", now-dayMS, now), "events": v.rows("SELECT at,name,reason FROM disconnects WHERE at BETWEEN ? AND ? ORDER BY at DESC,name LIMIT 30", now-dayMS, now)}
+		// 进服记录与离开记录一起返回，玩家页把它们合成一条动态时间线。
+		return object{"total": v.number("SELECT count(*) FROM disconnects WHERE at BETWEEN ? AND ?", now-dayMS, now), "events": v.rows("SELECT at,name,reason FROM disconnects WHERE at BETWEEN ? AND ? ORDER BY at DESC,name LIMIT 30", now-dayMS, now),
+			"joins": v.rows("SELECT at,name FROM player_joins WHERE at BETWEEN ? AND ? ORDER BY at DESC,name LIMIT 30", now-dayMS, now)}
 	})
 }
 func (p *panel) onlineJoins(names []string, startedAt, now int64) (object, error) {

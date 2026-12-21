@@ -181,21 +181,28 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
   assert.equal(byId('dashboardStopped').hidden,true);
 });
 
-test('玩家表在人数不变时也会刷新停服、开服中和未响应提示', () => {
-  const {ctx,data,load,byId} = page('paper');
-  load('players');
+test('玩家名单在人数不变时也会刷新停服、开服中和未响应提示', () => {
+  const {ctx,data,load,byId,make} = page('paper');
+  load('world','config','roster','rank_editor','players');
   ctx.profile = {edition:'java'};
+  ctx.initialAvatar = () => make('span');
   ctx.syncMonitorRows = (list, rows) => list.replaceChildren(...rows);
   byId('workspace').dataset.view = 'players';
   Object.assign(data.game,{online:false,count:null});
   for (const [state, message] of [
-    ['unresponsive','服务端未响应'],['offline','开服后显示在线玩家'],
-    ['starting','开服完成后显示在线玩家'],['unresponsive','服务端未响应']
+    ['unresponsive','服务端没有响应。'],['offline','服务端没有开服。'],
+    ['starting','服务端正在开服，完成后显示在线玩家。'],['unresponsive','服务端没有响应。']
   ]) {
     Object.assign(data.game,{state,processActive:state !== 'offline'});
     ctx.drawPlayers(data.game);
-    assert.equal(byId('players').firstElementChild.cells[0].textContent,message);
+    assert.equal(byId('rosterEmptyText').textContent,message);
+    assert.equal(byId('rosterEmpty').hidden,false);
   }
+  Object.assign(data.game,{state:'online',online:true,processActive:true,count:2,names:['Steve','Alex']});
+  ctx.drawPlayers(data.game);
+  assert.deepEqual(byId('rosterList').children.map(item => item.children[0].dataset.player),['Alex','Steve']);
+  assert.equal(byId('rosterEmpty').hidden,true);
+  assert.deepEqual(byId('targetPlayer').children.map(option => option.value),['','Alex','Steve']);
 });
 
 test('诊断图不把停服占位当读数，少量样本按实际首尾绘制和选择', () => {
@@ -256,10 +263,11 @@ test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的�
     load('addons','workspace','world');
     ctx.showView = () => {}; // 本用例检查绑定更新，随后分别进入扩展和文件列表。
     ctx.applyProfile({edition:'java',capabilities:caps});
-    for (const id of ['worldRules','worldChunky','permissions','newRank','profileCard']) {
+    for (const id of ['worldChunky','playerRankRow','profileCard','joinCheckCard']) {
       assert.equal(byId(id).hasAttribute('data-unavailable'),true,id);
     }
-    for (const id of ['lists','addonsNav','playersNav','propertyPanel','#backups']) {
+    // 没有规则桥接时，游戏规则仍可通过服务端属性修改。
+    for (const id of ['all','addonsNav','playersNav','propertyPanel','worldRules','worldHeap','#backups']) {
       assert.ok(gates.includes(byId(id)),id);
       assert.equal(byId(id).hasAttribute('data-unavailable'),false,id);
     }
@@ -284,14 +292,18 @@ test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的�
     byId('workspace').dataset.view = 'addons';
     ctx.window.updateAddonView(); await new Promise(setImmediate);
     assert.deepEqual(requested,['/api/addons?kind=' + kind]);
-    assert.equal(byId('addonEmpty').textContent,'暂无' + noun + ' JAR');
+    assert.equal(byId('addonEmptyText').textContent,'还没有' + noun + '。把 .jar 文件拖到这里，或点右上角的「上传」。');
     assert.equal(byId('addonRows').children.length,0);
     for (const id of ['addonSearchLabel','addonCheck','addonFilterBar','addonTable']) assert.equal(byId(id).hidden,true,id);
-    for (const id of ['addonToolbar','addonEmpty']) assert.equal(byId(id).hidden,false,id);
+    assert.equal(byId('addonEmpty').hidden,false);
     assert.equal(byId('addonCheck').disabled,true);
     assert.equal(byId('addonUpload').disabled,true);
+    assert.equal(byId('addonNote').hidden,false,'运行中顶部说明为什么不能改');
+    assert.match(byId('addonNoteText').textContent,new RegExp('服务端运行中，' + noun + '只能查看'));
+    assert.equal(byId('addonStop').hidden,false);
     data.game.online = data.game.processActive = false; ctx.window.paintAddonControls();
     assert.equal(byId('addonUpload').disabled,false);
+    assert.equal(byId('addonNote').hidden,true);
     byId('addonFiles').click = () => requested.push('选择 JAR');
     byId('addonUpload').onclick(); assert.equal(requested.at(-1),'选择 JAR');
     byId('workspace').dataset.view = 'overview'; ctx.window.updateAddonView();
@@ -321,30 +333,59 @@ test('Paper 终端和 Fabric 文件日志按级别着色与筛选，原始行仍
   }
 });
 
-test('两个裸服的白名单、OP、玩家/IP 封禁使用 Java 名单入口，停服与在线字段随状态切换', async () => {
+test('两个裸服把白名单、管理员和封禁合成一张名单，详情里的等级和封禁期限随开停服切换', async () => {
   for (const platform of ['paper','fabric']) {
-    const {ctx,data,load,byId,make} = page(platform);
-    load('world','config');
-    const lists = {'whitelist':[],'ops':[{name:'R5Operator',level:4}],'banned-players':[],'banned-ips':[]};
+    const {ctx,data,load,byId,make,caps,run} = page(platform);
+    caps.operators = true;
+    load('world','config','roster','rank_editor','players');
+    ctx.profile = {edition:'java',capabilities:caps};
+    ctx.initialAvatar = () => make('span');
+    ctx.syncMonitorRows = (list, rows) => list.replaceChildren(...rows);
+    const lists = {whitelist:[{name:'Alex'}],ops:[{name:'R5Operator',level:4}],
+      'banned-players':[{name:'Griefer',reason:'破坏',expires:'forever'}],'banned-ips':[{ip:'192.0.2.9',reason:'刷屏',expires:'forever'}]};
     const response = Object.fromEntries(Object.entries(lists).map(([k,entries]) => [k,{entries,revision:'rev'}]));
     const requests = [];
     ctx.panelRequest = async url => { requests.push(url); return {ok:true,json:async () => response}; };
-    ctx.playerIdentity = name => make('span',name);
     byId('workspace').dataset.view = 'players';
+    Object.assign(data.game,{online:true,processActive:true,managed:true,names:['Steve','Alex'],count:2});
     await ctx.readGameLists();
-    for (const kind of Object.keys(lists)) {
-      ctx.showGameLists(kind);
-      assert.equal(byId('listStatus').textContent,{ops:'1 条记录',whitelist:'白名单暂无玩家','banned-players':'暂无玩家封禁记录','banned-ips':'暂无 IP 封禁记录'}[kind]);
-      assert.equal(byId('listFields').disabled,false);
-      assert.equal(byId('listExpiryRow').hidden,true);
-      assert.equal(byId('listLevelRow').hidden,true);
-      if (kind === 'ops') assert.equal(byId('listRows').children[0].cells[0].firstElementChild.textContent,'R5Operator');
-    }
-    data.game.online = data.game.processActive = false;
-    ctx.showGameLists('banned-ips');
-    assert.equal(byId('listExpiryRow').hidden,false); assert.equal(byId('listTargetLabel').textContent,'IP 地址');
-    ctx.showGameLists('ops'); assert.equal(byId('listLevelRow').hidden,false);
-    assert.deepEqual(requests,['/api/config/lists']);
+    ctx.paintPlayersView();
+    const rows = () => byId('rosterList').children.map(item => item.children[0]);
+    assert.deepEqual(rows().map(row => row.dataset.player),['Alex','Steve'],'运行中默认显示在线玩家');
+    const filter = value => run(`rosterFilter = '${value}'; rosterFilterChosen = true; rosterKey = ''; paintRoster();`);
+    filter('all');
+    assert.deepEqual(rows().map(row => row.dataset.player),['Alex','Steve','Griefer','R5Operator']);
+    const tags = name => rows().find(row => row.dataset.player === name).children[2].children.map(tag => tag.textContent);
+    assert.deepEqual(tags('R5Operator'),['管理员 4 级']);
+    assert.deepEqual(tags('Griefer'),['已封禁']);
+    assert.deepEqual(tags('Alex'),[]);
+    run(`propertyData = {values:{'white-list':'true'}}; rosterKey = ''; paintRoster();`);
+    assert.deepEqual(tags('Steve'),['不在白名单'],'开启白名单时只标出名单外的人');
+    assert.deepEqual(tags('Alex'),[]);
+    run(`propertyData = undefined; rosterKey = '';`);
+    filter('whitelist'); assert.deepEqual(rows().map(row => row.dataset.player),['Alex']);
+    filter('banned'); assert.deepEqual(rows().map(row => row.dataset.player),['Griefer']);
+    filter('banned-ips'); assert.equal(byId('rosterList').children[0].children[0].textContent,'192.0.2.9');
+    filter('ops'); assert.deepEqual(rows().map(row => row.dataset.player),['R5Operator']);
+    const dialog = byId('playerDialog');
+    Object.assign(dialog,{open:true}); dialog.dataset.player = 'Alex';
+    ctx.paintPlayerDialog();
+    assert.equal(byId('playerWhitelist').checked,true);
+    assert.equal(byId('playerOp').textContent,'设为管理员……');
+    assert.equal(byId('playerOpLevel').hidden,true,'运行中只能授予默认等级');
+    assert.equal(byId('playerBanExpiry').disabled,true,'运行中只能永久封禁');
+    assert.equal(byId('playerKick').hidden,false);
+    Object.assign(data.game,{online:false,processActive:false,names:[]});
+    ctx.paintPlayerDialog();
+    assert.equal(byId('playerOpLevel').hidden,false);
+    assert.equal(byId('playerBanExpiry').disabled,false);
+    assert.equal(byId('playerKick').hidden,true);
+    dialog.dataset.player = 'R5Operator'; ctx.paintPlayerDialog();
+    assert.equal(byId('playerOp').textContent,'撤销管理员');
+    assert.match(byId('playerOpHint').textContent,/4 级 · 可以使用全部指令，包括停服/);
+    run(`rosterFilterChosen = false; rosterKey = ''; paintRoster();`);
+    assert.deepEqual(rows().map(row => row.dataset.player),['Alex','Griefer','R5Operator'],'停服时默认显示全部玩家');
+    assert.deepEqual(requests.filter(url => url.endsWith('/lists')),['/api/config/lists']);
   }
 });
 
@@ -765,19 +806,19 @@ test('分段切换丢失结束事件仍会收尾，旧定时、隐藏面板和�
   }
 });
 
-test('网络图深链首屏和刷新保持静态，切换时段只在最新响应已显示时淡入', async () => {
+test('玩家详情的延迟图首屏和刷新保持静态，切换时段只在最新响应已显示时淡入', async () => {
   const {ctx,byId,load} = page('paper');
   const chart = byId('networkChart'), shown = [];
   let minutes = '60', deliver;
-  byId('networkHistory').hidden = true;
+  byId('playerStatusSection').hidden = true;
   ctx.profile = {edition:'java'};
   ctx.hasPlayerNetwork = () => true;
-  ctx.location.hash = '#players?player=Alex&minutes=60';
   ctx.monitorSegmentValue = () => minutes;
   ctx.enterSegment = pane => shown.push(pane === chart && !pane.hidden);
   ctx.panelRequest = () => new Promise(resolve => { deliver = resolve; });
   load('monitor');
-  byId('networkHistory').hidden = false;
+  Object.assign(byId('playerDialog'),{open:true}); byId('playerDialog').dataset.player = 'Alex';
+  byId('playerStatusSection').hidden = false;
   function startRead(value) {
     minutes = value;
     const done = ctx.updatePlayerHistory(), send = deliver;

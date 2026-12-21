@@ -4,13 +4,8 @@
 .world-group .card-head { margin: 0; }
 .world-fields { padding: 0; margin: 0; border: 0; }
 .world-group p, .world-guide ul { margin: 0; }
-.world-caption, .world-path, .world-note, .world-action-line small, .extension-row small, .world-guide { color: var(--muted); font-size: 13px; }
-.world-context { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 2px; }
-.world-context > svg { flex-shrink: 0; color: var(--accent); }
-.world-context > div { display: grid; gap: 2px; min-width: 0; }
-.world-context strong, .world-path, .world-note, .world-guide code, .extension-row strong { overflow-wrap: anywhere; }
-.world-context strong { color: var(--ink); font-size: 14px; font-weight: 600; }
-.world-path { margin-inline-start: auto; text-align: end; }
+.world-caption, .world-timing, .world-note, .world-action-line small, .extension-row small, .world-guide { color: var(--muted); font-size: 13px; }
+.world-current strong, .world-note, .world-guide code, .extension-row strong { overflow-wrap: anywhere; }
 .world-caption { flex-shrink: 0; }
 .world-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
 .world-pair label { display: grid; align-content: start; gap: 6px; min-width: 0; color: var(--ink); font-size: 13px; }
@@ -52,14 +47,27 @@
 .world-guide summary { color: var(--ink); cursor: pointer; width: fit-content; min-height: 28px; }
 .world-guide p { margin: 8px 0; }
 .world-guide ul { padding-inline-start: 20px; }
-.world-column { display:flex; flex-direction:column; gap:16px; min-width:0; }
-.world-column:not(:has(> section:not([data-unavailable]))) { display:none; }
-@media (min-width: 1080px) {
-  #worldForm:has(.world-column:first-child > :not([data-unavailable])):has(.world-column:last-child > :not([data-unavailable])) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-}
+/* 世界页：一列从上到下按常用程度排列，整页一条保存栏。 */
+.world-view { max-width: 880px; }
+.world-current { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; }
+.world-current strong { font-size: 14px; font-weight: 600; }
+.world-timing { flex-shrink: 0; font-size: 12px; }
+.world-switch > span small, .property-note { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.5; }
+.world-switches .world-switch:first-child { padding-top: 4px; }
+#rules[disabled] .world-switch, #propertyFields[disabled] .world-switch { cursor: default; }
+.world-memory { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(88px, .5fr); }
+#heapHint:empty, #distanceHint[hidden] { display: none; }
+.world-advanced { padding: 0; }
+.world-advanced > summary { min-height: 52px; padding: 0 16px; color: var(--ink); font-weight: 600; }
+.world-advanced > summary small { margin-inline-start: auto; font-weight: 400; }
+.world-advanced .disclosure-body { display: grid; gap: 12px; padding: 0 16px 16px; }
+.world-advanced .disclosure-body > :empty { display: none; }
+.world-consequences { display: grid; gap: 8px; padding-inline-start: 18px; list-style: disc; color: var(--ink); font-size: 14px; }
+#newWorldDialog form { gap: 16px; }
+#newWorldDialog .card-head { margin: 0; }
+#newWorldDialog p { margin: 0; }
+.world-savebar #worldDraftStatus { font-variant-numeric: tabular-nums; }
 @media (max-width: 620px) {
-  .world-context { flex-wrap: wrap; }
-  .world-path { flex-basis: 100%; margin: 0; text-align: start; }
   .world-pair, .world-memory, .chunky-fields { gap: 12px; }
   .world-memory { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .world-memory label:last-child { max-width: 112px; }
@@ -84,7 +92,7 @@
 }
 
 .config-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
-.config-grid > :is(label, .property-secret) { display: grid; grid-template-rows: 1fr auto; align-content: stretch; gap: 6px; min-width: 0; }
+.config-grid > :is(label, .property-secret) { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .property-caption { display: block; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
 .property-caption code { white-space: pre-wrap; }
 .property-key { display: block; color: var(--muted); font-size: 11px; line-height: 1.5; }
@@ -92,11 +100,8 @@
 .config-grid label:has(textarea) { grid-column: 1 / -1; }
 .config-grid textarea { width: 100%; min-height: 48px; resize: vertical; }
 .config-grid input[readonly], .config-grid small { color: var(--muted); }
-.config-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 24px; }
+.config-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 32px; }
 .config-switches .world-switch { border-top: 1px solid var(--line); padding-block: 8px; }
-#propertyFields .disclosure-body { display: grid; gap: 12px; padding-top: 12px; }
-#propertyFields .disclosure-body > :empty { display: none; }
-#propertyRulesLink { justify-self: start; }
 .config-list-scroll { overflow: auto; }
 .config-list-scroll:has(> table[hidden]) { display: none; }
 #gameList { width: 100%; }

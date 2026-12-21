@@ -175,6 +175,9 @@ function showView(focus = false) {
   if (view === 'overview' && params.get('section') === 'setup' || view === 'setup') view = 'settings';
   if (view === 'access') view = 'players';
   if (view === 'world' && params.get('section') === 'backups') view = 'backups';
+  // 联机入口搬到了概览，可选扩展搬到了插件页；旧书签仍落到新位置。
+  const moved = view === 'settings' && {routes:'overview',extensions:'addons'}[params.get('section')];
+  if (moved) { view = moved; window.history.replaceState(null,'','#' + moved + '?section=' + params.get('section')); }
   let link = viewLinks.find(item => item.hash === '#' + view) || viewLinks[0];
   // 当前服务端不支持的页面不再跳到设置：整页不适用就回概览，诊断里只有卡顿分区不适用就留在诊断。
   const edition = editionNames[profile?.edition] || '当前服务端';
@@ -214,8 +217,8 @@ function showView(focus = false) {
     window.updateJavaView?.();
   }
   groups.forEach(slide);
-  if (focus && view === 'settings' && params.get('section') === 'routes') byId('routeSettings')?.scrollIntoView({block:'start'});
-  if (focus && view === 'settings' && params.get('section') === 'extensions') byId('extensionsSection')?.scrollIntoView({block:'start'});
+  if (focus && view === 'overview' && params.get('section') === 'routes') byId('routeCard')?.scrollIntoView({block:'start'});
+  if (focus && view === 'addons' && params.get('section') === 'extensions') byId('extensionsSection')?.scrollIntoView({block:'start'});
   if (view === 'world') {
     const target = {heap:'worldHeap',properties:'propertyPanel',chunks:'worldChunky',rules:'worldRules'}[params.get('section')];
     const section = target && byId(target);

@@ -275,6 +275,79 @@ func TestNewWorldConfirmsSaveBeforeRetiring(t *testing.T) {
 		t.Fatal(g.sent)
 	}
 }
+func TestNewWorldWhileStoppedKeepsSeedAndRollsBackWithoutStarting(t *testing.T) {
+	p, g := testPanel(t)
+	original := g.folder
+	g.failLaunches = 1
+	if e := p.newWorldWithSeed("world", "12345", func(string) error { t.Fatal("不应归档"); return nil }); e == nil || g.online {
+		t.Fatal("停服新档失败后不应开服", e)
+	}
+	props := read(t, filepath.Join(p.game, "server.properties"))
+	if !strings.Contains(props, "level-name=world") || strings.Contains(props, "level-seed=12345") || slices.Contains(g.sent, "stop") {
+		t.Fatal("失败后须恢复原存档名和种子", props, g.sent)
+	}
+	g.onLaunch = func(dir string) error {
+		config, e := p.settings()
+		if e != nil {
+			return e
+		}
+		g.folder = filepath.Join(dir, config["name"])
+		put(t, filepath.Join(g.folder, "level.dat"), "generated")
+		return nil
+	}
+	g.onSend = func(cmd string) error {
+		switch cmd {
+		case "gamerule keepInventory true":
+			return addLine(p.logPath(), "[now] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Gamerule keepInventory is now set to: true")
+		case "save-all flush":
+			return addLine(p.logPath(), savedLine)
+		}
+		return nil
+	}
+	dest := filepath.Join(filepath.Dir(p.game), "trash")
+	must(t, p.newWorldWithSeed("world", "12345", func(old string) error {
+		if old != original {
+			t.Fatal("wrong world")
+		}
+		return os.Rename(old, dest)
+	}))
+	props = read(t, filepath.Join(p.game, "server.properties"))
+	if !g.online || !strings.Contains(props, "level-seed=12345") || !slices.Equal(g.sent, []string{"gamerule keepInventory true", "save-all flush"}) {
+		t.Fatal("停服时应直接生成新档", props, g.sent)
+	}
+	for _, bad := range []any{3, "一\n二", strings.Repeat("种", 65)} {
+		if _, e := worldSeed(bad); e == nil {
+			t.Fatal("应拒绝种子", bad)
+		}
+	}
+	if seed, e := worldSeed("  -42 "); e != nil || seed != "-42" {
+		t.Fatal(seed, e)
+	}
+}
+
+func TestSaveStartupOnlyWritesFilesWithoutLaunching(t *testing.T) {
+	p, g := testPanel(t)
+	ctx := context.Background()
+	body := object{"action": "save-startup", "current": "world", "saveOnly": true, "view": json.Number("10"), "simulation": json.Number("8"),
+		"heap": object{"initialMiB": json.Number("2048"), "maxMiB": json.Number("6144")}}
+	code, _, e := p.action(ctx, body)
+	must(t, e)
+	props := read(t, filepath.Join(p.game, "server.properties"))
+	if code != 200 || g.launches != 0 || g.online || !strings.Contains(read(t, filepath.Join(p.game, "user_jvm_args.txt")), "-Xmx6G # heap") ||
+		!strings.Contains(props, "view-distance=10") || !strings.Contains(props, "simulation-distance=8") {
+		t.Fatal("只保存不应开服", code, g.launches, props)
+	}
+	g.online = true
+	_, _, e = p.action(ctx, object{"action": "save-distances", "current": "world", "saveOnly": true, "view": json.Number("12"), "simulation": json.Number("9")})
+	must(t, e)
+	if g.launches != 0 || len(g.sent) != 0 || !strings.Contains(read(t, filepath.Join(p.game, "server.properties")), "view-distance=12") {
+		t.Fatal("运行中只保存不应重启", g.sent)
+	}
+	if _, _, e = p.action(ctx, object{"action": "save-startup", "current": "other", "saveOnly": true, "heap": object{"initialMiB": json.Number("1024"), "maxMiB": json.Number("2048")}}); e == nil {
+		t.Fatal("过期的存档名应被拒绝")
+	}
+}
+
 func TestBackupRestoreAndFailedLaunch(t *testing.T) {
 	p, g := testPanel(t)
 	player := filepath.Join(g.folder, "playerdata/test.dat")

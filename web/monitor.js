@@ -98,7 +98,7 @@ function makeNetworkSeries(box, key, selectTime) {
   };
 }
 
-// 玩家页每 15 秒会移动时间窗口；曲线、滑块和可获焦的告警链接在原节点更新。
+// 玩家详情每 15 秒会移动时间窗口；曲线、滑块和可获焦的告警链接在原节点更新。
 function makeNetworkChart(box) {
   const header = make('div',undefined,'drop-chart-head'), title = make('strong'), routeLabel = make('span',undefined,'drop-route');
   header.append(title,routeLabel); box.replaceChildren(header);
@@ -166,25 +166,25 @@ const networkChart = byId('networkChart'), networkStatus = byId('networkStatus')
 let networkUrl = '', networkChartKey, paintNetworkChart, networkTimer, networkRequest, networkPaused = false;
 let animateNetworkWindow = false;
 
+let networkPlayer = '';
 async function updatePlayerHistory() {
   clearTimeout(networkTimer);
   networkRequest?.abort();
   networkRequest = null;
-  if (byId('networkHistory').hidden || !hasPlayerNetwork() || !hasCapability('players')) { networkUrl = ''; return; }
+  const dialog = byId('playerDialog');
+  if (!dialog.open || byId('playerStatusSection').hidden || !hasPlayerNetwork() || !hasCapability('players')) { networkUrl = ''; return; }
   if (document.hidden || !hasPanelInstance()) return;
-  const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
+  const name = dialog.dataset.player;
   const minutes = monitorSegmentValue('networkWindows');
   const url = '/api/player-history?' + new URLSearchParams({name, minutes});
   if (url !== networkUrl) {
-    const title = byId('networkTitle');
-    animateNetworkWindow = networkUrl !== '' && title.dataset.player === name;
-    if (!animateNetworkWindow) title.focus({preventScroll:true});
-    title.dataset.player = name;
+    animateNetworkWindow = networkUrl !== '' && networkPlayer === name;
+    networkPlayer = name;
     networkUrl = url;
     networkChartKey = null;
     networkPaused = false;
     networkChart.hidden = true;
-    networkStatus.textContent = '正在读取玩家采样……';
+    networkStatus.textContent = '正在读取延迟记录……';
     networkStatus.title = '';
   }
   if (networkPaused) return;
@@ -241,8 +241,8 @@ networkChart.addEventListener('focusin', pauseNetworkChart);
 byId('networkWindows').onclick = event => {
   const button = event.target.closest('button[value]');
   if (!button || button.getAttribute('aria-pressed') === 'true') return;
-  const name = new URLSearchParams(location.hash.split('?')[1]).get('player');
-  location.hash = playerHistoryHash(name, button.value);
+  markMonitorSegment('networkWindows', button.value);
+  updatePlayerHistory();
 };
 
 function trendBand(key, value) {
