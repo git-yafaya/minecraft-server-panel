@@ -20,6 +20,8 @@ window.mockExtra.push((url, method, body, ctx) => {
   if (p === '/api/instances/inspect') return {dir:JSON.parse(body || '{}').dir || '/Users/demo/Downloads/旧的生存服', entries:['start.sh', 'run.bat'], entry:'start.sh', name:'旧的生存服', packName:'', packVersion:'', confirmed:false};
   return undefined;
 });
+// ?quiet 时隐藏右下角的脚本错误框，便于截图。
+if (/[?&]quiet\b/.test(location.search)) document.write('<style>#mockErr{display:none!important}</style>');
 
 // 截图用假数据：拦截面板的 /api 请求，按场景返回固定数据。
 (function () {
