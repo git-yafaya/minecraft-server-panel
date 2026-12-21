@@ -330,9 +330,17 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 			offline = b["fromOffline"] == true
 			msg = "已开始应用启动设置"
 		}
+		if b["saveOnly"] == true {
+			// 只写入文件，不开服也不重启，下次开服时生效。
+			return 200, "启动设置已保存，下次开服时生效", p.saveStartupOnly(name, updates, heap)
+		}
 		return queue(msg, func() error { return p.restartSettings(name, updates, heap, offline) })
 	case "new-world":
-		return queue("已开始切换存档", func() error { return p.newWorld(name, retireWorld) })
+		seed, e := worldSeed(b["seed"])
+		if e != nil {
+			return 0, "", e
+		}
+		return queue("已开始切换存档", func() error { return p.newWorldWithSeed(name, seed, retireWorld) })
 	case "backup-world":
 		return queue("已开始备份当前存档", func() error { return p.backup(name) })
 	case "restore-world":
