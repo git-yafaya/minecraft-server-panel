@@ -654,6 +654,7 @@ dialog::backdrop { background:var(--scrim); }
 dialog h2 { font-size:16px; }
 dialog p:not(:empty) { margin:12px 0; }
 dialog label,.entry-fields label,.instance-fields label { display:grid; gap:4px; font-size:13px; color:var(--muted); }
+label>:is(input,textarea) { color:var(--ink); }
 dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
 .confirm-actions { justify-content:flex-end; margin-top:20px; }
 #notice { position:fixed; z-index:60; bottom:24px; right:24px; max-width:min(480px,calc(100vw - 32px)); display:flex; align-items:center; gap:12px; padding:8px 8px 8px 16px; border:1px solid var(--line); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); overflow-wrap:anywhere; font-size:13px; }
@@ -665,18 +666,18 @@ dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
 /* 首次接入：一屏完成，最近使用优先。 */
 #instanceLanding { min-height:100dvh; display:grid; place-content:center; justify-items:center; gap:16px; padding:16px; }
 .setup-card { position:relative; width:min(480px,calc(100vw - 32px)); max-height:calc(100dvh - 80px); overflow:auto; padding:32px; border-radius:16px; background:var(--surface); border:1px solid var(--line); box-shadow:0 1px 2px color-mix(in oklab,var(--ink) 6%,transparent); }
-.setup-card .server-mark { margin-bottom:20px; width:40px; height:40px; }
+.setup-card>.server-mark { margin-bottom:20px; width:40px; height:40px; }
 .setup-card h1 { margin-bottom:8px; }
 .setup-lead { color:var(--muted); margin-bottom:24px; }
 .setup-card h1:has(+[hidden]) { margin-bottom:24px; }
 .setup-back { position:absolute; top:16px; left:16px; padding:0 8px 0 4px; color:var(--muted); }
-.setup-card:has(.setup-back:not([hidden])) .server-mark { margin-top:24px; }
+.setup-card:has(.setup-back:not([hidden]))>.server-mark { margin-top:24px; }
 .setup-recent { margin-bottom:24px; }
 .setup-recent h2 { margin-bottom:8px; color:var(--muted); font-size:12px; font-weight:500; }
 .setup-recent ul { display:grid; gap:4px; }
 .setup-recent li button { width:100%; justify-content:flex-start; gap:10px; min-height:48px; padding:6px 12px; text-align:left; }
 .setup-recent li button .instance-label small { font-size:12px; }
-.setup-recent .ui-icon { color:var(--faint); }
+.setup-recent li button>.ui-icon { color:var(--faint); }
 .setup-choices { display:grid; gap:8px; }
 .choice-card { width:100%; height:auto; justify-content:flex-start; align-items:flex-start; gap:12px; padding:14px 16px; text-align:left; white-space:normal; border-radius:12px; }
 .choice-card>.ui-icon { margin-top:2px; color:var(--accent); }
@@ -3713,7 +3714,7 @@ function openInstancePicker(dir = '') {
   byId('setupChoices').hidden = true;
   byId('closeInstance').hidden = false;
   setupVisible(true);
-  byId('instanceDir').focus();
+  byId(!dir && registry.canBrowse ? 'browseInstance' : 'instanceDir').focus();
 }
 function closePicker() {
   if (!picking || byId('closeInstance').disabled) return;
