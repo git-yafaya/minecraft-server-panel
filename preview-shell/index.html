@@ -8,7 +8,10 @@ window.mockState.push((state, url, ctx) => {
 });
 window.mockExtra.push((url, method, body, ctx) => {
   const p = url.pathname;
+  if (p === '/api/provision/java') return {current:{version:'21.0.5', major:21, source:'系统安装', path:'/Library/Java/JavaVirtualMachines/temurin-21.jdk', arch:'arm64'}, nativeArch:'arm64', required:21, selected:'',
+    runtimes:[{version:'21.0.5', major:21, source:'系统安装', path:'/Library/Java/JavaVirtualMachines/temurin-21.jdk', arch:'arm64'}]};
   if (p === '/api/instances' && ctx.instances.active) {
+    ctx.instances.canManageJava = true;
     ctx.instances.states = {[ctx.dir]:ctx.online ? 'online' : 'offline', '/Users/demo/Minecraft 服务端/创造服':'offline'};
     for (const r of ctx.instances.recent) if (!r.identity) r.identity = r.dir === ctx.dir ? ctx.identity : {platform:'fabric', minecraftVersion:'1.20.1', software:'Fabric 1.20.1'};
     return undefined;
@@ -1437,7 +1440,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
-  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01 M12 12h.01 M19 12h.01"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="2.6" d="M5 12h.01 M12 12h.01 M19 12h.01"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.5-4.2 6.1-.8z"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M15 4v16"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v14 M6 12l6 6 6-6"/></symbol>
