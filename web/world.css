@@ -92,7 +92,7 @@
 }
 
 .config-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
-.config-grid > :is(label, .property-secret) { display: grid; grid-template-rows: 1fr auto; align-content: stretch; gap: 6px; min-width: 0; }
+.config-grid > :is(label, .property-secret) { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .property-caption { display: block; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
 .property-caption code { white-space: pre-wrap; }
 .property-key { display: block; color: var(--muted); font-size: 11px; line-height: 1.5; }
@@ -100,7 +100,7 @@
 .config-grid label:has(textarea) { grid-column: 1 / -1; }
 .config-grid textarea { width: 100%; min-height: 48px; resize: vertical; }
 .config-grid input[readonly], .config-grid small { color: var(--muted); }
-.config-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 24px; }
+.config-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 32px; }
 .config-switches .world-switch { border-top: 1px solid var(--line); padding-block: 8px; }
 .config-list-scroll { overflow: auto; }
 .config-list-scroll:has(> table[hidden]) { display: none; }

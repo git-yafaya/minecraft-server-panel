@@ -353,7 +353,11 @@ test('两个裸服把白名单、管理员和封禁合成一张名单，详情�
     const tags = name => rows().find(row => row.dataset.player === name).children[2].children.map(tag => tag.textContent);
     assert.deepEqual(tags('R5Operator'),['管理员 4 级']);
     assert.deepEqual(tags('Griefer'),['已封禁']);
-    assert.deepEqual(tags('Alex'),['白名单']);
+    assert.deepEqual(tags('Alex'),[]);
+    run(`propertyData = {values:{'white-list':'true'}}; rosterKey = ''; paintRoster();`);
+    assert.deepEqual(tags('Steve'),['不在白名单'],'开启白名单时只标出名单外的人');
+    assert.deepEqual(tags('Alex'),[]);
+    run(`propertyData = undefined; rosterKey = '';`);
     filter('whitelist'); assert.deepEqual(rows().map(row => row.dataset.player),['Alex']);
     filter('banned'); assert.deepEqual(rows().map(row => row.dataset.player),['Griefer']);
     filter('banned-ips'); assert.equal(byId('rosterList').children[0].children[0].textContent,'192.0.2.9');

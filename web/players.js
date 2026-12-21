@@ -119,7 +119,9 @@ function playerTags(person) {
   if (person.opLevel !== null) tags.push(['管理员 ' + person.opLevel + ' 级', 'accent']);
   if (person.ban) tags.push(['已封禁', 'danger']);
   if (person.commands?.length) tags.push(['指令 ' + person.commands.length + ' 条', '']);
-  if (person.whitelist && rosterFilter !== 'whitelist') tags.push(['白名单', '']);
+  // 白名单开启时只标出名单外的人，避免每行都挂同一个标签。
+  const access = accessModeValue(propertyData?.values);
+  if (access && access !== 'everyone' && !person.whitelist && !person.ban) tags.push(['不在白名单', 'warn']);
   return tags;
 }
 function personMeta(person) {
@@ -197,12 +199,13 @@ function paintRoster() {
     list.replaceChildren(...(listData?.['banned-ips'].entries || []).filter(entry => !query || entry.ip.includes(query)).map(makeIpRow));
   } else {
     const shown = people.filter(person => inFilter(person, rosterFilter) && (!query || person.name.toLowerCase().includes(query.toLowerCase())));
-    const key = JSON.stringify([rosterFilter, shown.map(p => [p.name, p.online, p.opLevel, Boolean(p.ban), p.commands?.length, p.whitelist, personMeta(p)])]);
+    const rowKey = person => JSON.stringify([person.name, person.online, playerTags(person), personMeta(person)]);
+    const key = JSON.stringify([rosterFilter, shown.map(rowKey)]);
     if (key !== rosterKey) {
       rosterKey = key;
       const existing = new Map(Array.from(list.children, item => [item.dataset.key, item]));
       syncMonitorRows(list, shown.map(person => {
-        const itemKey = JSON.stringify([person.name, person.online, person.opLevel, Boolean(person.ban), person.commands?.length, person.whitelist, personMeta(person), rosterFilter === 'whitelist']);
+        const itemKey = rowKey(person);
         const item = existing.get(itemKey) || makeRosterRow(person);
         item.dataset.key = itemKey;
         return item;
@@ -371,6 +374,7 @@ function openPlayer(name) {
   byId('playerBanExpiry').value = '';
   byId('playerOpLevel').value = '';
   byId('playerCommand').selectedIndex = 0;
+  byId('preparePlayer').disabled = true;
   byId('playerAvatar').replaceChildren(initialAvatar(name));
   setText('playerTitle', name);
   markMonitorSegment('networkWindows', '15');
@@ -543,6 +547,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const name = dialog.dataset.player;
     if (await confirmAction('解除 ' + name + ' 的封禁？', name + ' 将可以重新进服。', '解除封禁')) await playerListAction('banned-players', 'remove', event.currentTarget);
   };
+  byId('playerCommand').addEventListener('change', event => { byId('preparePlayer').disabled = !event.currentTarget.value; });
   byId('playerQueries').onclick = event => {
     const button = event.target.closest('button[data-player-query]');
     if (button) void sendPlayerQuery(button);
