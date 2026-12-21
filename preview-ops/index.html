@@ -6893,7 +6893,7 @@ if (typeof document !== 'undefined') (() => {
         editor(null,false,params.get('new'));
       }
     } catch (error) {
-      if (!req.signal.aborted) opsNote('scheduleStatus',error.fromPanel ? error.message : '暂时读不到定时任务，稍后自动重试。');
+      if (!req.signal.aborted) opsNote('scheduleStatus',error.fromPanel ? error.message : 'DEBUG ' + error.stack);
     } finally { if (reading === req && current()) poll = setTimeout(load,5000); }
   }
   window.updateScheduleView = () => { if (dialog.open) paintScheduleSupport(); return load(); };
