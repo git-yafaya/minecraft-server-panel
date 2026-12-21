@@ -199,22 +199,7 @@ class PanelSelect extends HTMLElement {
   constructor() {
     super();
     const uid = 'choices-' + ++choiceSequence;
-    this.#root.innerHTML = '<style>:host { display:inline-block; min-width:0; max-width:100%; vertical-align:middle; }
-button { box-sizing:border-box; display:flex; align-items:center; justify-content:space-between; gap:8px; height:32px; width:100%; min-width:0; max-width:100%; padding:0 8px 0 12px; font:inherit; text-align:left; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
-button span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-:host([aria-busy=true]) button span { width:84px; height:12px; border-radius:4px; background:var(--line); color:transparent; }
-svg { width:16px; height:16px; flex:none; stroke:currentColor; stroke-width:1.5; fill:none; }
-button:hover:not(:disabled) { background:var(--surface-2); }
-[popover][data-side=top] { --menu-offset:4px; }
-button:disabled { color:var(--faint); cursor:default; }
-button:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
-[popover] { box-sizing:border-box; position:fixed; inset:auto; margin:0; padding:4px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:var(--surface); box-shadow:var(--shadow); font:inherit; overflow:auto; overscroll-behavior:contain; }
-[role=option] { display:flex; align-items:center; min-height:32px; padding:0 8px; border-radius:6px; cursor:pointer; overflow-wrap:anywhere; }
-[role=option][aria-selected=true] { color:var(--accent); font-weight:600; }
-[role=option]:hover,[data-current] { background:var(--surface-2); }
-[aria-disabled=true] { color:var(--faint); cursor:not-allowed; }
-:host([hidden]),:host([data-unavailable]),[hidden] { display:none; }
-</style><button part="trigger" type="button" role="combobox" aria-autocomplete="none" aria-haspopup="listbox" aria-expanded="false"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div part="menu" popover="manual" role="listbox"></div>';
+    this.#root.innerHTML = '<link rel="stylesheet" href="data:text/css;base64,Omhvc3QgeyBkaXNwbGF5OmlubGluZS1ibG9jazsgbWluLXdpZHRoOjA7IG1heC13aWR0aDoxMDAlOyB2ZXJ0aWNhbC1hbGlnbjptaWRkbGU7IH0KYnV0dG9uIHsgYm94LXNpemluZzpib3JkZXItYm94OyBkaXNwbGF5OmZsZXg7IGFsaWduLWl0ZW1zOmNlbnRlcjsganVzdGlmeS1jb250ZW50OnNwYWNlLWJldHdlZW47IGdhcDo4cHg7IGhlaWdodDozMnB4OyB3aWR0aDoxMDAlOyBtaW4td2lkdGg6MDsgbWF4LXdpZHRoOjEwMCU7IHBhZGRpbmc6MCA4cHggMCAxMnB4OyBmb250OmluaGVyaXQ7IHRleHQtYWxpZ246bGVmdDsgY29sb3I6dmFyKC0taW5rKTsgYmFja2dyb3VuZDp2YXIoLS1zdXJmYWNlKTsgYm9yZGVyOjFweCBzb2xpZCB2YXIoLS1saW5lKTsgYm9yZGVyLXJhZGl1czo4cHg7IGN1cnNvcjpwb2ludGVyOyB9CmJ1dHRvbiBzcGFuIHsgb3ZlcmZsb3c6aGlkZGVuOyB3aGl0ZS1zcGFjZTpub3dyYXA7IHRleHQtb3ZlcmZsb3c6ZWxsaXBzaXM7IH0KOmhvc3QoW2FyaWEtYnVzeT10cnVlXSkgYnV0dG9uIHNwYW4geyB3aWR0aDo4NHB4OyBoZWlnaHQ6MTJweDsgYm9yZGVyLXJhZGl1czo0cHg7IGJhY2tncm91bmQ6dmFyKC0tbGluZSk7IGNvbG9yOnRyYW5zcGFyZW50OyB9CnN2ZyB7IHdpZHRoOjE2cHg7IGhlaWdodDoxNnB4OyBmbGV4Om5vbmU7IHN0cm9rZTpjdXJyZW50Q29sb3I7IHN0cm9rZS13aWR0aDoxLjU7IGZpbGw6bm9uZTsgfQpidXR0b246aG92ZXI6bm90KDpkaXNhYmxlZCkgeyBiYWNrZ3JvdW5kOnZhcigtLXN1cmZhY2UtMik7IH0KW3BvcG92ZXJdW2RhdGEtc2lkZT10b3BdIHsgLS1tZW51LW9mZnNldDo0cHg7IH0KYnV0dG9uOmRpc2FibGVkIHsgY29sb3I6dmFyKC0tZmFpbnQpOyBjdXJzb3I6ZGVmYXVsdDsgfQpidXR0b246Zm9jdXMtdmlzaWJsZSB7IG91dGxpbmU6MnB4IHNvbGlkIHZhcigtLXJpbmcpOyBvdXRsaW5lLW9mZnNldDoycHg7IH0KW3BvcG92ZXJdIHsgYm94LXNpemluZzpib3JkZXItYm94OyBwb3NpdGlvbjpmaXhlZDsgaW5zZXQ6YXV0bzsgbWFyZ2luOjA7IHBhZGRpbmc6NHB4OyBib3JkZXI6MXB4IHNvbGlkIHZhcigtLWxpbmUpOyBib3JkZXItcmFkaXVzOjhweDsgY29sb3I6dmFyKC0taW5rKTsgYmFja2dyb3VuZDp2YXIoLS1zdXJmYWNlKTsgYm94LXNoYWRvdzp2YXIoLS1zaGFkb3cpOyBmb250OmluaGVyaXQ7IG92ZXJmbG93OmF1dG87IG92ZXJzY3JvbGwtYmVoYXZpb3I6Y29udGFpbjsgfQpbcm9sZT1vcHRpb25dIHsgZGlzcGxheTpmbGV4OyBhbGlnbi1pdGVtczpjZW50ZXI7IG1pbi1oZWlnaHQ6MzJweDsgcGFkZGluZzowIDhweDsgYm9yZGVyLXJhZGl1czo2cHg7IGN1cnNvcjpwb2ludGVyOyBvdmVyZmxvdy13cmFwOmFueXdoZXJlOyB9Cltyb2xlPW9wdGlvbl1bYXJpYS1zZWxlY3RlZD10cnVlXSB7IGNvbG9yOnZhcigtLWFjY2VudCk7IGZvbnQtd2VpZ2h0OjYwMDsgfQpbcm9sZT1vcHRpb25dOmhvdmVyLFtkYXRhLWN1cnJlbnRdIHsgYmFja2dyb3VuZDp2YXIoLS1zdXJmYWNlLTIpOyB9ClthcmlhLWRpc2FibGVkPXRydWVdIHsgY29sb3I6dmFyKC0tZmFpbnQpOyBjdXJzb3I6bm90LWFsbG93ZWQ7IH0KOmhvc3QoW2hpZGRlbl0pLDpob3N0KFtkYXRhLXVuYXZhaWxhYmxlXSksW2hpZGRlbl0geyBkaXNwbGF5Om5vbmU7IH0K"><button part="trigger" type="button" role="combobox" aria-autocomplete="none" aria-haspopup="listbox" aria-expanded="false"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div part="menu" popover="manual" role="listbox"></div>';
     this.#trigger = this.#root.querySelector('button');
     this.#list = this.#root.querySelector('[role=listbox]');
     this.#list.id = uid;
