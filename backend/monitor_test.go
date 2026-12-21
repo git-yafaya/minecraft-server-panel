@@ -126,6 +126,9 @@ func TestLegacySQLitePlayerReconnectAndRetention(t *testing.T) {
 	if *recent["total"].(*int64) != 2 {
 		t.Fatal(recent)
 	}
+	if joins := recent["joins"].([]object); len(joins) != 1 || joins[0]["name"] != "小王" {
+		t.Fatal("动态须包含进服记录", recent["joins"])
+	}
 	live, e := p.playerHistory("小王", 15, drop+1000)
 	must(t, e)
 	if *live["closedAt"].(*int64) != drop {
