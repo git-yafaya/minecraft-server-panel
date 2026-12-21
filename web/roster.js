@@ -95,7 +95,17 @@ function paintAddPlayer() {
   const name = byId('addPlayerName');
   name.maxLength = ip ? 45 : 16;
   name.placeholder = ip ? '例如 203.0.113.7' : '区分大小写';
-  byId('addPlayerSuggestions').hidden = ip || !byId('addPlayerSuggestions').children.length;
+  const box = byId('addPlayerSuggestions');
+  if (box.dataset.kind !== kind) {
+    box.dataset.kind = kind;
+    box.replaceChildren(...addSuggestions(kind).map(name => {
+      const chip = make('button', name, 'chip');
+      chip.type = 'button';
+      chip.onclick = () => { byId('addPlayerName').value = name; byId('addPlayerName').focus(); };
+      return chip;
+    }));
+  }
+  box.hidden = ip || !box.children.length;
   byId('addPlayerLevelRow').hidden = kind !== 'ops';
   byId('addPlayerLevel').disabled = running;
   byId('addPlayerReasonRow').hidden = !ban;
@@ -114,6 +124,12 @@ function paintAddPlayer() {
   else if (byId('addPlayerFeedback').textContent === submit.dataset.blocked) setText('addPlayerFeedback', '');
   submit.dataset.blocked = blocked;
 }
+// 只建议还没有这个身份的人：在线的在前，最近来过的在后。
+function addSuggestions(kind) {
+  const people = typeof rosterPeople === 'function' ? rosterPeople() : [];
+  const lacks = person => kind === 'whitelist' ? !person.whitelist : kind === 'ops' ? person.opLevel === null : !person.ban;
+  return people.filter(person => (person.online || person.seen) && lacks(person)).slice(0, 8).map(person => person.name);
+}
 function openAddPlayer(kind = 'whitelist', name = '') {
   const dialog = byId('addPlayerDialog');
   byId('addPlayerForm').reset();
@@ -121,15 +137,7 @@ function openAddPlayer(kind = 'whitelist', name = '') {
   setText('addPlayerFeedback', '');
   for (const button of byId('addPlayerAction').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.value === kind));
   byId('addPlayerName').value = name;
-  const people = typeof rosterPeople === 'function' ? rosterPeople() : [];
-  const suggestions = people.filter(person => person.online).concat(people.filter(person => !person.online && person.seen))
-    .slice(0, 8).map(person => {
-      const chip = make('button', person.name, 'chip');
-      chip.type = 'button';
-      chip.onclick = () => { byId('addPlayerName').value = person.name; byId('addPlayerName').focus(); };
-      return chip;
-    });
-  byId('addPlayerSuggestions').replaceChildren(...suggestions);
+  byId('addPlayerSuggestions').dataset.kind = '';
   if (!dialog.open) dialog.showModal();
   paintAddPlayer();
   byId('addPlayerName').focus();

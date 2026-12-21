@@ -403,6 +403,7 @@ byId('newWorld').onclick = () => {
   newWorldDialog.showModal();
   byId('newWorldSeed').focus();
 };
+window.addEventListener('hashchange', () => { if (newWorldDialog.open) newWorldDialog.close(); });
 byId('newWorldMatch').oninput = event => { byId('newWorldAccept').disabled = event.target.value !== event.target.dataset.match; };
 byId('newWorldCancel').onclick = () => newWorldDialog.close();
 byId('newWorldForm').onsubmit = async event => {

@@ -33,7 +33,7 @@ function wantsPlayerSessions() { return playersPage() && hasCapability('players'
 
 function showPlayersView(view, params) {
   if (view !== 'players') {
-    if (byId('playerDialog').open) byId('playerDialog').close();
+    for (const id of ['playerDialog','addPlayerDialog','rankDialog']) if (byId(id).open) byId(id).close();
     return null;
   }
   const requested = params.get('tab') === 'activity' || params.get('activity') ? 'activity' : 'roster';
