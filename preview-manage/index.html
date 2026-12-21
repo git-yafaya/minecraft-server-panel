@@ -1341,15 +1341,14 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 
 .activity-card { display:grid; gap:8px; }
 .activity-card .card-head { margin:0; flex-wrap:wrap; }
-.activity-list>li:not(.empty),.activity-list summary { display:grid; grid-template-columns:96px minmax(0,1fr) auto; align-items:center; gap:12px; min-height:44px; }
+.activity-list>li:not(.empty):not(:has(details)),.activity-list summary { display:flex; align-items:center; gap:12px; min-height:44px; }
+.activity-list>li:not(.empty):not(:has(details)) { padding-inline-end:18px; }
 .activity-list>li+li { border-top:1px solid var(--line); }
-.activity-list>li:has(details) { display:block; }
-.activity-list time { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
-.activity-list .player-link,.activity-list strong { justify-self:start; min-height:32px; padding:0; color:var(--ink); font-size:14px; font-weight:500; }
+.activity-list time { flex:none; width:96px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.activity-list .player-link,.activity-list strong { flex:1; min-width:0; justify-content:flex-start; min-height:32px; padding:0; color:var(--ink); font-size:14px; font-weight:500; text-align:start; overflow-wrap:anywhere; }
 .activity-list strong { display:flex; align-items:center; }
-.activity-list .tag { justify-self:end; }
-.activity-list summary { position:relative; padding-inline-end:20px; }
-.activity-list summary::before { position:absolute; right:4px; color:var(--faint); }
+.activity-list .tag { flex:none; margin-inline-start:auto; }
+.activity-list summary::before { order:9; color:var(--faint); }
 .activity-list .disclosure-body { display:grid; gap:8px; padding:0 0 16px 108px; }
 .activity-list .empty { padding:20px 0; }
 .activity-list .disconnect-raw { margin:0; color:var(--muted); overflow-wrap:anywhere; font:12px/1.6 var(--mono); }
@@ -1412,7 +1411,8 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
   .roster-chevron { grid-area:chevron; }
   .roster-ip { grid-template-columns:minmax(0,1fr) auto; }
   .roster-ip .roster-meta:nth-child(3) { display:none; }
-  .activity-list>li:not(.empty),.activity-list summary { grid-template-columns:72px minmax(0,1fr) auto; gap:8px; }
+  .activity-list time { width:72px; }
+  .activity-list>li:not(.empty):not(:has(details)),.activity-list summary { gap:8px; }
   .activity-list .disclosure-body { padding-inline-start:0; }
   .player-dialog>* { padding-inline:16px; }
   #playerLogs { padding-inline:16px; }
