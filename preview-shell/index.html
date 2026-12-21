@@ -754,11 +754,12 @@ dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
 </style>
   <style>/* 概览：运行中是「现在 → 联机与在线 → 日志」，停服时只留身份、开服和联机入口。 */
 .dashboard { display:grid; gap:16px; grid-template-columns:minmax(0,2fr) minmax(0,1fr);
-  grid-template-areas:"hero hero" "metrics metrics" "routes roster" "logs logs"; }
+  grid-template-areas:"hero hero" "metrics metrics" "routes routes" "logs roster"; align-items:start; }
 .dash-columns { display:contents; }
 .dash-hero { grid-area:hero; } .dash-metrics { grid-area:metrics; } .dash-routes { grid-area:routes; }
 .dash-roster { grid-area:roster; } .dash-logs { grid-area:logs; }
 .dashboard:has(.dash-roster[data-unavailable]) { grid-template-areas:"hero hero" "metrics metrics" "routes routes" "logs logs"; }
+.dash-logs,.dash-roster { align-self:stretch; }
 .dashboard[data-run=stopped] { grid-template-areas:"hero hero" "routes routes" "logs logs"; }
 .dashboard[data-run=stopped] :is(.dash-metrics,.dash-roster) { display:none; }
 .dash-hero { display:flex; align-items:center; gap:16px; padding:4px 0 8px; }
