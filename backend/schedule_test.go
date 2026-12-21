@@ -119,6 +119,7 @@ func TestScheduleExecutorClock(t *testing.T) {
 	for _, tc := range []struct {
 		name, action, wait, status, message string
 		online, claimed, failLaunch         bool
+		starting                            bool
 		players                             int
 		elapsed, releaseAt                  time.Duration
 	}{
@@ -132,13 +133,21 @@ func TestScheduleExecutorClock(t *testing.T) {
 		{name: "occupied half hour", action: "stop", online: true, players: 1, wait: "30m", elapsed: 30 * time.Minute, status: "skipped", message: "一直有玩家在线"},
 		{name: "occupied two hours", action: "restart", online: true, players: 3, wait: "2h", elapsed: 2 * time.Hour, status: "skipped", message: "一直有玩家在线"},
 		{name: "wait to next trigger", action: "backup", online: true, players: 2, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "一直有玩家在线"},
-		{name: "no observed players", action: "stop", wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "无法确认在线人数"},
+		{name: "starting server never confirms players", action: "stop", starting: true, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "无法确认在线人数"},
+		{name: "stopped counts as empty for backup", action: "backup", wait: "30m", status: "success", message: "备份"},
+		{name: "stopped empty backup waits for busy panel", action: "backup", wait: "30m", claimed: true, releaseAt: 3*time.Minute - time.Second, elapsed: 3 * time.Minute, status: "success", message: "备份"},
+		{name: "stopped empty restart is not needed", action: "restart", wait: "2h", status: "skipped", message: "已停服"},
+		{name: "stopped empty stop is not needed", action: "stop", wait: "24h", status: "skipped", message: "无需再停服"},
+		{name: "occupied one day", action: "backup", online: true, players: 1, wait: "24h", elapsed: 24 * time.Hour, status: "skipped", message: "一直有玩家在线"},
 		{name: "conditional stop", action: "stop", online: true, wait: "30m", elapsed: time.Minute, status: "success", message: "空服停服完成"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, g := testPanel(t)
 			synctest.Test(t, func(t *testing.T) {
 				g.online, g.players = tc.online, tc.players
+				if tc.starting {
+					p.control = startingFixture{g}
+				}
 				if tc.failLaunch {
 					g.failLaunches = 1
 				}
@@ -168,6 +177,16 @@ func TestScheduleExecutorClock(t *testing.T) {
 			})
 		})
 	}
+}
+
+// 进程已在但还没开好服：有持有者，却读不到人数。
+type startingFixture struct{ *fixtureGame }
+
+func (s startingFixture) Holder(folder string) (string, error) {
+	if folder == s.folder {
+		return "123", nil
+	}
+	return "", nil
 }
 
 func TestScheduleCommandOrderAndGameThreadCheck(t *testing.T) {

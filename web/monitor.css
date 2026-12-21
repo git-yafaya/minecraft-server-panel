@@ -72,8 +72,6 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .rank-choice input { margin:0; }
 
 .trend-plot { margin:0; min-width:0; }
-#trendEmpty { padding-block:20px; text-align:center; }
-#trendChart { display:block; width:100%; height:clamp(172px,26vh,268px); cursor:crosshair; touch-action:pan-y; overflow:visible; }
 .trend-axes text { fill:var(--muted); font:11px var(--mono); }
 .chart-grid { stroke:var(--line); opacity:.42; }
 .chart-reference { stroke:var(--line); stroke-dasharray:4 4; }
@@ -90,9 +88,6 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .trend-dot[data-band=danger] { fill:var(--danger); }
 .trend-plot figcaption,.sample-row { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 .trend-plot figcaption { padding-top:8px; }
-.sample-controls { display:grid; gap:4px; }
-#trendReading[data-band=danger] { color:var(--danger); }
-#trendReading[data-band=caution] { color:var(--ink); }
 .lag-card tbody tr:has(.incident-link) { position:relative; }
 .incident-link::after { content:""; position:absolute; inset:0; }
 #incidentLines { position:relative; overflow:auto; max-height:min(48vh,30rem); padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); font:12px/1.6 var(--mono); }
@@ -118,7 +113,6 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
   .player-more { min-width:44px; }
 }
 
-#diagnosticTabs { justify-self:start; }
 .crash-banner { display:flex; align-items:center; flex-wrap:wrap; gap:8px; border-color:var(--danger); }
 .crash-banner strong { flex:1 1 200px; overflow-wrap:anywhere; }
 #crashList :is(th,td):not(:nth-child(3)) { width:1%; white-space:nowrap; }
@@ -133,7 +127,6 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .crash-meta,.crash-back { color:var(--muted); font-size:12px; }
 .crash-back { min-height:32px; gap:4px; }
 .crash-kind,.crash-tags>* { color:var(--ink); background:var(--surface-2); border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-size:12px; }
-#crashSize::before { content:"·"; margin-inline-end:8px; }
 #crashSummary { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:16px; font-weight:600; line-height:1.45; }
 .crash-cause { display:grid; grid-template-columns:16px minmax(0,1fr); gap:8px; }
 .crash-cause>.ui-icon { margin-top:2px; }

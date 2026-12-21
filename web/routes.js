@@ -1,15 +1,33 @@
 'use strict';
 
-(() => {
+// 概览的联机入口卡：地址、复制、连通情况和关联隧道的状态都在同一行，右上角「编辑」直接打开编辑弹窗。
+const relayStates = {connected:['隧道已连接','ok'], running:['隧道运行中','ok'], unverified:['隧道状态未知','']};
+
+// 入口行的状态文字。停服时不探测，也不把探测失败说成故障。
+function routeReading({online, probing, result}) {
+  if (!online) return {text:'开服后检测', state:'idle'};
+  if (!result) return {text:probing ? '检测中' : '待检测', state:'idle'};
+  if (result.online) return {text:Number.isFinite(result.ms) ? result.ms + ' ms' : '可连接', state:'up'};
+  return {text:result.identityMismatch ? '地址指向了别的服务端' : '连不上', state:'down'};
+}
+function relayStatus(relay, detected, supported) {
+  if (!relay || supported === false) return null;
+  const client = detected.find(item => item.id === relay);
+  if (!client) return {text:'隧道未运行', state:'down'};
+  const [text,state] = relayStates[client.state] || ['隧道状态未知',''];
+  return {text,state};
+}
+
+if (typeof document !== 'undefined') (() => {
   const list = byId('entryList'), dialog = byId('entryDialog'), drafts = byId('entryDrafts');
-  const feedback = byId('entryFeedback'), refresh = byId('refreshFrp');
-  const relays = byId('tunnelSettings'), listings = byId('routeListings');
-  const rows = new Map(), relayRows = new Map();
+  const feedback = byId('entryFeedback'), edit = byId('editEntries');
+  const rows = new Map();
+  const probeNote = /经公网入口往返.*每分钟更新/;
   let settings, draftRevision, originalDraft, saving = false, pollTimer, requestNumber = 0;
-  let view = '', probeEnabled = false, detected = [], relayChoicesKey = '', supportsRelays;
+  let view = '', probeEnabled = false, detected = [], relayChoicesKey = '', supportsRelays, serverOnline = false;
 
   const clock = at => new Date(at).toLocaleTimeString('zh-CN', {hour12:false});
-  const button = text => { const b = make('button', text); b.type = 'button'; return b; };
+  const isOnline = () => Boolean(panelData?.game?.online);
   async function copyAddress(row) {
     const text = row.address.textContent;
     try { await navigator.clipboard.writeText(text); }
@@ -25,107 +43,108 @@
     notice('已复制联机地址');
   }
   function createRow(entry) {
-    const el = make('div', undefined, 'route-row'), caption = make('div', undefined, 'route-caption');
-    const actions = make('div', undefined, 'route-actions');
-    const row = {el, name:make('strong'), provider:make('small'), address:make('code'), copy:button('复制地址'),
-      probe:button('测延迟'), reading:make('small', '', 'reading'), note:make('p', '', 'entry-note'),
-      abort:new AbortController(), timer:0};
+    const el = make('div', undefined, 'entry-row'), caption = make('div', undefined, 'entry-caption');
+    const row = {el, name:make('strong'), provider:make('span','','ops-tag'), relay:make('span','','entry-relay-state'),
+      address:make('code'), copy:make('button','复制','ghost entry-copy'), reading:make('button','','ghost entry-reading probe'),
+      note:make('p', '', 'entry-note'), abort:new AbortController(), timer:0, result:null, probing:false};
     el.dataset.route = entry.id;
-    row.copy.className = 'secondary'; row.probe.className = 'secondary probe';
-    row.reading.setAttribute('role', 'status');
-    caption.append(row.name, row.provider);
-    actions.append(row.copy, row.probe);
-    el.append(caption, row.address, row.reading, actions, row.note);
+    row.copy.type = row.reading.type = 'button';
+    caption.append(row.name, row.provider, row.relay);
+    el.append(caption, row.address, row.copy, row.reading, row.note);
     row.copy.onclick = () => copyAddress(row);
-    row.probe.onclick = () => measure(row, true);
+    row.reading.onclick = () => { void measure(row, true); if (!row.relay.hidden) void load(true); };
     return row;
   }
-  function updateNote(row) {
-    putMonitorText(row.note,[row.note.dataset.entry, row.reading.dataset.reason].filter(Boolean).join(' · '));
+  function paintRow(row) {
+    const reading = routeReading({online:serverOnline, probing:row.probing, result:row.result});
+    putMonitorText(row.reading, reading.text);
+    row.reading.dataset.state = reading.state;
+    row.reading.disabled = !serverOnline || row.probing;
+    const checked = row.result?.checked ? '检测于 ' + clock(row.result.checked) + '。' : '';
+    row.reading.title = !serverOnline ? '服务端开着时，面板每分钟测一次从本机到这个地址的延迟。' :
+      reading.state === 'down' ? (row.result?.error || '这个地址暂时连不上') + '。点击重新检测。' : checked + '面板主机到这个地址的延迟，点击重新检测。';
+    row.reading.setAttribute('aria-label', '「' + row.name.textContent + '」的连接情况：' + reading.text + (row.reading.disabled ? '' : '，点击重新检测'));
+    row.reading.hidden = !probeEnabled;
+    const reason = serverOnline && reading.state === 'down' ? row.result?.error || '' : '';
+    putMonitorText(row.note, [row.note.dataset.entry, reason].filter(Boolean).join(' · '));
     row.note.hidden = !row.note.textContent;
   }
   async function measure(row, force) {
     const signal = row.abort.signal;
-    if (!view || !probeEnabled || row.probe.disabled || signal.aborted) return;
+    if (!view || !probeEnabled || !serverOnline || row.probing || signal.aborted) return;
     clearTimeout(row.timer);
-    row.probe.disabled = true;
-    row.probe.setAttribute('aria-busy','true');
-    if (!row.reading.dataset.state) row.reading.textContent = '检测中';
+    row.probing = true; paintRow(row);
     try {
       const r = await panelRequest('/api/probe', {method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({route:row.el.dataset.route, force}), signal});
       const data = await r.json();
       if (signal.aborted) return;
-      if (!r.ok) throw new Error(data.error || '未收到延迟检测结果，请重试');
-      if (data.address !== row.address.textContent) {
-        row.reading.textContent = '入口已更新';
-        void load();
-        return;
-      }
-      row.reading.dataset.state = data.online ? 'up' : 'down';
-      row.reading.dataset.reason = data.online ? '' : data.error || '';
-      updateNote(row);
-      const title = (data.online ? '入口可达' : data.error || '检测未通过') + ' · ' + clock(data.checked);
-      row.reading.title = [title, row.reading.dataset.note].filter(Boolean).join(' · ');
-      const reading = data.online ? (Number.isFinite(data.ms) ? '可达 · ' + metricNumber(data.ms, null) + ' ms' : '可达') : data.identityMismatch ? '入口与本服不符' : '检测未通过';
-      if (row.reading.textContent !== reading) row.reading.textContent = reading;
+      if (!r.ok) throw new Error(data.error || '没有收到检测结果，请重试');
+      if (data.address !== row.address.textContent) { void load(); return; }
+      row.result = {online:data.online, ms:Number.isFinite(data.ms) ? Math.round(data.ms) : null, identityMismatch:data.identityMismatch,
+        error:data.online ? '' : data.error || '', checked:data.checked};
     } catch (error) {
-      if (!signal.aborted) {
-        row.reading.dataset.state = '';
-        row.reading.textContent = '检测未通过'; row.reading.title = error.message;
-        row.reading.dataset.reason = error.message;
-        updateNote(row);
-      }
+      if (!signal.aborted) row.result = {online:false, error:error.message, checked:Date.now()};
     } finally {
       if (!signal.aborted) {
-        row.probe.disabled = false;
-        row.probe.removeAttribute('aria-busy');
+        row.probing = false; paintRow(row);
         row.timer = setTimeout(() => measure(row, false), 60000);
       }
+    }
+  }
+  function paintRelays() {
+    for (const row of rows.values()) {
+      const entry = settings?.entries.find(e => e.id === row.el.dataset.route);
+      const status = relayStatus(entry?.relay, detected, supportsRelays);
+      putMonitorText(row.relay, status?.text || '');
+      row.relay.dataset.state = status?.state || '';
+      row.relay.hidden = !status;
     }
   }
   function applySettings(next) {
     if (settings && next.revision <= settings.revision) return;
     settings = next;
     setText('routes-title', next.title || '联机入口');
-    setText('routeSettingsTitle', next.title || '联机入口');
-    const probeNote = /经公网入口往返.*每分钟更新/.test(next.note) ? next.note : '';
-    byId('entryNotice').textContent = probeNote ? '' : next.note;
-    byId('entryNotice').hidden = !!probeNote || !next.note;
+    // 旧版本写进说明里的测速说明已由行内提示代替。
+    opsNote('entryNotice', probeNote.test(next.note) ? '' : next.note || '');
     for (const [id, row] of rows) {
       if (!next.entries.some(e => e.id === id && e.address === row.address.textContent)) {
         row.abort.abort(); clearTimeout(row.timer); row.el.remove(); rows.delete(id);
       }
     }
+    list.querySelector('.entry-empty')?.remove();
     list.querySelector('.hint')?.remove();
-    if (!next.entries.length) list.append(make('p', '暂无联机入口', 'hint'));
+    if (!next.entries.length) {
+      const box = make('div', undefined, 'entry-empty'), add = make('button', '添加入口');
+      add.type = 'button';
+      add.onclick = () => openEditor(true);
+      box.append(make('p', '还没有联机入口。填上服务端地址，朋友照着就能连进来。'), add);
+      list.append(box);
+    }
     next.entries.forEach((entry, i) => {
       const existing = rows.get(entry.id), row = existing || createRow(entry);
       row.address.textContent = entry.address;
       row.name.textContent = entry.name;
-      row.provider.textContent = entry.provider || ''; row.provider.hidden = !entry.provider;
-      const entryProbeNote = /经公网入口往返.*每分钟更新/.test(entry.note);
-      row.note.dataset.entry = entryProbeNote ? '' : entry.note || '';
-      updateNote(row);
-      row.reading.dataset.note = ['面板主机到入口的延迟，每分钟更新', entryProbeNote ? entry.note : probeNote].filter(Boolean).join(' · ');
-      row.reading.title = row.reading.dataset.note;
+      putMonitorText(row.provider, entry.provider || ''); row.provider.hidden = !entry.provider;
+      row.note.dataset.entry = probeNote.test(entry.note) ? '' : entry.note || '';
       row.copy.setAttribute('aria-label', '复制「' + entry.name + '」的联机地址');
-      row.probe.setAttribute('aria-label', '检测「' + entry.name + '」的延迟');
       if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] || null);
-      row.probe.hidden = row.reading.hidden = !probeEnabled;
+      paintRow(row);
       if (!existing) { rows.set(entry.id, row); void measure(row, false); }
     });
-    byId('editEntries').disabled = false;
+    paintRelays();
+    edit.disabled = false;
   }
 
   function relayName(client, index) {
-    return settings?.entries.find(entry => entry.relay === client.id)?.name || client.name || '本机隧道 ' + (index + 1);
+    const names = {tencent:'腾讯云隧道', sakura:'Sakura 隧道', frpc:'frp 隧道'};
+    return client.name || names[client.id] || '本机隧道 ' + (index + 1);
   }
   function fillRelayChoices(relay, selected) {
     const choices = detected.map((client, i) => new Option(relayName(client, i), client.id));
     // 隧道可能在编辑期间断开，草稿保留原关联，也允许主动解除。
     if (selected && !detected.some(client => client.id === selected)) {
-      choices.push(new Option('原关联隧道（未检测到）', selected));
+      choices.push(new Option('原来关联的隧道（现在没有运行）', selected));
     }
     relay.replaceChildren(new Option('不关联',''), ...choices);
     relay.value = selected;
@@ -139,59 +158,36 @@
       relayChoicesKey = choices;
       if (dialog.open) for (const relay of drafts.querySelectorAll('[name=relay]')) fillRelayChoices(relay, relay.value);
     }
-    relays.hidden = !detected.length;
-    const list = byId('frpClients');
-    for (const [id, row] of relayRows) {
-      if (!detected.some(client => client.id === id)) { row.remove(); relayRows.delete(id); }
-    }
-    const states = {connected:'已连接', running:'运行中', unverified:'连接状态未知'};
-    detected.forEach((client, i) => {
-      let item = relayRows.get(client.id);
-      if (!item) {
-        item = make('li');
-        item.append(make('strong'), make('span', '', 'frp-state'));
-        relayRows.set(client.id, item);
-      }
-      const bits = [];
-      if (client.pids?.length) bits.push('PID ' + client.pids.join('、'));
-      if (Number.isFinite(client.externalTCP)) bits.push('对外 TCP 连接数：' + client.externalTCP);
-      item.title = bits.join(' · ');
-      const fields = [relayName(client, i), states[client.state] || '状态未知'];
-      fields.forEach((value, index) => { if (item.children[index].textContent !== value) item.children[index].textContent = value; });
-      if (item.lastElementChild.dataset.state !== client.state) item.lastElementChild.dataset.state = client.state;
-      if (list.children[i] !== item) list.insertBefore(item, list.children[i] || null);
-    });
-    if (detected.length) setText('frpChecked', '检测于 ' + clock(frp.checked));
+    paintRelays();
   }
+  // 只有入口关联了隧道、或正在编辑时才检测本机隧道，平时不多跑一次进程扫描。
+  const wantsRelays = () => supportsRelays !== false && (dialog.open || Boolean(settings?.entries.some(entry => entry.relay)));
   async function load(force = false) {
     clearTimeout(pollTimer);
     if (!view) return false;
+    if (isOnline() !== serverOnline) window.updateRoutesView();
     const number = ++requestNumber;
-    if (force) refresh.disabled = true;
+    let ok = false, follow = false;
     try {
-      const checkRelays = view === 'settings' && supportsRelays !== false;
-      const query = checkRelays ? (force ? '?refresh=1' : '') : '?frp=0';
+      const query = wantsRelays() ? (force ? '?refresh=1' : '') : '?frp=0';
       const r = await panelRequest('/api/routes' + query);
-      if (!r.ok) throw new Error('无法读取入口设置');
+      if (!r.ok) throw new Error('无法读取联机入口');
       const data = await r.json();
-      if (number !== requestNumber) return;
-      applySettings(data.settings);
+      if (number !== requestNumber) return false;
       supportsRelays = data.frpSupported;
-      if (checkRelays || supportsRelays === false) drawFrp(supportsRelays === false ? null : data.frp);
-      return true;
+      applySettings(data.settings);
+      if (data.frp || supportsRelays === false) drawFrp(supportsRelays === false ? null : data.frp);
+      // 第一次读到入口才知道有没有关联隧道，需要时马上补一次隧道检测。
+      follow = !data.frp && wantsRelays();
+      ok = true;
     } catch {
-      if (number !== requestNumber) return;
-      setText('frpChecked', '隧道状态暂未同步');
-      if (!settings) list.replaceChildren(make('p', '联机入口暂时无法读取', 'hint'));
-      return false;
+      if (number !== requestNumber) return false;
+      if (!settings) list.replaceChildren(make('p', '暂时读不到联机入口，稍后自动重试。', 'hint'));
     } finally {
-      if (number === requestNumber) {
-        refresh.disabled = false;
-        pollTimer = setTimeout(load, 10000);
-      }
+      if (number === requestNumber && view) pollTimer = setTimeout(load, follow ? 0 : 10000);
     }
+    return ok;
   }
-  refresh.onclick = () => load(true);
 
   function appendDraft(entry) {
     const field = byId('entryTemplate').content.firstElementChild.cloneNode(true);
@@ -209,9 +205,9 @@
     setLabel();
     remove.onclick = () => {
       const next = field.nextElementSibling || field.previousElementSibling;
-      field.remove(); updateEntryDirty(); (next?.querySelector('[name=name]') || byId('addEntry')).focus();
+      field.remove(); updateEntryDirty(); (next?.querySelector('[name=address]') || byId('addEntry')).focus();
     };
-    return name;
+    return field.querySelector('[name=address]');
   }
   function readDraft() {
     const entries = Array.from(drafts.children, field => {
@@ -231,7 +227,7 @@
   function fillEditor() {
     draftRevision = settings.revision;
     byId('editEntryTitle').value = settings.title;
-    byId('editEntryNote').value = settings.note;
+    byId('editEntryNote').value = probeNote.test(settings.note) ? '' : settings.note;
     drafts.replaceChildren();
     settings.entries.forEach(appendDraft);
     feedback.textContent = '';
@@ -239,12 +235,18 @@
     originalDraft = JSON.stringify(readDraft());
     updateEntryDirty();
   }
-  byId('editEntries').onclick = () => { fillEditor(); dialog.showModal(); };
+  function openEditor(addFirst = false) {
+    if (!settings) return;
+    fillEditor(); dialog.showModal();
+    if (addFirst || !settings.entries.length) { appendDraft({id:crypto.randomUUID()}).focus(); updateEntryDirty(); }
+    if (supportsRelays !== false) void load(true);
+  }
+  edit.onclick = () => openEditor();
   guardEditor(dialog, byId('closeEntries'), entryDirty, () => saving);
-  dialog.onclose = () => { if (!dialog.open) { updateEntryDirty(); byId('editEntries').focus(); } };
+  dialog.onclose = () => { if (!dialog.open) { updateEntryDirty(); edit.focus(); } };
   byId('addEntry').onclick = () => { appendDraft({id:crypto.randomUUID()}).focus(); updateEntryDirty(); };
   byId('reloadEntries').onclick = async () => {
-    if (entryDirty() && !await confirmAction('载入最新入口设置？', '将载入最新设置，并放弃本次修改。', '放弃修改并载入', {danger:true})) return;
+    if (entryDirty() && !await confirmAction('载入别处保存的最新设置？', '本次修改会被放弃。', '放弃修改并载入', {danger:true})) return;
     if (await load()) fillEditor();
     else feedback.textContent = '读取失败，请再试一次。';
   };
@@ -257,22 +259,22 @@
     byId('closeEntries').disabled = byId('reloadEntries').disabled = byId('saveEntries').disabled = true;
     byId('saveEntries').textContent = '正在保存……';
     byId('saveEntries').setAttribute('aria-busy','true');
-    feedback.textContent = '正在保存……';
+    feedback.textContent = '';
     try {
       const r = await panelRequest('/api/routes', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
       const result = await r.json();
       if (!r.ok) {
         byId('reloadEntries').hidden = r.status !== 409;
-        throw new Error(result.error || '保存失败');
+        throw new Error(r.status === 409 ? '入口刚在别处改过，可以载入最新设置后再改。' : result.error || '保存失败');
       }
       applySettings(result);
-      dialog.close(); notice('联机入口设置已保存');
+      dialog.close(); notice('联机入口已保存');
       void load();
     } catch (error) {
       feedback.textContent = error.message;
     } finally {
       saving = false;
-      byId('saveEntries').textContent = '保存设置';
+      byId('saveEntries').textContent = '保存';
       byId('saveEntries').removeAttribute('aria-busy');
       dialog.querySelector('.entry-editor-body').inert = false;
       byId('closeEntries').disabled = byId('reloadEntries').disabled = byId('saveEntries').disabled = false;
@@ -280,30 +282,30 @@
   };
   window.updateRoutesView = () => {
     const page = byId('workspace').dataset.view;
-    const next = hasPanelInstance() && !document.hidden && profile !== undefined && (page === 'overview' || page === 'settings') ? page : '';
-    const canProbe = hasCapability('routesProbe');
-    if (view === next && probeEnabled === canProbe) return;
-    const restartProbes = Boolean(view) !== Boolean(next) || probeEnabled !== canProbe;
+    if (page !== 'overview' && dialog.open && !saving) dialog.close();
+    const next = hasPanelInstance() && !document.hidden && profile !== undefined && page === 'overview' ? page : '';
+    const canProbe = hasCapability('routesProbe'), online = isOnline();
+    if (view === next && probeEnabled === canProbe && serverOnline === online) return;
+    const restartProbes = Boolean(view) !== Boolean(next) || probeEnabled !== canProbe || serverOnline !== online;
+    const reload = view !== next;
     view = next;
     probeEnabled = canProbe;
-    clearTimeout(pollTimer);
-    requestNumber++;
-    if (view) {
-      const holder = byId(view === 'overview' ? 'routeOverviewBody' : 'routeSettingsBody');
-      if (listings.parentElement !== holder) holder.append(listings);
-    }
+    serverOnline = online;
     if (restartProbes) for (const row of rows.values()) {
       clearTimeout(row.timer);
       row.abort.abort();
       row.abort = new AbortController();
-      row.probe.hidden = row.reading.hidden = !probeEnabled;
-      if (!probeEnabled) { delete row.reading.dataset.reason; updateNote(row); }
-      row.probe.disabled = false;
-      row.probe.removeAttribute('aria-busy');
-      if (view && probeEnabled) void measure(row, false);
+      row.probing = false;
+      if (!serverOnline) row.result = null;
+      paintRow(row);
+      if (view && probeEnabled && serverOnline) void measure(row, false);
     }
-    if (view) void load();
+    if (reload) { clearTimeout(pollTimer); requestNumber++; if (view) void load(); }
   };
   document.addEventListener('visibilitychange', window.updateRoutesView);
+  // 开服、停服或换了服务端类型后，一秒内切换入口行的检测状态。
+  setInterval(() => { if (view && (isOnline() !== serverOnline || hasCapability('routesProbe') !== probeEnabled)) window.updateRoutesView(); }, 1000);
   window.updateRoutesView();
 })();
+
+if (typeof module !== 'undefined') module.exports = {routeReading, relayStatus};

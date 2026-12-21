@@ -53,6 +53,7 @@ function fakeServer() {
       await new Promise(r=>setTimeout(r,70));
       return Response.json({error:'测试失败'},{status:503});
     }
+    if (url === '/api/schedules') return Response.json({now:new Date().toISOString(),timezone:'UTC',tasks:[]});
     if (url.startsWith('/api/performance')) return Response.json({samples:[],warnings:[],warningCount:0,profiles:[],interval:15,now:Date.now()});
     if (url === '/api/probe') return Response.json({address:'mc.example.invalid:25565',online:true,ms:20,checked:Date.now()});
     const routes = {settings:{revision:1,title:'测试入口',note:'',entries:[{id:'test',name:'测试',address:'mc.example.invalid:25565',relay:'stored-inactive'}]},
@@ -102,14 +103,19 @@ async function checkInteractions() {
     check(get('workspace').dataset.view === 'overview' && get('overviewName').textContent === 'Test' && get('overviewWorld').textContent === 'test_world','默认首页应展示服务端名称和已绑定存档');
     check(!visible(get('overviewStart')) && get('workspace').querySelector('.dashboard').dataset.run === 'running','运行中的概览不显示正文开服按钮');
     check(requests.find(url => url.startsWith('/api/state')).includes('access=0'), '概览不应加载管理员完整目录');
-    check(requests.includes('/api/routes?frp=0') && !requests.includes('/api/routes'),'默认收起时不应采集本机 FRP');
-    testStep('设置与隧道刷新');
-    const relays = get('tunnelSettings');
+    testStep('概览联机入口与隧道状态');
+    await wait(1100);
+    const route = get('entryList').querySelector('.entry-row'), relay = route?.querySelector('.entry-relay-state');
+    check(requests.includes('/api/routes?frp=0') && requests.includes('/api/routes'),'入口关联了隧道时才检测本机隧道');
+    check(visible(relay) && relay.textContent === '隧道未运行','关联的隧道没有运行时应在入口行提示');
+    const reading = route.querySelector('.entry-reading');
+    check(visible(reading) && reading.textContent === '20 ms','运行中的服务端应显示入口延迟');
+    const oldChecks = requests.filter(url => url === '/api/routes?refresh=1').length;
+    reading.click(); await wait(40);
+    check(requests.filter(url => url === '/api/routes?refresh=1').length > oldChecks,'重新检测入口时应同时刷新隧道状态');
+    check(!get('editEntries').disabled && get('editEntries').closest('.dash-routes'),'编辑入口应在概览的入口卡上');
     await navigate('settings');
-    check(requests.includes('/api/routes') && visible(relays) && get('frpChecked').textContent.includes('检测于'),'设置应检测并显示活动隧道');
-    const oldChecks = requests.filter(url => url === '/api/routes').length;
-    get('refreshFrp').click(); await wait(40);
-    check(requests.filter(url => url.startsWith('/api/routes') && !url.includes('frp=0')).length > oldChecks,'手动刷新应立即检测隧道');
+    check(!get('tunnelSettings') && !get('routeSettings'),'设置页不再放联机入口和隧道');
     check(visible(get('bindingEntry')) && get('bindingEntry').textContent === 'run.sh','接入信息应显示真实启动入口');
     check(document.activeElement === get('viewTitle'),'切换工作分区应移动键盘焦点');
     testStep('控制台追加与暂停跟随');
@@ -150,14 +156,18 @@ async function checkInteractions() {
     testStep('备份记录与恢复入口');
     state.backups.points = [{id:'point',world:'test_world',bytes:1024,at:1000,reason:'manual'}];
     await navigate('backups'); await wait(1550);
-    check(visible(get('backupWorld')) && !visible(get('maintenanceCard')) && !visible(get('worldForm')), '备份页只展示备份控件');
-    const restore = get('backupList').querySelector('button.ghost');
-    check(restore?.textContent === '恢复' && getComputedStyle(restore).whiteSpace === 'nowrap' &&
-      restore.getBoundingClientRect().right <= restore.closest('td').getBoundingClientRect().right + 1,'行尾应完整显示恢复按钮');
-    testStep('备份确认与提交失败');
-    get('backupWorld').click();
-    check(get('confirmDialog').open, '备份前应说明在线保存影响'); get('confirmAccept').click(); await wait(10);
-    check(get('backupWorld').getAttribute('aria-busy')==='true','提交期间应显示进行中');
+    check(visible(get('backupWorld')) && visible(get('scheduleBackup')) && !visible(get('worldForm')), '备份页工具栏应有立即备份和等空服时备份');
+    check(get('backupWorld').closest('.page-toolbar') && visible(get('backupAuto')),'立即备份在工具栏，下面是自动备份摘要');
+    const more = get('backupList').querySelector('.task-more');
+    more.click();
+    const restoreItem = get('backupMenu').querySelector('[value=restore]');
+    check(get('backupMenu').matches(':popover-open') && visible(restoreItem) && document.activeElement === restoreItem,'备份行菜单应先给出恢复');
+    restoreItem.click(); await wait(10);
+    check(get('confirmDialog').open && get('confirmItems').children.length >= 3,'恢复前应逐条说明会发生什么');
+    get('confirmCancel').click(); await wait(10);
+    testStep('立即备份与提交失败');
+    get('backupWorld').click(); await wait(10);
+    check(!get('confirmDialog').open && get('backupWorld').getAttribute('aria-busy')==='true','立即备份不再多问一次，提交期间显示进行中');
     await wait(120);
     check(!get('backupWorld').disabled && get('noticeText').getAttribute('role')==='alert','失败后应立即能重试');
     testStep('新档输入确认');
@@ -165,7 +175,7 @@ async function checkInteractions() {
     check(get('confirmDialog').open && get('confirmAccept').disabled,'新档须输入当前存档名');
     get('confirmCancel').click();
     testStep('联机入口与连续确认');
-    await navigate('settings');
+    await navigate('overview'); await wait(40);
     get('editEntries').click();
     check(get('entryDrafts').querySelector('[name=relay]').value === 'stored-inactive','应保留原先关联的离线隧道');
     get('editEntryTitle').value='新标题';
@@ -187,7 +197,8 @@ async function checkInteractions() {
     await wait(1550);
     check(!visible(document.querySelector('.view-nav a[href="#world"]')) && !visible(get('playerCount')), '基岩版不应出现 Java 存档和玩家管理');
     check(!visible(document.querySelector('.probe')) && !visible(get('exportJoinCheck')), '基岩版不应显示 Java 入口测速和模组自检');
-    check(!visible(relays), '不提供本机 FRP 检测的平台不应展示其入口');
+    await navigate('console'); await navigate('overview'); await wait(60);
+    check(!visible(get('entryList').querySelector('.entry-relay-state')), '不提供本机 FRP 检测的平台不应显示隧道状态');
     await navigate('world?section=backups');
     check(get('workspace').dataset.view === 'overview' && location.hash === '#overview' && get('noticeText').textContent.includes('基岩版'),'不支持的旧深链应回概览并说明本服能力');
     await navigate('console');

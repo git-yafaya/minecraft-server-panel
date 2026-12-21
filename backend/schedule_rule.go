@@ -171,7 +171,7 @@ func (s *scheduleSpec) validate() error {
 				return e
 			}
 			if s.EmptyOnly && len("execute unless entity @a run "+cmd) > 2048 {
-				return invalid("开启「仅空服时执行」时，单行指令不能超过 2019 字节")
+				return invalid("选择「等空服时执行」时，单行指令不能超过 2019 字节")
 			}
 			s.Commands[i] = cmd
 		}
@@ -184,17 +184,17 @@ func (s *scheduleSpec) validate() error {
 	}
 	if s.EmptyOnly {
 		if s.Action == "start" {
-			return invalid("开服任务无法选择仅空服执行")
+			return invalid("开服任务不能选择等空服时执行")
 		}
 		if s.EmptyWait == "" {
 			s.EmptyWait = "30m"
 		}
-		if s.EmptyWait != "30m" && s.EmptyWait != "2h" && (s.EmptyWait != "next" || s.Rule.Type == "once") {
+		if s.EmptyWait != "30m" && s.EmptyWait != "2h" && s.EmptyWait != "24h" && (s.EmptyWait != "next" || s.Rule.Type == "once") {
 			return invalid("请选择有效的空服等待上限")
 		}
 	}
 	if len(s.Announcements) > 0 && (s.EmptyOnly || s.Action != "restart" && s.Action != "stop") {
-		return invalid("提前公告仅适用于重启或停服任务，请关闭「仅空服时执行」。")
+		return invalid("提前公告只适用于到点直接执行的重启或停服任务。")
 	}
 	seen := map[int]bool{}
 	for i := range s.Announcements {

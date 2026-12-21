@@ -172,7 +172,7 @@ func (p *panel) checkAction(action string) error {
 	a := c.Capabilities
 	allowed := true
 	switch action {
-	case "backup-world", "new-world":
+	case "backup-world", "new-world", "delete-backup":
 		allowed = a.Worlds
 	case "restore-world":
 		allowed = a.Restore

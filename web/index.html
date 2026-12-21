@@ -31,6 +31,8 @@
   <script defer src="/schedules.js"></script>
   <script defer src="/crashes.js"></script>
   <script defer src="/monitor.js"></script>
+  <script defer src="/backups.js"></script>
+  <link rel="stylesheet" href="/ops.css">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true"><defs>
@@ -197,14 +199,41 @@
       <ul id="dashboardPlayerList"><li class="dash-empty">正在读取名单……</li></ul>
     </section>
   </div>
-  <section class="card dash-routes" aria-labelledby="routes-title">
+  <section class="card dash-routes" id="routeCard" aria-labelledby="routes-title">
     <div class="card-head"><h3 id="routes-title">联机入口</h3>
-      <a class="ghost dash-more" href="#settings?section=routes" aria-label="管理联机入口">管理 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div>
-    <div id="routeOverviewBody"><div id="routeListings">
-      <div id="entryList"><p class="hint">正在读取联机入口……</p></div>
-      <p id="entryNotice" class="hint" hidden></p>
-    </div></div>
+      <button type="button" id="editEntries" class="ghost route-edit" aria-haspopup="dialog" disabled>编辑</button></div>
+    <p id="entryNotice" class="route-notice" hidden></p>
+    <div id="entryList"><p class="hint">正在读取联机入口……</p></div>
   </section>
+<dialog id="entryDialog" class="ops-editor entry-editor" closedby="any" aria-labelledby="entryDialogTitle">
+  <form id="entryForm">
+    <div class="card-head"><h2 id="entryDialogTitle">编辑联机入口</h2>
+      <button type="button" id="closeEntries" class="ghost" aria-label="关闭入口编辑" title="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
+    <div class="entry-editor-body">
+      <div class="entry-grid">
+        <label>卡片标题<input id="editEntryTitle" required maxlength="48"></label>
+        <label>补充说明<input id="editEntryNote" maxlength="240" placeholder="可选，例如：先装好整合包再进服"></label>
+      </div>
+      <div id="entryDrafts"></div>
+      <button type="button" id="addEntry" class="ghost entry-add">＋ 添加入口</button>
+    </div>
+    <div class="ops-editor-foot"><p id="entryFeedback" class="hint" role="status"></p>
+      <button type="button" id="reloadEntries" hidden>载入最新设置</button>
+      <button type="submit" id="saveEntries" class="primary">保存</button></div>
+  </form>
+</dialog>
+<template id="entryTemplate">
+  <fieldset class="entry-draft">
+    <legend></legend><button type="button" class="remove-entry ghost danger-text">移除</button>
+    <div class="entry-grid">
+      <label class="entry-wide">联机地址<input name="address" required maxlength="260" spellcheck="false" autocapitalize="none" placeholder="mc.example.com:25565"></label>
+      <label>名称<input name="name" required maxlength="40" placeholder="例如：主线路"></label>
+      <label>线路标签<input name="provider" maxlength="48" placeholder="可选，例如：电信"></label>
+      <label class="entry-wide">进服说明<input name="note" maxlength="240" placeholder="可选"></label>
+      <label class="entry-wide entry-relay">关联隧道<mc-select name="relay" aria-label="关联隧道"><option value="">不关联</option></mc-select></label>
+    </div>
+  </fieldset>
+</template>
 </section>
 
 <section class="console-workspace" data-views="console" aria-label="控制台" hidden>
@@ -493,84 +522,102 @@
   </dialog>
 </section>
 
-<section class="stack backup-view" data-views="backups" aria-label="存档备份" hidden>
-  <section class="card world-group" aria-labelledby="createBackupTitle">
-    <div class="card-head"><h2 id="createBackupTitle">创建备份</h2><small class="world-caption" id="backupCurrent"></small></div>
-    <p id="backupPlanStatus" class="world-note" role="status"></p>
-    <div class="row backup-actions"><button type="button" id="backupWorld" class="primary" hidden>立即备份</button><button type="button" id="scheduleBackup" class="secondary" hidden>安排空服备份</button><button type="button" id="cancelBackup" class="secondary" hidden>取消空服备份</button></div>
+<section class="stack backup-view ops-page" data-views="backups" aria-label="备份" hidden>
+  <div class="page-toolbar">
+    <p class="ops-lead" id="backupCurrent"></p>
+    <div class="ops-actions"><button type="button" id="scheduleBackup" hidden>等空服时备份</button><button type="button" id="backupWorld" class="primary" hidden>立即备份</button></div>
+  </div>
+  <div class="page-note" id="backupPending" hidden><span id="backupPendingText" role="status"></span><button type="button" id="cancelBackup" class="ghost">取消</button></div>
+  <p class="page-note" id="backupPlanStatus" role="status" hidden></p>
+  <section class="card ops-card" aria-labelledby="recoveryTitle">
+    <div class="card-head"><h2 id="recoveryTitle">备份记录</h2><small id="backupCount" class="ops-count"></small></div>
+    <div class="ops-auto" id="backupAuto" hidden><span id="backupAutoText"></span><a id="backupAutoLink" href="#schedules"></a></div>
+    <p id="recoveryStatus" class="ops-empty-text" role="status"></p>
+    <ul id="backupList" class="ops-list backup-list" aria-labelledby="recoveryTitle"></ul>
+    <p id="restoreHint" class="hint" hidden></p>
   </section>
-  <section class="card world-group" aria-labelledby="recoveryTitle">
-    <div class="card-head"><h2 id="recoveryTitle">备份记录</h2><small id="backupCount" class="world-caption"></small></div>
-    <p id="recoveryStatus" class="world-note" role="status"></p>
-    <table id="backupTable" class="backup-table" aria-labelledby="recoveryTitle" hidden>
-      <thead><tr><th scope="col">备份时间</th><th scope="col">存档与维度</th><th scope="col">大小</th><th scope="col">类型</th><th class="restore-cell" scope="col" aria-label="恢复备份"></th></tr></thead>
-      <tbody id="backupList"></tbody>
-    </table>
-    <p id="restoreHint" class="world-note" hidden></p>
-  </section>
+  <div id="backupMenu" class="player-row-menu" role="menu" aria-label="备份操作" popover="auto">
+    <button role="menuitem" type="button" value="restore">恢复到这份备份…</button><button role="menuitem" type="button" value="delete" class="danger-text">删除…</button>
+  </div>
 </section>
 
-<section class="stack" data-views="schedules" aria-label="计划任务" hidden>
-  <section class="card stack" aria-labelledby="scheduleTitle">
-    <div class="card-head"><h2 id="scheduleTitle">计划任务</h2><small class="hint" id="scheduleZone"></small></div>
-    <div id="scheduleEmpty" class="row" hidden><span class="hint">还没有计划任务</span><button type="button" id="emptyNewSchedule">新建任务</button></div>
-    <div class="config-list-scroll" id="scheduleTable" hidden><table class="monitor-table"><thead><tr><th scope="col">启用</th><th scope="col">名称</th><th scope="col">类型</th><th scope="col">时间规则</th><th scope="col">下次执行</th><th scope="col">上次结果</th><th scope="col" aria-label="任务操作"></th></tr></thead><tbody id="scheduleRows"></tbody></table></div>
-    <p id="scheduleStatus" class="hint" role="status"></p>
-  </section>
-  <section id="maintenanceCard" class="card world-group" aria-labelledby="maintenanceTitle" hidden>
-    <div class="card-head"><h2 id="maintenanceTitle">空服维护</h2></div>
-    <div class="world-action-line"><p class="world-note" id="maintenanceStatus" role="status"></p><button type="button" id="planMaintenance" class="secondary" hidden>安排空服重启</button><button type="button" id="cancelMaintenance" class="secondary" hidden>取消维护</button></div>
-  </section>
-  <div id="scheduleMenu" class="player-row-menu" role="menu" aria-label="计划任务操作" popover="auto">
-    <button role="menuitem" type="button" value="run">立即执行</button><button role="menuitem" type="button" value="edit">编辑</button>
-    <button role="menuitem" type="button" value="copy">复制</button><button role="menuitem" type="button" value="delete" class="danger-text">删除</button>
+<section class="stack ops-page" data-views="schedules" aria-label="定时任务" hidden>
+  <div class="page-toolbar">
+    <p class="ops-lead" id="scheduleZone"></p>
+    <button type="button" id="newSchedule" class="primary" disabled>新建任务</button>
   </div>
-  <dialog id="scheduleEditor" aria-labelledby="scheduleEditorTitle" closedby="any">
-    <form id="scheduleForm" class="stack" novalidate>
+  <p id="scheduleStatus" class="page-note" role="status" hidden></p>
+  <div id="scheduleEmpty" class="card ops-empty" hidden><p>还没有定时任务。让面板每天自动备份、定时重启，或者等玩家都下线后做一次维护。</p><button type="button" id="emptyNewSchedule" class="primary">新建任务</button></div>
+  <section class="card ops-card" id="scheduleTable" aria-label="定时任务列表" hidden><ul id="scheduleRows" class="ops-list task-list"></ul></section>
+  <section class="card ops-card" id="scheduleDone" aria-labelledby="scheduleDoneTitle" hidden>
+    <div class="card-head"><h2 id="scheduleDoneTitle">已结束的一次性任务</h2><button type="button" id="clearScheduleDone" class="ghost">全部清除</button></div>
+    <ul id="scheduleDoneRows" class="ops-list task-list"></ul>
+  </section>
+  <div id="scheduleMenu" class="player-row-menu" role="menu" aria-label="定时任务操作" popover="auto">
+    <button role="menuitem" type="button" value="edit">编辑</button><button role="menuitem" type="button" value="copy">复制</button>
+    <button role="menuitem" type="button" value="run">立即执行</button><button role="menuitem" type="button" value="delete" class="danger-text">删除</button>
+  </div>
+  <dialog id="scheduleEditor" class="ops-editor" aria-labelledby="scheduleEditorTitle" closedby="any">
+    <form id="scheduleForm" novalidate>
       <div class="card-head"><h2 id="scheduleEditorTitle">新建任务</h2><button id="closeSchedule" type="button" class="ghost" aria-label="关闭任务编辑器" title="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg></button></div>
-      <label>名称<input id="scheduleName" maxlength="80" placeholder="留空自动命名"></label>
-      <fieldset><legend>任务类型</legend><div class="segments" id="scheduleAction" aria-controls="scheduleCmdLabel scheduleEmptyOption scheduleAnnounceOption" role="group" aria-label="任务类型">
-        <button type="button" value="restart">重启</button><button type="button" value="backup">备份</button><button type="button" value="stop">停服</button><button type="button" value="start">开服</button><button type="button" value="command">执行指令</button>
-      </div></fieldset>
-      <label id="scheduleCmdLabel" hidden>指令（每行一条，按顺序执行）<textarea id="scheduleCmd" rows="3" spellcheck="false"></textarea></label>
-      <fieldset><legend>时间规则</legend><div class="segments" id="scheduleRule" aria-controls="scheduleDays scheduleTimes scheduleHoursLabel scheduleAtLabel" role="group" aria-label="时间规则">
-        <button type="button" value="daily">每天</button><button type="button" value="weekly">每周</button><button type="button" value="interval">每隔 N 小时</button><button type="button" value="once">一次性</button>
-      </div></fieldset>
-      <fieldset id="scheduleDays" hidden><legend>星期</legend><div class="row"></div></fieldset>
-      <fieldset id="scheduleTimes"><legend>执行时刻</legend>
-        <div class="row schedule-clock-list"><div id="scheduleClocks"></div><button id="addScheduleClock" type="button" aria-describedby="scheduleClocksError">添加时刻</button></div>
-        <small id="scheduleClocksError" class="field-error" aria-live="polite"></small>
+      <fieldset class="ops-step"><legend>做什么</legend>
+        <div class="segments" id="scheduleAction" aria-controls="scheduleCmdLabel scheduleCondition" role="group" aria-label="任务类型">
+          <button type="button" value="restart">重启</button><button type="button" value="backup">备份</button><button type="button" value="stop">停服</button><button type="button" value="start">开服</button><button type="button" value="command">执行指令</button>
+        </div>
+        <label id="scheduleCmdLabel" hidden>控制台指令<textarea id="scheduleCmd" rows="3" spellcheck="false" placeholder="每行一条，按顺序发送"></textarea></label>
+        <label>名称<input id="scheduleName" maxlength="80" placeholder="留空时按任务类型命名"></label>
       </fieldset>
-      <label id="scheduleHoursLabel" hidden>间隔小时数<input id="scheduleHours" type="number" min="1" max="24" step="1"></label>
-      <fieldset id="scheduleAtLabel" hidden><legend>执行日期和时间</legend><div class="row schedule-date-fields">
-        <label>日期<input type="text" id="scheduleDate" placeholder="YYYY-MM-DD" autocomplete="off" spellcheck="false" aria-describedby="scheduleDateError" required><small id="scheduleDateError" class="field-error" aria-live="polite"></small></label>
-        <label>时刻<input type="text" id="scheduleTime" class="schedule-time" inputmode="numeric" placeholder="HH:MM" autocomplete="off" spellcheck="false" aria-describedby="scheduleTimeError" required><small id="scheduleTimeError" class="field-error" aria-live="polite"></small></label>
-      </div></fieldset>
-      <label class="world-switch" id="scheduleEmptyOption"><span>仅空服时执行</span><input type="checkbox" id="scheduleEmptyOnly" role="switch"></label>
-      <p id="scheduleSupportHint" class="hint" role="status" hidden></p>
-      <label id="scheduleWaitLabel" hidden>最多等待<mc-select id="scheduleWait" aria-label="最多等待"><option value="30m">30 分钟</option><option value="2h">2 小时</option><option value="next">一直等到下次触发</option></mc-select></label>
-      <label class="world-switch" id="scheduleAnnounceOption"><span>提前公告</span><input type="checkbox" id="scheduleAnnounce" role="switch"></label>
-      <label id="scheduleMessageLabel" hidden>公告文案<input id="scheduleMessage" aria-describedby="scheduleMessageHint" placeholder="服务器将在 {剩余} 后重启"><small id="scheduleMessageHint" class="hint">提前 5 分钟、1 分钟、10 秒发送</small></label>
-      <div><div class="row"><strong>接下来 3 次</strong><small id="schedulePreviewZone" class="hint"></small></div><ol id="schedulePreview"></ol><small id="schedulePreviewHint" class="hint" role="status"></small></div>
-      <div class="rank-footer"><p id="scheduleFeedback" class="hint" role="status"></p><button id="cancelSchedule" type="button" class="secondary">取消</button><button id="saveSchedule" type="submit" class="primary">保存任务</button></div>
+      <fieldset class="ops-step"><legend>什么时候</legend>
+        <div class="segments" id="scheduleRule" aria-controls="scheduleDays scheduleTimes scheduleHoursLabel scheduleAtLabel" role="group" aria-label="重复方式">
+          <button type="button" value="daily">每天</button><button type="button" value="weekly">每周</button><button type="button" value="interval">每隔几小时</button><button type="button" value="once">只执行一次</button>
+        </div>
+        <div id="scheduleDays" class="ops-days" role="group" aria-label="星期" hidden><div class="ops-day-list"></div><small id="scheduleDaysError" class="field-error" aria-live="polite"></small></div>
+        <div id="scheduleTimes" class="ops-times" role="group" aria-label="执行时刻">
+          <div class="schedule-clock-list"><div id="scheduleClocks"></div><button id="addScheduleClock" type="button" class="ghost" aria-describedby="scheduleClocksError">添加时刻</button></div>
+          <small id="scheduleClocksError" class="field-error" aria-live="polite"></small>
+        </div>
+        <div id="scheduleHoursLabel" class="ops-stepper" role="group" aria-label="间隔小时数" hidden><span>每</span><button type="button" class="ghost" id="scheduleHoursDown" aria-label="减少 1 小时">−</button><input id="scheduleHours" inputmode="numeric" aria-label="间隔小时数" autocomplete="off"><button type="button" class="ghost" id="scheduleHoursUp" aria-label="增加 1 小时">＋</button><span>小时一次</span></div>
+        <div id="scheduleAtLabel" class="ops-at" hidden>
+          <label><span id="scheduleAtCaption">日期</span><mc-select id="scheduleDate" aria-label="日期"></mc-select></label>
+          <label id="scheduleTimeLabel">时刻<input type="text" id="scheduleTime" class="schedule-time" inputmode="numeric" placeholder="HH:MM" autocomplete="off" spellcheck="false" aria-describedby="scheduleTimeError" required><small id="scheduleTimeError" class="field-error" aria-live="polite"></small></label>
+        </div>
+        <div class="ops-preview"><small id="schedulePreviewTitle">接下来</small><ol id="schedulePreview"></ol><small id="schedulePreviewHint" class="hint" role="status"></small><small id="schedulePreviewZone" class="hint"></small></div>
+      </fieldset>
+      <fieldset class="ops-step" id="scheduleCondition"><legend>执行条件</legend>
+        <label class="ops-choice"><input type="radio" name="scheduleWhen" id="scheduleRunAtTime" value="time"><span><strong>到点直接执行</strong><small id="scheduleRunAtTimeHint">不管有没有玩家在线</small></span></label>
+        <div class="ops-sub" id="scheduleAnnounceOption"><label class="ops-switch"><span>提前在游戏里公告</span><input type="checkbox" id="scheduleAnnounce" role="switch"></label>
+          <label id="scheduleMessageLabel" hidden>公告内容<input id="scheduleMessage" aria-describedby="scheduleMessageHint" placeholder="服务器将在 {剩余} 后重启"><small id="scheduleMessageHint" class="hint">提前 5 分钟、1 分钟和 10 秒各发一次，{剩余} 会换成剩余时间</small></label></div>
+        <label class="ops-choice" id="scheduleEmptyOption"><input type="radio" name="scheduleWhen" id="scheduleEmptyOnly" value="empty"><span><strong>等空服时执行</strong><small>玩家都下线满 60 秒后再执行，停服也算空服</small></span></label>
+        <div class="ops-sub" id="scheduleWaitLabel" hidden><label class="ops-inline">最多等待<mc-select id="scheduleWait" aria-label="最多等待"><option value="30m">30 分钟</option><option value="2h">2 小时</option><option value="24h">1 天</option><option value="next">到下一次触发前</option></mc-select></label><small class="hint">等到上限仍有人在线，本次就跳过</small></div>
+        <p id="scheduleSupportHint" class="hint" role="status" hidden></p>
+      </fieldset>
+      <div class="ops-editor-foot"><p id="scheduleFeedback" class="hint" role="status"></p><button id="cancelSchedule" type="button">取消</button><button id="saveSchedule" type="submit" class="primary">保存任务</button></div>
     </form>
   </dialog>
 </section>
-<section class="monitor-view stack" data-views="diagnostics" aria-label="诊断" hidden>
-  <div class="segments" id="diagnosticTabs" aria-controls="trendCard lagListCard profileCard crashPane" role="group" aria-label="诊断分类">
-    <button type="button" value="performance" aria-pressed="true">性能</button>
-    <button type="button" value="lag" aria-pressed="false" data-edition="java">卡顿</button>
-    <button type="button" value="crashes" aria-pressed="false">崩溃</button>
+<section class="monitor-view stack ops-page" data-views="diagnostics" aria-label="诊断" hidden>
+  <div class="page-toolbar diag-toolbar">
+    <div class="segments" id="diagnosticTabs" aria-controls="trendCard lagListCard profileCard crashPane" role="group" aria-label="诊断分类">
+      <button type="button" value="performance" aria-pressed="true">性能</button>
+      <button type="button" value="crashes" aria-pressed="false">崩溃</button>
+    </div>
+    <div class="segments" id="trendWindows" aria-controls="trendCard lagListCard profileCard" role="group" aria-label="时段">
+      <button type="button" value="15" aria-pressed="false">15 分钟</button>
+      <button type="button" value="60" aria-pressed="true">1 小时</button>
+      <button type="button" value="1440" aria-pressed="false">24 小时</button>
+    </div>
+    <a class="ops-back" id="incidentBack" href="#diagnostics" hidden><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></svg>返回性能</a>
   </div>
   <div id="crashPane" class="stack" hidden>
-    <section class="card stack" id="crashList"><div class="card-head"><h2>崩溃报告</h2></div>
+    <section class="card stack ops-card" id="crashList"><div class="card-head"><h2>崩溃报告</h2><small class="ops-count" id="crashCount"></small></div>
       <div class="config-list-scroll" id="crashTable" hidden><table class="monitor-table"><thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col">摘要</th><th scope="col" class="numeric">大小</th></tr></thead><tbody id="crashRows"></tbody></table></div>
-      <p id="crashEmpty" class="hint" hidden>暂无崩溃报告</p>
+      <p id="crashEmpty" class="ops-empty-text" hidden>还没有崩溃报告。</p>
     </section>
     <section class="stack" id="crashDetail" aria-labelledby="crashSummary" hidden>
       <header class="crash-heading">
-        <div class="crash-meta"><a class="crash-back" href="#diagnostics?tab=crashes"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h18"/></svg>返回列表</a><span class="crash-kind" id="crashTitle"></span><time id="crashDate"></time><span id="crashSize"></span><button type="button" id="revealCrash" class="ghost" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-folder"></use></svg>在访达中显示</button></div>
+        <nav class="crash-crumbs" aria-label="位置"><a class="crash-back" href="#diagnostics?tab=crashes">崩溃报告</a><span aria-hidden="true">/</span><span class="crash-kind" id="crashTitle"></span></nav>
         <h2 id="crashSummary" tabindex="-1"></h2>
+        <div class="crash-meta"><time id="crashDate"></time><span id="crashSize"></span><button type="button" id="revealCrash" class="ghost" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-folder"></use></svg>在访达中显示</button></div>
       </header>
       <section class="card stack" id="crashCauses" hidden><h3>可能原因</h3><ul class="stack"></ul></section>
       <template id="crashCauseTemplate"><li class="crash-cause">
@@ -588,50 +635,42 @@
       </div></div></details>
     </section><p id="crashStatus" class="hint" role="status"></p>
   </div>
-  <div class="segments" id="trendWindows" aria-controls="trendCard lagListCard profileCard" role="group" aria-label="历史时段">
-    <button type="button" value="15" aria-pressed="false">15 分钟</button>
-    <button type="button" value="60" aria-pressed="true">1 小时</button>
-    <button type="button" value="1440" aria-pressed="false">24 小时</button>
-  </div>
-  <section id="trendCard" class="card stack trend-card" aria-labelledby="trendTitle">
+  <section id="trendCard" class="card trend-card ops-card" aria-labelledby="trendTitle">
     <div class="card-head">
       <h2 id="trendTitle" tabindex="-1">性能趋势</h2>
-      <a class="ghost" id="incidentBack" href="#diagnostics?tab=lag" hidden>返回卡顿记录</a>
+      <div class="metric-tabs" id="trendMetrics" aria-controls="trendChart trendStats" role="group" aria-label="指标">
+        <button type="button" value="tps" aria-pressed="true" data-edition="java">TPS</button>
+        <button type="button" value="mspt" aria-pressed="false" data-edition="java">每 tick 用时</button>
+        <button type="button" value="rssMiB" aria-pressed="false">内存</button>
+      </div>
     </div>
-    <p id="incidentSummary" class="hint" hidden></p>
-    <div class="segments trend-metrics" id="trendMetrics" aria-controls="trendChart trendStats" role="group" aria-label="趋势指标">
-      <button type="button" value="tps" aria-pressed="true" data-edition="java">TPS</button>
-      <button type="button" value="mspt" aria-pressed="false" data-edition="java">每 tick 用时</button>
-      <button type="button" value="rssMiB" aria-pressed="false">内存占用</button>
-    </div>
-    <p class="hint" id="trendEmpty" role="status" hidden></p>
+    <p id="incidentSummary" class="ops-incident" hidden></p>
+    <p class="ops-empty-text" id="trendEmpty" role="status" hidden></p>
     <figure class="trend-plot" id="trendPlot">
+      <output id="trendReading" class="trend-readout" for="trendPoint">—</output>
       <svg id="trendChart" role="img" aria-label="服务端性能趋势" aria-describedby="trendStats trendGuide"></svg>
-      <figcaption><span id="trendStats">正在读取采样……</span><span id="trendGuide"></span></figcaption>
+      <button type="button" role="slider" id="trendPoint" class="trend-scrub" aria-label="移动读数位置" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" disabled></button>
+      <figcaption><span id="trendStats">正在读取采样……</span><span id="trendGuide"></span><span id="trendStatus" role="status"></span></figcaption>
     </figure>
-    <div class="sample-controls" id="sampleRow">
-      <div class="sample-row"><label for="trendPoint">查看采样</label><output id="trendReading" for="trendPoint">—</output></div>
-      <button type="button" role="slider" id="trendPoint" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" disabled></button>
-    </div>
-    <p class="hint" id="trendStatus" role="status"></p>
   </section>
-  <section class="card stack lag-card" id="lagListCard" data-edition="java" aria-labelledby="lagTitle">
-    <div class="card-head"><h2 id="lagTitle">卡顿记录</h2><span class="monitor-count" id="lagCount">—</span></div>
-    <table class="monitor-table" aria-labelledby="lagTitle">
+  <section class="card ops-card lag-card" id="lagListCard" data-edition="java" aria-labelledby="lagTitle">
+    <div class="card-head"><h2 id="lagTitle">卡顿</h2><span class="ops-count" id="lagCount">—</span></div>
+    <p class="ops-empty-text" id="lagEmpty" hidden></p>
+    <table class="monitor-table" id="lagTable" aria-labelledby="lagTitle">
       <thead><tr><th scope="col">时间</th><th scope="col" class="numeric">落后时长</th><th scope="col" class="numeric">落后 tick</th></tr></thead>
       <tbody id="lagRows"></tbody>
     </table>
   </section>
-  <section class="card stack incident-logs" id="incidentLogs" aria-labelledby="incidentLogTitle" hidden>
+  <section class="card ops-card incident-logs" id="incidentLogs" aria-labelledby="incidentLogTitle" hidden>
     <div class="card-head"><h2 id="incidentLogTitle">现场日志</h2>
-      <button class="secondary" type="button" id="expandLog" aria-controls="incidentLines" aria-expanded="false" hidden>展开更多行</button></div>
+      <button class="ghost" type="button" id="expandLog" aria-controls="incidentLines" aria-expanded="false" hidden>展开更多行</button></div>
     <p id="incidentLogSource" class="hint"></p>
     <div id="incidentLines" role="region" tabindex="0" aria-labelledby="incidentLogTitle"></div>
   </section>
-  <section id="profileCard" class="card stack profile-card" data-capability="profile" aria-labelledby="profileTitle">
-    <div class="card-head"><h2 id="profileTitle">卡顿诊断</h2><button class="secondary" type="button" id="profileServer" disabled>采样 10 秒</button></div>
-    <p class="hint" id="profileHint" role="status"></p>
-    <div class="row profile-choice" id="profileChoice" hidden><label for="profileSelect">查看采样</label><mc-select id="profileSelect" aria-label="查看诊断采样"></mc-select></div>
+  <section id="profileCard" class="card ops-card profile-card" data-capability="profile" aria-labelledby="profileTitle">
+    <div class="card-head"><h2 id="profileTitle">性能采样</h2><button type="button" id="profileServer" disabled>采样 10 秒</button></div>
+    <p class="ops-empty-text" id="profileHint" role="status"></p>
+    <div class="profile-choice" id="profileChoice" hidden><mc-select id="profileSelect" aria-label="查看哪一次采样"></mc-select></div>
     <div id="profileReport" class="stack" hidden>
       <p id="profileStats"></p><p class="hint" id="profileTiming"></p>
       <table class="monitor-table"><caption>游戏线程耗时分布</caption><thead><tr><th scope="col">耗时环节</th><th scope="col" class="numeric">占 tick 工作时间</th></tr></thead><tbody id="profileRows"></tbody></table>
@@ -660,47 +699,6 @@
       <label class="setting-row"><span class="setting-label"><strong>崩溃后自动重启</strong><small>服务端异常退出后自动开服，10 分钟内最多 3 次。</small></span><input type="checkbox" role="switch" id="autoRestart" checked disabled></label>
     </div>
   </section>
-<section class="card routes-settings" id="routeSettings" aria-labelledby="routeSettingsTitle">
-  <div class="card-head"><h3 id="routeSettingsTitle">联机入口</h3>
-    <button type="button" id="editEntries" class="secondary" aria-haspopup="dialog" disabled>编辑入口</button></div>
-  <div id="routeSettingsBody"></div>
-  <div class="join-export" data-capability="joinCheck">
-    <button type="button" id="exportJoinCheck" class="secondary" title="导出离线 HTML，发给朋友检查进服所需模组">导出进服自检页</button>
-  </div>
-</section>
-<section class="card tunnel-settings" id="tunnelSettings" aria-labelledby="tunnelTitle" hidden>
-  <div class="card-head"><h3 id="tunnelTitle">隧道</h3><button type="button" class="secondary" id="refreshFrp">刷新状态</button></div>
-  <ul id="frpClients"></ul><p class="hint" id="frpChecked" role="status"></p>
-</section>
-<dialog id="entryDialog" closedby="any" aria-labelledby="entryDialogTitle">
-  <form id="entryForm">
-    <div class="card-head entry-editor-head"><h2 id="entryDialogTitle">编辑联机入口</h2>
-      <button type="button" id="closeEntries" class="ghost" aria-label="关闭入口编辑">关闭</button></div>
-    <div class="entry-editor-body">
-      <div class="entry-inputs">
-        <label>区域标题<input id="editEntryTitle" required maxlength="48"></label>
-        <label>入口列表说明<input id="editEntryNote" maxlength="240" placeholder="可选"></label>
-      </div>
-      <div id="entryDrafts"></div>
-      <button type="button" id="addEntry" class="secondary">添加入口</button>
-    </div>
-    <div class="entry-editor-foot"><p id="entryFeedback" class="hint" role="status"></p>
-      <button type="button" id="reloadEntries" class="secondary" hidden>载入最新设置</button>
-      <button type="submit" id="saveEntries" class="primary">保存设置</button></div>
-  </form>
-</dialog>
-<template id="entryTemplate">
-  <fieldset class="entry-fields">
-    <legend></legend><button type="button" class="remove-entry ghost">移除</button>
-    <div class="entry-inputs">
-      <label>入口名称<input name="name" required maxlength="40"></label>
-      <label>线路标签<input name="provider" maxlength="48" placeholder="可选"></label>
-      <label class="entry-wide">联机地址<input name="address" required maxlength="260" spellcheck="false" autocapitalize="none" placeholder="mc.example.com:25565"></label>
-      <label>关联隧道<mc-select name="relay" aria-label="关联隧道"><option value="">不关联</option></mc-select></label>
-      <label class="entry-wide">进服说明<input name="note" maxlength="240" placeholder="可选"></label>
-    </div>
-  </fieldset>
-</template>
 <section id="extensionsSection" class="card world-group" aria-labelledby="extensionsTitle" hidden>
   <div class="card-head"><h2 id="extensionsTitle">可选扩展</h2></div>
   <p id="extensionStatus" class="world-note" role="status"></p>

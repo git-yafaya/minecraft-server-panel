@@ -39,6 +39,8 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			emptyUntil = *next
 		case "2h":
 			emptyUntil = trigger.Add(2 * time.Hour)
+		case "24h":
+			emptyUntil = trigger.Add(24 * time.Hour)
 		default:
 			emptyUntil = trigger.Add(30 * time.Minute)
 		}
@@ -85,11 +87,21 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			if e != nil {
 				return failed(e)
 			}
-			if pid != "" && holder != pid {
+			stopped := !validPID(holder)
+			if stopped && !p.busy() {
+				// 停服也算空服：备份直接做停服备份，重启和停服已无事可做。
+				switch s.Action {
+				case "restart":
+					return finishedSchedule("skipped", "服务端已停服，本次没有重启")
+				case "stop":
+					return finishedSchedule("skipped", "服务端已停服，无需再停服")
+				}
+				pid, observation = "", emptyObservation{}
+			} else if pid != "" && holder != pid {
 				return finishedSchedule("skipped", "游戏进程已切换，原空服任务已跳过")
 			}
-			ready = validPID(holder)
-			if ready {
+			ready = validPID(holder) || stopped && !p.busy()
+			if ready && !stopped {
 				if pid == "" {
 					// 先从此进程的日志末端观察，避免旧会话的进服广播影响倒计时。
 					observation.cursor, e = logCursorAt(p.logPath())
@@ -106,7 +118,7 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 				sawUnknown = sawUnknown || !state.Online || !state.PlayersKnown
 				sawEmpty = sawEmpty || state.Online && state.PlayersKnown && state.Count == 0
 				sawOccupied = sawOccupied || state.Online && state.PlayersKnown && state.Count > 0
-			} else {
+			} else if !ready {
 				sawUnknown = true
 			}
 		}
