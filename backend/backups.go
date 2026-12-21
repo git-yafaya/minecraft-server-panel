@@ -184,6 +184,7 @@ func (p *panel) pointsList() (object, error) {
 	})
 	return object{"points": points, "damaged": damaged}, nil
 }
+
 // 删除单份备份。占用操作槽，避免和正在读取同一文件的恢复、正在写入的备份交错。
 func (p *panel) deleteBackup(id string) error {
 	path, e := p.pointPath(id)
