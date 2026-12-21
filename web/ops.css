@@ -44,7 +44,7 @@
 
 /* 任务编辑器 */
 .ops-editor { width:min(560px,calc(100vw - 32px)); padding:0; }
-.ops-editor>form { display:grid; gap:20px; padding:20px 24px; max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; }
+.ops-editor>form { display:grid; gap:20px; padding:20px 24px; max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 .ops-editor>form>.card-head { margin:0; }
 .ops-step { display:grid; gap:12px; margin:0; padding:0; border:0; min-width:0; }
 .ops-step+.ops-step { padding-top:20px; border-top:1px solid var(--line); }
@@ -74,10 +74,12 @@
 .ops-stepper input { width:5ch; text-align:center; }
 .ops-at { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:12px; align-items:start; }
 .ops-at label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
+.ops-at mc-select,.entry-grid mc-select { display:block; width:100%; }
+.ops-editor label :is(input,textarea),.ops-editor mc-select { color:var(--ink); }
 #scheduleTime { width:100%; }
 .ops-preview { display:grid; gap:4px; padding:10px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:12px; }
 .ops-preview:not(:has(li)):has(.hint:empty) { display:none; }
-.ops-preview ol { margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
+#schedulePreview { margin:0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:4px 16px; color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
 .ops-choice { display:grid; grid-template-columns:18px minmax(0,1fr); gap:10px; align-items:start; padding:10px 12px; border:1px solid var(--line); border-radius:10px; cursor:pointer; }
 .ops-choice:has(:checked) { border-color:color-mix(in oklab,var(--accent),var(--line) 40%); background:color-mix(in oklab,var(--accent-soft),var(--surface) 40%); }
 .ops-choice input { margin:3px 0 0; }
@@ -129,6 +131,8 @@
 .incident-logs #incidentLines { max-height:min(48vh,30rem); }
 .profile-card .card-head button { min-height:28px; font-size:12px; }
 .profile-choice { margin-bottom:8px; }
+#profileHint { padding:0 0 12px; }
+#profileReport { padding-bottom:8px; }
 .crash-crumbs { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; }
 .crash-crumbs a { color:var(--muted); text-decoration:none; }
 .crash-crumbs .crash-kind { color:var(--ink); background:none; border:0; padding:0; font-size:13px; }
@@ -161,7 +165,9 @@
 .entry-empty { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:8px 0; }
 .entry-empty p { margin:0; color:var(--muted); font-size:13px; }
 .entry-editor { width:min(600px,calc(100vw - 32px)); }
-.entry-editor-body { display:grid; gap:16px; }
+.entry-editor>form { display:grid; gap:16px; }
+.entry-editor>form>.card-head { margin:0; }
+.entry-editor .entry-editor-body { display:grid; gap:16px; max-height:calc(100dvh - 220px); overflow:auto; overscroll-behavior:contain; padding:2px; scrollbar-width:thin; }
 .entry-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .entry-grid label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
 .entry-wide { grid-column:1/-1; }

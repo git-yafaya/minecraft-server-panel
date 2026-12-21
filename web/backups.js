@@ -95,7 +95,7 @@ function paintBackupBook() {
   box.hidden = !pending.length;
   if (pending.length) {
     const running = pending.some(t => t.running), count = panelData?.game?.online ? panelData.game.count : 0;
-    opsNote('backupPendingText',running ? (count ? '正在等玩家下线后备份，当前 ' + count + ' 人在线' : '没人在线了，空服满 60 秒后开始备份') : '已安排等空服时备份一次');
+    opsNote('backupPendingText',running ? (count ? '正在等玩家下线后备份，当前 ' + count + ' 人在线' : '没人在线了，空服满 60 秒后开始备份') : '已安排：玩家都下线满 60 秒后备份一次');
     byId('cancelBackup').dataset.tasks = pending.map(t => t.id).join(',');
   }
   const auto = supported && book ? backupAutoSummary(book.tasks,book.now) : null;

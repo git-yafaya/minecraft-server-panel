@@ -184,7 +184,7 @@ if (typeof document !== 'undefined') (() => {
       if (number !== requestNumber) return false;
       if (!settings) list.replaceChildren(make('p', '暂时读不到联机入口，稍后自动重试。', 'hint'));
     } finally {
-      if (number === requestNumber && view) pollTimer = setTimeout(load, follow ? 0 : panelData ? 10000 : 1500);
+      if (number === requestNumber && view) pollTimer = setTimeout(load, follow ? 0 : 10000);
     }
     return ok;
   }
@@ -282,6 +282,7 @@ if (typeof document !== 'undefined') (() => {
   };
   window.updateRoutesView = () => {
     const page = byId('workspace').dataset.view;
+    if (page !== 'overview' && dialog.open && !saving) dialog.close();
     const next = hasPanelInstance() && !document.hidden && profile !== undefined && page === 'overview' ? page : '';
     const canProbe = hasCapability('routesProbe'), online = isOnline();
     if (view === next && probeEnabled === canProbe && serverOnline === online) return;
@@ -302,6 +303,8 @@ if (typeof document !== 'undefined') (() => {
     if (reload) { clearTimeout(pollTimer); requestNumber++; if (view) void load(); }
   };
   document.addEventListener('visibilitychange', window.updateRoutesView);
+  // 开服、停服或换了服务端类型后，一秒内切换入口行的检测状态。
+  setInterval(() => { if (view && (isOnline() !== serverOnline || hasCapability('routesProbe') !== probeEnabled)) window.updateRoutesView(); }, 1000);
   window.updateRoutesView();
 })();
 

@@ -287,6 +287,8 @@ if (typeof document !== 'undefined') (() => {
   }
   async function load() {
     clearTimeout(poll); reading?.abort();
+    // 离开本页（例如浏览器后退）时收起编辑器，不让隐藏的弹窗挡住其他页面。
+    if (byId('workspace').dataset.view !== 'schedules' && dialog.open && !saving) dialog.close();
     if (!current()) { closeMenu(); return; }
     const params = new URLSearchParams(location.hash.split('?')[1]);
     const req = new AbortController(); reading = req;
