@@ -74,6 +74,23 @@ func TestForceStopKillsWholeTreeAndLetsRestartContinue(t *testing.T) {
 	}
 }
 
+func TestClosingPanelStopsWaitingForStuckServer(t *testing.T) {
+	p, _ := stuckServer(t)
+	must(t, p.power("world", "start-server"))
+	done := make(chan error, 1)
+	go func() { done <- p.power("world", "restart-server") }()
+	time.Sleep(200 * time.Millisecond)
+	p.closing.Store(true)
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("没有停下就报成功")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("退出面板仍在等停服")
+	}
+}
+
 func TestConsoleLogSurvivesWriteFailures(t *testing.T) {
 	dir := t.TempDir()
 	c, err := openConsoleLog(dir)

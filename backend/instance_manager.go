@@ -63,6 +63,8 @@ func (s *managedPanel) stopCollection() {
 }
 
 func (s *managedPanel) close() {
+	// 等停服最长 10 分钟，退出面板不必陪着等完。
+	s.closing.Store(true)
 	if s.stop != nil {
 		s.stopCollection()
 	}

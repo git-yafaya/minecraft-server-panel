@@ -35,6 +35,7 @@ type panel struct {
 	port            int
 	hostMiB         int
 	operation       chan struct{}
+	closing         atomic.Bool
 	progressMu      sync.RWMutex
 	progress        string
 	startFailure    atomic.Pointer[string]

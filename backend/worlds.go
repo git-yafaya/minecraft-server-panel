@@ -233,6 +233,9 @@ func (p *panel) waitStopped(check func() (bool, error)) error {
 	began := time.Now()
 	return waitFor(stopLimit, "服务端 10 分钟内没有停下来，请到控制台查看日志，也可以强制结束", func() (bool, error) {
 		done, err := check()
+		if !done && err == nil && p.closing.Load() {
+			return false, errors.New("面板已退出，服务端会自行停服，之后的操作没有执行")
+		}
 		if waited := time.Since(began); !done && err == nil && waited >= 30*time.Second {
 			p.setProgress(fmt.Sprintf("正在停服，服务端还没停下来，已等 %d 秒", int(waited.Seconds())))
 		}
