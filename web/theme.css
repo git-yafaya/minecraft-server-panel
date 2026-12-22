@@ -38,6 +38,7 @@
   --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
   --terminal:color-mix(in oklab,var(--bg),var(--ink) 2%);
   --terminal-ink:var(--ink);
+  --shadow:0 8px 24px color-mix(in oklab,black 45%,transparent);
 }
 /* 键盘焦点用中性细环；只能由脚本聚焦的标题和区域（tabindex=-1）不画环。 */
 :focus-visible { outline:2px solid var(--ring); outline-offset:2px; }

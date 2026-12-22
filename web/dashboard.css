@@ -11,9 +11,11 @@
 /* 标题下一行小字说清现状。服务端名称和版本在侧栏里已经有，侧栏收起的窄屏才在这里补上。 */
 .dash-hero { min-width:0; margin-top:-8px; }
 #overviewName,.dash-software { display:none; }
-.dash-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; color:var(--muted); font-size:13px; }
+/* 每项前面都带分隔点，行首那个被裁掉，换行后就不会以点开头。 */
+.dash-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 0; margin-inline-start:-18px; clip-path:inset(-4px -4px -4px 14px); color:var(--muted); font-size:13px; }
 .dash-meta span { overflow-wrap:anywhere; }
-.dash-meta > span:not([hidden]) ~ span:not([hidden])::before { content:"·"; margin-right:8px; color:var(--faint); }
+.dash-meta>span { position:relative; margin-inline-start:18px; }
+.dash-meta>span::before { content:"·" / ""; position:absolute; inset-inline-start:-11px; color:var(--faint); }
 .dash-meta a { color:inherit; }
 .dash-meta a:hover { color:var(--accent); }
 /* 四个读数放在同一条面板里，靠细分隔线区分，不再四张卡片并排。 */

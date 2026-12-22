@@ -152,6 +152,7 @@
 .entry-row code { grid-area:address; min-width:0; overflow-wrap:anywhere; user-select:all; font:13px/1.5 var(--mono); }
 .entry-copy { grid-area:copy; min-height:28px; padding:0 10px; font-size:12px; }
 .dashboard[data-run=stopped] .entry-reading { display:none; }
+.dashboard[data-run=stopped] .entry-row { grid-template-columns:minmax(96px,1fr) minmax(0,2fr) auto; grid-template-areas:"name address copy" "note note note"; }
 .entry-reading { grid-area:reading; justify-self:end; min-height:28px; padding:0 8px; font-size:12px; font-variant-numeric:tabular-nums; color:var(--muted); white-space:nowrap; }
 .entry-reading::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--line); }
 .entry-reading[data-state=up] { color:var(--ink); }
@@ -192,7 +193,12 @@
   .ops-sub { margin-left:0; }
   .ops-at,.entry-grid { grid-template-columns:minmax(0,1fr); }
   .entry-row { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"name reading" "address copy" "note note"; gap:4px 8px; }
+  .dashboard[data-run=stopped] .entry-row { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"name name" "address copy" "note note"; }
   .ops-editor>form { padding:16px; }
+  .backup-row { grid-template-columns:minmax(0,1fr) auto; }
+  .backup-line { flex-wrap:wrap; gap:4px 8px; }
+  .backup-size { grid-row:2; }
+  .backup-actions { grid-row:1/3; grid-column:2; }
 }
 @media (pointer:coarse) {
   .task-more,.ops-day span { min-width:44px; min-height:44px; }
