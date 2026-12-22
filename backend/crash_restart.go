@@ -187,6 +187,7 @@ func (p *panel) observeCrashExit(now time.Time) error {
 		}
 	}
 	r.seen, r.pending = event, pending
+	p.forgetObserved()
 	return nil
 }
 

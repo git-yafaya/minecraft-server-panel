@@ -413,10 +413,13 @@ func (p *panel) performPower(name, action string, automatic bool) error {
 		if live {
 			return errors.New("游戏进程仍在运行")
 		}
-	} else {
-		if !live {
-			return errors.New("当前服务端没有可控制的运行进程")
+	} else if !live {
+		// 页面还没刷新时服务端可能刚崩溃。点停服就是已经停好了，点重启就直接开服，不能只把自动重启取消掉。
+		if action == "stop-server" {
+			p.setProgress("服务端已停服")
+			return nil
 		}
+	} else {
 		cmd := "stop"
 		if g, ok := p.control.(*localGame); ok {
 			cmd = g.stopCommand

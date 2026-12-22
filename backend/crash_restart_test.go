@@ -378,3 +378,17 @@ func TestStoppedAtUsesRealExitTime(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPowerButtonsRightAfterCrash(t *testing.T) {
+	for action, online := range map[string]bool{"restart-server": true, "stop-server": false} {
+		p, g := restartFixture(t)
+		now := time.Now()
+		fixtureExit(t, p, strings.Repeat("c", 32), now, 1, crashStopIntent{}, "", "")
+		must(t, p.crashRestartTick(context.Background(), now))
+		must(t, p.power("world", action))
+		must(t, p.crashRestartTick(context.Background(), now.Add(crashRestartDelay)))
+		if g.online != online || p.crashRestartStatus(now)["id"] != nil {
+			t.Fatal(action, g.online, g.launches)
+		}
+	}
+}
