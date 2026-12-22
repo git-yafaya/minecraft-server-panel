@@ -101,7 +101,7 @@ async function checkInteractions() {
     const {state,requests,errors} = window.fixture;
     await wait(40);
     check(get('workspace').dataset.view === 'overview' && get('overviewName').textContent === 'Test' && get('overviewWorld').textContent === 'test_world','默认首页应展示服务端名称和已绑定存档');
-    check(!visible(get('overviewStart')) && get('workspace').querySelector('.dashboard').dataset.run === 'running','运行中的概览不显示正文开服按钮');
+    check(get('workspace').querySelector('.dashboard').dataset.run === 'running' && document.querySelectorAll('[data-power="start-server"]').length === 1,'开服按钮只在页头有一处');
     check(requests.find(url => url.startsWith('/api/state')).includes('access=0'), '概览不应加载管理员完整目录');
     testStep('概览联机入口与隧道状态');
     await wait(1100);

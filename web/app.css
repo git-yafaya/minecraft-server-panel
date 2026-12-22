@@ -1,5 +1,7 @@
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 [hidden],[data-unavailable],html[data-binding=pending] [data-capability],html[data-session=loading] .sidebar { display:none!important; }
+/* 滚动条始终占位，换到长页面时页头按钮不会左右跳。 */
+html { scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:color-mix(in oklab,var(--line),var(--ink) 14%) transparent; }
 body { margin:0; }
 :where(h1,h2,h3,h4,p,dl,dd,ul,ol,fieldset) { margin:0; }
 :where(ul,ol,fieldset) { padding:0; }
@@ -64,6 +66,10 @@ svg.icon,.ui-icon { width:16px; height:16px; fill:none; stroke:currentColor; str
 .page-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:16px; min-width:0; }
 .page-note { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; margin-bottom:16px; padding:8px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:13px; }
 .page-note>:is(button,a) { flex:none; }
+.stack>:is(.page-toolbar,.page-note) { margin-bottom:0; }
+/* 实心强调色只留给开服和保存；页面自己的动作用浅底，两个主按钮不会抢眼。 */
+.page-toolbar .primary { color:var(--accent); background:var(--accent-soft); }
+.page-toolbar .primary:hover:not(:disabled) { background:color-mix(in oklab,var(--accent),var(--surface) 80%); }
 table { width:100%; border-collapse:collapse; text-align:left; }
 thead th { color:var(--muted); font-weight:400; font-size:12px; }
 thead th,table :is(button,label,.dash-software,.numeric) { white-space:nowrap; }
@@ -261,7 +267,7 @@ dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
   .setup-choices button,.instance-pop button { min-height:44px; }
 }
 :is(#extensionsSection,#worldRules,#worldChunky,#worldHeap,#propertyPanel) { scroll-margin-top:80px; }
-.server-mark img,.dash-world-icon img { display:block; width:100%; height:100%; object-fit:contain; image-rendering:pixelated; border-radius:8px; }
+.server-mark img { display:block; width:100%; height:100%; object-fit:contain; image-rendering:pixelated; border-radius:8px; }
 
 #scheduleEditor legend { margin-bottom:4px; color:var(--muted); font-size:13px; }
 #scheduleEditor .card-head { margin-bottom:0; }

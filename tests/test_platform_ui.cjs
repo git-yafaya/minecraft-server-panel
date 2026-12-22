@@ -172,13 +172,10 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
   Object.assign(data.game,{managed:false,processActive:false,startFailure:'启动脚本仍在等待输入',lastInactiveAt:Date.now()});
   ctx.window.drawDashboard(data,[]);
   assert.equal(byId('overviewName').textContent,'Minecraft');
-  assert.equal(byId('dashboardStopped').hidden,false);
-  assert.match(byId('dashboardStopped').textContent,/^启动失败，停于 今天 \d\d:\d\d$/);
   assert.equal(byId('dashboardLogTitle').textContent,'上次运行的日志');
   data.game.performance = {tps:12,mspt:60}; Object.assign(data.game,{online:true,processActive:true,startFailure:''});
   ctx.window.drawDashboard(data,[]);
-  assert.deepEqual(cards.map(c => c.querySelector('.metric-flag').textContent),['','过低','过高','']);
-  assert.equal(byId('dashboardStopped').hidden,true);
+  assert.deepEqual(cards.map(c => c.querySelector('.metric-flag').textContent),['','明显卡顿','过高','']);
 });
 
 test('玩家名单在人数不变时也会刷新停服、开服中和未响应提示', () => {
@@ -1087,10 +1084,10 @@ test('新建三步保留选择，校验目录和端口，逐项显示下载进�
   work = byId('retryCreate').onclick(); await flush();
   streams[2].send({id:'job3',status:'done',stage:'config',dir:'/games/我的服务器'}); await work;
   assert.deepEqual(completed,['/games/我的服务器']);
-  // 重新载入后由停服状态的概览承担引导：只提示一次，把焦点给概览里的「开服」，不再打开向导。
+  // 重新载入后只提示一次，把焦点给页头的「开服」，不再打开向导。
   byId('createDialog').close();
   let focused = 0;
-  byId('overviewStart').focus = () => { focused++; };
+  byId('[data-power="start-server"]').focus = () => { focused++; };
   ctx.window.history = {state:{createdDir:completed[0]},replaceState(value) { this.state = value; }};
   ctx.pageInstance = completed[0]; ctx.window.focusCreatedServer();
   assert.equal(byId('createDialog').open,false); assert.equal(ctx.window.history.state,null);

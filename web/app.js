@@ -420,7 +420,6 @@ function paintWorldControls() {
   if (!connected || !panelData) {
     for (const button of powerButtons) button.disabled = true;
     paintControlHint(null);
-    paintOverviewStart();
     return;
   }
   const {game, world} = panelData;
@@ -434,7 +433,6 @@ function paintWorldControls() {
     button.title = !start && external ? '服务端由其他控制台运行，请在原控制台停服' : '';
   }
   paintControlHint(game);
-  paintOverviewStart();
   const stopping = world.busy && /停服/.test(world.progress);
   const starting = !stopping && (game.state === 'starting' || world.busy && /开服|启动|载入/.test(world.progress));
   const label = stopping ? '停服中' : starting ? '开服中' : game.online ? '运行中' : game.processActive ? '服务端未响应' : '已停服';
@@ -468,14 +466,6 @@ function paintControlHint(game) {
   box.dataset.tone = failure ? 'danger' : 'warn';
   byId('controlHintLink').hidden = !failure;
 }
-// 停服时概览正文里也放一个开服按钮，和页头的按钮做同一件事。
-function paintOverviewStart() {
-  const start = document.querySelector('[data-power="start-server"]'), button = byId('overviewStart');
-  const game = panelData?.game;
-  button.hidden = !connected || !game || game.processActive || start.hidden;
-  button.disabled = start.disabled;
-}
-byId('overviewStart').onclick = () => document.querySelector('[data-power="start-server"]').click();
 async function submitWorld(body, button, feedback, perform = postAction) {
   if (pendingWorld || !connected || button.matches(':disabled') || body.current !== panelData?.world.name) return false;
   const posting = submit(body, button, feedback, '处理中……', perform);

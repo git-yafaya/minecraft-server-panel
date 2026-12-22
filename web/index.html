@@ -151,21 +151,14 @@
     </div>
 <section class="dashboard" data-views="overview" data-run="running" aria-label="服务端概览">
   <div class="dash-hero">
-    <div class="dash-world-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 0 8 9 5 9-5V8M12 13v8"/></svg>
+    <h2 id="overviewName">—</h2>
+    <div class="dash-meta">
+      <span id="dashboardSoftware" class="dash-software">—</span>
+      <span id="dashboardUptime" hidden></span>
+      <span id="overviewWorldItem">存档 <span id="overviewWorld">—</span></span>
+      <span id="dashboardPack" hidden></span>
+      <span id="dashboardSchedule" hidden><a href="#schedules"></a></span>
     </div>
-    <div class="dash-identity">
-      <h2 id="overviewName">—</h2>
-      <div class="dash-meta">
-        <span id="dashboardSoftware" class="dash-software">—</span>
-        <span id="overviewWorldItem"><span id="overviewKind">存档</span> <span id="overviewWorld">—</span></span>
-        <span id="dashboardPack" hidden></span>
-        <span id="dashboardUptime" title="本次运行时长" hidden></span>
-        <span id="dashboardStopped" hidden></span>
-        <span id="dashboardSchedule" hidden><a href="#schedules"></a></span>
-      </div>
-    </div>
-    <button type="button" id="overviewStart" class="primary" hidden>开服</button>
   </div>
   <div class="dash-metrics">
     <div class="dash-metric" data-metric="players" data-capability="players">
@@ -174,12 +167,12 @@
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟在线玩家人数"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
     <div class="dash-metric" data-metric="tps">
-      <h3 title="每秒实际执行的游戏刻数，满值为 20">TPS<span class="metric-flag"></span></h3>
+      <h3 title="TPS 是游戏每秒推进的次数，满值 20，越接近 20 越流畅">流畅度<span class="metric-flag"></span></h3>
       <div class="metric-value"><strong id="gameTps">—</strong><small></small></div>
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟 TPS"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
     <div class="dash-metric" data-metric="mspt">
-      <h3 title="每个游戏刻平均用时，低于 50 毫秒才不会卡顿">每刻耗时<span class="metric-flag"></span></h3>
+      <h3 title="MSPT 是游戏每推进一次用的时间，不超过 50 毫秒就不会卡">每刻耗时<span class="metric-flag"></span></h3>
       <div class="metric-value"><strong id="tickTime">—</strong><small></small></div>
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟每刻耗时"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
