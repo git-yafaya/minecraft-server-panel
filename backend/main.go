@@ -368,10 +368,13 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 		if e != nil {
 			return 0, "", e
 		}
-		if !p.claim() {
-			return 0, "", errors.New("正在执行存档操作，请稍后发送指令")
+		// 备份大存档时也要能踢人封人。只有会停服或改动自动存盘的指令才需要等。
+		if p.lifecycleCommand(cmd) {
+			if !p.claim() {
+				return 0, "", invalid("正在备份或开停服，这条指令会打断它，请稍后再发")
+			}
+			defer p.release()
 		}
-		defer p.release()
 		return 200, "已发送 /" + cmd, p.sendConsoleCommand(cmd)
 	}
 }

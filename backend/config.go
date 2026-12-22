@@ -12,6 +12,7 @@ import (
 	"strings"
 )
 
+var errPanelBusy = errors.New("已有服务端操作正在执行")
 var errFilesRunning = errors.New("请先停服再修改文件")
 
 // 写文件与启服共用操作槽。调用方持有槽后再核对实时会话、世界锁和端口。
@@ -221,11 +222,13 @@ func (p *panel) serveConfig(w http.ResponseWriter, r *http.Request) bool {
 		if !ok {
 			return true
 		}
-		if !p.claim() {
-			panelError(w, 409, "已有服务端操作正在执行")
-			return true
+		if path == "/api/config/properties" {
+			if !p.claim() {
+				panelError(w, 409, errPanelBusy.Error())
+				return true
+			}
+			defer p.release()
 		}
-		defer p.release()
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		panelError(w, 405, "不支持的配置请求")
@@ -243,7 +246,7 @@ func (p *panel) serveConfig(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if err != nil {
 		status := checkInput(err)
-		if errors.Is(err, errConfigChanged) {
+		if errors.Is(err, errConfigChanged) || errors.Is(err, errPanelBusy) {
 			status = http.StatusConflict
 		}
 		panelError(w, status, err.Error())

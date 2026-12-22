@@ -310,3 +310,34 @@ func TestConfigBedrockExistingProperties(t *testing.T) {
 		t.Fatal("自定义程序获得了 Minecraft 默认键")
 	}
 }
+
+func TestModerationWorksWhileBackupIsRunning(t *testing.T) {
+	p, g, root := configFixture(t)
+	if !p.claim() {
+		t.Fatal("无法占用操作槽")
+	}
+	defer p.release()
+	ban := object{"list": "banned-players", "action": "add", "target": "Alex", "running": false, "revision": configRevision(nil)}
+	if _, err := p.configLists(t.Context(), root, ban); !errors.Is(err, errPanelBusy) {
+		t.Fatal("停服改文件仍须排队", err)
+	}
+	g.online = true
+	g.onSend = func(command string) error {
+		if command == "ban Alex" {
+			return os.WriteFile(filepath.Join(p.game, "banned-players.json"), []byte(`[{"name":"Alex"}]`), 0600)
+		}
+		return nil
+	}
+	ban["running"] = true
+	_, err := p.configLists(t.Context(), root, ban)
+	must(t, err)
+	for command, allowed := range map[string]bool{"kick Alex": true, "say hi": true, "stop": false, "minecraft:save-on": false, "execute as @p run stop": false} {
+		_, _, err := p.action(t.Context(), object{"action": "command", "command": command})
+		if (err == nil) != allowed {
+			t.Error(command, err)
+		}
+	}
+	if len(g.sent) != 3 {
+		t.Fatal(g.sent)
+	}
+}

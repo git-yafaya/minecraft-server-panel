@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -26,6 +27,20 @@ type managedPanel struct {
 	handler http.Handler
 	stop    context.CancelFunc
 	workers sync.WaitGroup
+	// 正在处理的网页请求。只在持有管理锁时增加，关闭或更换入口前须归零。
+	requests atomic.Int32
+}
+
+const requestDrainLimit = 5 * time.Second
+
+// 调用方持有管理写锁，此时不会再有新请求进来。
+func (s *managedPanel) drainRequests() error {
+	for end := time.Now().Add(requestDrainLimit); s.requests.Load() > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			return invalid("还有操作没有处理完，请稍后再试")
+		}
+	}
+	return nil
 }
 
 func (s *managedPanel) start(ctx context.Context) {
@@ -129,7 +144,7 @@ func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedP
 func (m *instanceManager) releaseIdle() {
 	for dir, s := range m.sessions {
 		_, upcoming := s.schedules.active()
-		if dir == m.active || upcoming {
+		if dir == m.active || upcoming || s.requests.Load() > 0 {
 			continue
 		}
 		running, err := s.control.Session()
@@ -169,6 +184,9 @@ func (m *instanceManager) activate(profile instanceProfile, edited bool) error {
 		}
 		if running {
 			return invalid("停服后可更换启动入口，期间仍可切换服务端")
+		}
+		if err = s.drainRequests(); err != nil {
+			return err
 		}
 	}
 	if fresh {
@@ -458,35 +476,48 @@ func (m *instanceManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.instanceRequest(w, r)
 		return
 	}
+	if serveAsset(w, r) {
+		return
+	}
+	if s := m.requestTarget(w, r); s != nil {
+		defer s.requests.Add(-1)
+		s.handler.ServeHTTP(w, r)
+	}
+}
+
+// 只在选定实例时持锁。保存规则、上传模组可能要几十秒，一直占着锁会让切换和后台清理排队，连带所有页面都卡住。
+func (m *instanceManager) requestTarget(w http.ResponseWriter, r *http.Request) *managedPanel {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	s := m.sessions[m.active]
 	if r.Method == http.MethodGet && r.URL.Path == "/api/binding" {
-		ok := m.provision == nil || m.provision.snapshot().Status != "running"
-		for _, session := range m.sessions {
-			if session.hasWork() {
-				ok = false
-				break
-			}
-		}
-		b := object{"pid": os.Getpid(), "canQuit": ok, "game": m.active}
-		if s != nil {
-			b["database"], b["backups"], b["gamePort"] = s.database, s.backupDir, s.runtimeGamePort()
-		}
-		panelJSON(w, 200, b)
-		return
-	}
-	if serveAsset(w, r) {
-		return
+		m.binding(w, s)
+		return nil
 	}
 	if !m.matches(w, r, r.Method == http.MethodPost) {
-		return
+		return nil
 	}
 	if s == nil {
 		panelError(w, 409, "请先选择并确认服务端")
-		return
+		return nil
 	}
-	s.handler.ServeHTTP(w, r)
+	s.requests.Add(1)
+	return s
+}
+
+func (m *instanceManager) binding(w http.ResponseWriter, s *managedPanel) {
+	ok := m.provision == nil || m.provision.snapshot().Status != "running"
+	for _, session := range m.sessions {
+		if session.hasWork() {
+			ok = false
+			break
+		}
+	}
+	b := object{"pid": os.Getpid(), "canQuit": ok, "game": m.active}
+	if s != nil {
+		b["database"], b["backups"], b["gamePort"] = s.database, s.backupDir, s.runtimeGamePort()
+	}
+	panelJSON(w, 200, b)
 }
 
 func serveInstances(port int, initial, db, backups, config string, openPage bool) error {

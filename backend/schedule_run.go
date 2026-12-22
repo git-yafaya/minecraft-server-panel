@@ -13,7 +13,32 @@ type scheduleResult struct {
 	Message string    `json:"message"`
 }
 
-var errScheduledCommandOffline = errors.New("服务端已停服，本次指令已跳过")
+// 到点时已经无事可做，不算失败。
+type scheduleSkip string
+
+func (s scheduleSkip) Error() string { return string(s) }
+
+const errScheduledCommandOffline scheduleSkip = "服务端已停服，本次指令已跳过"
+
+// 服主已经手动停服或开服时，定时任务不该留下一条红色的失败记录。
+func (p *panel) scheduleNoop(action string) error {
+	live, err := p.control.Session()
+	switch {
+	case err != nil:
+		return err
+	case action == "start" && live:
+		return scheduleSkip("服务端已在运行，无需再开服")
+	case action == "stop" && !live:
+		return scheduleSkip("服务端已停服，无需再停服")
+	case action == "restart" && !live:
+		return scheduleSkip("服务端已停服，本次没有重启")
+	case action == "command" && !live:
+		return errScheduledCommandOffline
+	}
+	return nil
+}
+
+const scheduleBusyLimit = 10 * time.Minute
 
 func finishedSchedule(status, message string) scheduleResult {
 	return scheduleResult{Status: status, At: time.Now(), Message: message}
@@ -27,6 +52,7 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 	}
 	name := settings["name"]
 	var emptyUntil, busyUntil time.Time
+	busyReason := "面板正忙"
 	var folder, pid string
 	var observation emptyObservation
 	var sawUnknown, sawOccupied, sawEmpty bool
@@ -59,7 +85,7 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			return finishedSchedule("skipped", reason)
 		}
 		if !busyUntil.IsZero() && !now.Before(busyUntil) {
-			return finishedSchedule("skipped", "面板正忙")
+			return finishedSchedule("skipped", busyReason)
 		}
 		if s.Action == "command" {
 			live, e := p.control.Session()
@@ -90,11 +116,12 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			stopped := !validPID(holder)
 			if stopped && !p.busy() {
 				// 停服也算空服：备份直接做停服备份，重启和停服已无事可做。
-				switch s.Action {
-				case "restart":
-					return finishedSchedule("skipped", "服务端已停服，本次没有重启")
-				case "stop":
-					return finishedSchedule("skipped", "服务端已停服，无需再停服")
+				if s.Action == "restart" || s.Action == "stop" {
+					if e = p.scheduleNoop(s.Action); errors.As(e, new(scheduleSkip)) {
+						return finishedSchedule("skipped", e.Error())
+					} else if e != nil {
+						return failed(e)
+					}
 				}
 				pid, observation = "", emptyObservation{}
 			} else if pid != "" && holder != pid {
@@ -140,15 +167,23 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			if errors.Is(e, context.Canceled) {
 				return finishedSchedule("skipped", "等待中的计划已取消")
 			}
-			if errors.Is(e, errScheduledCommandOffline) {
+			if errors.As(e, new(scheduleSkip)) {
 				return finishedSchedule("skipped", e.Error())
+			}
+			// 重启和备份常定在同一时刻。重启一放手，备份就会撞上还在加载的服务端，等它开好再做。
+			if errors.Is(e, errServerSettling) {
+				busyReason = "服务端一直在开服或停服"
+				if busyUntil.IsZero() {
+					busyUntil = now.Add(scheduleBusyLimit)
+				}
+				break
 			}
 			if e != nil {
 				return failed(e)
 			}
 			return finishedSchedule("success", message)
 		case busyUntil.IsZero():
-			busyUntil = now.Add(10 * time.Minute)
+			busyUntil = now.Add(scheduleBusyLimit)
 		}
 		select {
 		case <-ctx.Done():
@@ -163,14 +198,8 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 	if err := p.currentWorld(name); err != nil {
 		return "", err
 	}
-	if s.Action == "command" {
-		live, err := p.control.Session()
-		if err != nil {
-			return "", err
-		}
-		if !live {
-			return "", errScheduledCommandOffline
-		}
+	if err := p.scheduleNoop(s.Action); err != nil {
+		return "", err
 	}
 	if s.Action == "backup" {
 		if err := p.checkAction("backup-world"); err != nil {

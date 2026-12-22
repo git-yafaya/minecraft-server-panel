@@ -120,6 +120,7 @@ func TestScheduleExecutorClock(t *testing.T) {
 		name, action, wait, status, message string
 		online, claimed, failLaunch         bool
 		starting                            bool
+		readyAt                             time.Duration
 		players                             int
 		elapsed, releaseAt                  time.Duration
 	}{
@@ -130,6 +131,11 @@ func TestScheduleExecutorClock(t *testing.T) {
 		{name: "busy recovers", action: "start", claimed: true, releaseAt: 3*time.Minute + time.Second, elapsed: 3*time.Minute + 2*time.Second, status: "success", message: "已启动"},
 		{name: "busy timeout", action: "start", claimed: true, elapsed: 10 * time.Minute, status: "skipped", message: "面板正忙"},
 		{name: "offline command ignores lock", action: "command", claimed: true, wait: "30m", status: "skipped", message: "已停服"},
+		{name: "start while running", action: "start", online: true, status: "skipped", message: "已在运行"},
+		{name: "stop while stopped", action: "stop", status: "skipped", message: "无需再停服"},
+		{name: "restart while stopped", action: "restart", status: "skipped", message: "没有重启"},
+		{name: "backup waits for restart to finish loading", action: "backup", starting: true, readyAt: 3*time.Minute - time.Second, elapsed: 3 * time.Minute, status: "success", message: "备份"},
+		{name: "backup gives up on endless loading", action: "backup", starting: true, elapsed: 10 * time.Minute, status: "skipped", message: "一直在开服或停服"},
 		{name: "occupied half hour", action: "stop", online: true, players: 1, wait: "30m", elapsed: 30 * time.Minute, status: "skipped", message: "一直有玩家在线"},
 		{name: "occupied two hours", action: "restart", online: true, players: 3, wait: "2h", elapsed: 2 * time.Hour, status: "skipped", message: "一直有玩家在线"},
 		{name: "wait to next trigger", action: "backup", online: true, players: 2, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "一直有玩家在线"},
@@ -147,6 +153,10 @@ func TestScheduleExecutorClock(t *testing.T) {
 				g.online, g.players = tc.online, tc.players
 				if tc.starting {
 					p.control = startingFixture{g}
+				}
+				if tc.readyAt != 0 {
+					g.onSend = replyTo(p, map[string]string{"save-all flush": "Saved the game"})
+					time.AfterFunc(tc.readyAt, func() { g.mu.Lock(); g.online = true; g.mu.Unlock() })
 				}
 				if tc.failLaunch {
 					g.failLaunches = 1

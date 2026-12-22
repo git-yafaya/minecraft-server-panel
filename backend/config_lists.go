@@ -169,6 +169,7 @@ func offlineListEntry(ctx context.Context, root *os.Root, list, target, reason, 
 	return row, nil
 }
 
+// 运行中只向游戏发指令，备份或开服期间也能封人；停服时直接改文件，才需要占用操作槽。
 func (p *panel) configLists(ctx context.Context, root *os.Root, body object) (object, error) {
 	if body == nil {
 		all := object{}
@@ -257,6 +258,10 @@ func (p *panel) configLists(ctx context.Context, root *os.Root, body object) (ob
 			return nil, err
 		}
 	} else {
+		if !p.claim() {
+			return nil, errPanelBusy
+		}
+		defer p.release()
 		if err = p.requireStoppedForFiles(); err != nil {
 			return nil, err
 		}

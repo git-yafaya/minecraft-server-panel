@@ -36,20 +36,7 @@ type pendingMetric struct {
 
 // 手动或计划命令可能刚写入 stdin，游戏还未处理。按发出顺序核销完整回执。
 func metricCommandName(raw string) string {
-	fields := strings.Fields(raw)
-	for len(fields) > 0 {
-		if _, name, ok := strings.Cut(fields[0], ":"); ok {
-			fields[0] = name
-		}
-		if fields[0] != "execute" {
-			break
-		}
-		i := slices.Index(fields[1:], "run")
-		if i < 0 {
-			return ""
-		}
-		fields = fields[i+2:]
-	}
+	fields := executedCommand(raw)
 	if len(fields) == 0 {
 		return ""
 	}
@@ -66,6 +53,33 @@ func metricCommandName(raw string) string {
 		}
 	}
 	return ""
+}
+
+func (p *panel) lifecycleCommand(raw string) bool {
+	if g, ok := p.control.(*localGame); ok && raw == g.stopCommand {
+		return true
+	}
+	fields := executedCommand(raw)
+	return len(fields) > 0 && slices.Contains([]string{"stop", "restart", "end", "shutdown", "save-off", "save-on"}, fields[0])
+}
+
+// 去掉命名空间和「execute … run」前缀，得到真正执行的指令。
+func executedCommand(raw string) []string {
+	fields := strings.Fields(raw)
+	for len(fields) > 0 {
+		if _, name, ok := strings.Cut(fields[0], ":"); ok {
+			fields[0] = name
+		}
+		if fields[0] != "execute" {
+			break
+		}
+		i := slices.Index(fields[1:], "run")
+		if i < 0 {
+			return nil
+		}
+		fields = fields[i+2:]
+	}
+	return fields
 }
 
 func (c *collectionLog) setProcess(started int64) {

@@ -113,6 +113,9 @@ func (m *instanceManager) remove(name string) error {
 	if err := s.requireOffline(); err != nil {
 		return err
 	}
+	if err := s.drainRequests(); err != nil {
+		return err
+	}
 	// 停止调度后再查一次，避免计划任务恰好在确认期间开服。
 	s.stopCollection()
 	removed := false
