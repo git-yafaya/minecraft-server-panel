@@ -180,14 +180,9 @@ func (s *crashStopIntent) sent(cmd string, g *localGame) {
 	}
 }
 
-func (s crashStopIntent) conditionalExit(code int, err error, output []byte, cp logCodePage) bool {
-	if s.conditionalAt.IsZero() || time.Since(s.conditionalAt) > stopLimit {
-		return false
-	}
-	if code == 0 && err == nil {
-		return true
-	}
-	return stopEchoed(output, cp, false)
+// 条件停服可能因为有人进服而没有执行，只有看到游戏的停服回执才算数。
+func (s crashStopIntent) conditionalExit(output []byte, cp logCodePage) bool {
+	return !s.conditionalAt.IsZero() && time.Since(s.conditionalAt) <= stopLimit && stopEchoed(output, cp, false)
 }
 
 // 游戏执行 stop 时的回执。游戏内管理员发出的会写成「[名字: Stopping the server]」，崩溃收尾只有「Stopping server」。
@@ -224,7 +219,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 	if r == nil {
 		return nil
 	}
-	if stop.direct || stop.conditionalExit(code, exitErr, r.output, consoleCodePage) {
+	if stop.direct || stop.conditionalExit(r.output, consoleCodePage) {
 		r.intentional = true
 		return r.clearAlert()
 	}
@@ -234,7 +229,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 		if err != nil {
 			log.Printf("读取空服停服回执：%v", err)
 		}
-		if stop.conditionalExit(code, exitErr, gameLog, fileCodePage) {
+		if stop.conditionalExit(gameLog, fileCodePage) {
 			r.intentional = true
 			return r.clearAlert()
 		}

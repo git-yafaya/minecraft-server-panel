@@ -294,15 +294,29 @@ type autosavePause struct {
 // 复制期间区块文件必须不动。服主自己关掉的自动存盘不去打开。
 type autosaveHold struct {
 	p          *panel
+	leftover   bool
 	alreadyOff bool
 	once       sync.Once
 }
 
 func (p *panel) autosavePath() string { return filepath.Join(p.game, ".mc-panel", autosavePauseFile) }
 
+func (p *panel) pausedAutosave() (autosavePause, error) {
+	var paused autosavePause
+	raw, err := regularData(p.autosavePath(), 4096)
+	if err == nil {
+		err = json.Unmarshal(raw, &paused)
+	}
+	return paused, err
+}
+
 // 先留下记录再关闭自动存盘，面板中途退出后还能补开。
 func (p *panel) pauseAutosave() (*autosaveHold, error) {
-	raw, err := json.Marshal(autosavePause{p.control.Status().StartedAt})
+	current := autosavePause{p.control.Status().StartedAt}
+	previous, err := p.pausedAutosave()
+	// 上次备份还没来得及补开，这时的「已关闭」是面板造成的，不是服主的选择。
+	leftover := err == nil && previous == current
+	raw, err := json.Marshal(current)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +326,7 @@ func (p *panel) pauseAutosave() (*autosaveHold, error) {
 	if err = atomicWrite(p.autosavePath(), raw); err != nil {
 		return nil, err
 	}
-	hold := &autosaveHold{p: p}
+	hold := &autosaveHold{p: p, leftover: leftover}
 	if err = p.control.Send("save-off"); err != nil {
 		hold.release()
 		return nil, err
@@ -321,7 +335,7 @@ func (p *panel) pauseAutosave() (*autosaveHold, error) {
 }
 
 func (h *autosaveHold) observe(line string) {
-	h.alreadyOff = h.alreadyOff || serverSaid(strings.TrimSuffix(line, "."), "Saving is already turned off")
+	h.alreadyOff = h.alreadyOff || !h.leftover && serverSaid(strings.TrimSuffix(line, "."), "Saving is already turned off")
 }
 
 func (h *autosaveHold) release() {
@@ -340,7 +354,7 @@ func (h *autosaveHold) release() {
 
 // 面板在备份途中退出或当时发不出指令时，由后台采样补上「save-on」。游戏重开后自动存盘本来就是开的。
 func (p *panel) recoverAutosave() error {
-	raw, err := regularData(p.autosavePath(), 4096)
+	paused, err := p.pausedAutosave()
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -351,10 +365,6 @@ func (p *panel) recoverAutosave() error {
 		return nil
 	}
 	defer p.release()
-	var paused autosavePause
-	if err = json.Unmarshal(raw, &paused); err != nil {
-		return err
-	}
 	live, err := p.control.Session()
 	if err != nil {
 		return err

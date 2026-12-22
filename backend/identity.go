@@ -59,7 +59,7 @@ func (p *panel) serverProperties() (map[string]string, error) {
 		return nil, err
 	}
 	props := map[string]string{}
-	for _, key := range []string{"motd", "server-name", "tick-distance", "level-name", "view-distance", "simulation-distance", "server-port", "server-ip", "enable-status", "online-mode"} {
+	for _, key := range []string{"motd", "server-name", "tick-distance", "level-name", "level-seed", "view-distance", "simulation-distance", "server-port", "server-ip", "enable-status", "online-mode"} {
 		if value, ok := doc.values[key]; ok {
 			props[key] = value
 		}

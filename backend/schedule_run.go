@@ -21,11 +21,8 @@ func (s scheduleSkip) Error() string { return string(s) }
 const errScheduledCommandOffline scheduleSkip = "服务端已停服，本次指令已跳过"
 
 // 服主已经手动停服或开服时，定时任务不该留下一条红色的失败记录。
-func (p *panel) scheduleNoop(action string) error {
-	live, err := p.control.Session()
+func scheduleNoop(action string, live bool) error {
 	switch {
-	case err != nil:
-		return err
 	case action == "start" && live:
 		return scheduleSkip("服务端已在运行，无需再开服")
 	case action == "stop" && !live:
@@ -113,21 +110,25 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			if e != nil {
 				return failed(e)
 			}
-			stopped := !validPID(holder)
-			if stopped && !p.busy() {
+			stopped := !validPID(holder) && !p.busy()
+			if stopped {
+				live, e := p.control.Session()
+				if e != nil {
+					return failed(e)
+				}
+				// 进程已在、还没占用存档，说明正在加载，等它开好再判断人数。
+				stopped = !live
+			}
+			if stopped {
 				// 停服也算空服：备份直接做停服备份，重启和停服已无事可做。
-				if s.Action == "restart" || s.Action == "stop" {
-					if e = p.scheduleNoop(s.Action); errors.As(e, new(scheduleSkip)) {
-						return finishedSchedule("skipped", e.Error())
-					} else if e != nil {
-						return failed(e)
-					}
+				if e := scheduleNoop(s.Action, false); e != nil {
+					return finishedSchedule("skipped", e.Error())
 				}
 				pid, observation = "", emptyObservation{}
 			} else if pid != "" && holder != pid {
 				return finishedSchedule("skipped", "游戏进程已切换，原空服任务已跳过")
 			}
-			ready = validPID(holder) || stopped && !p.busy()
+			ready = validPID(holder) || stopped
 			if ready && !stopped {
 				if pid == "" {
 					// 先从此进程的日志末端观察，避免旧会话的进服广播影响倒计时。
@@ -198,7 +199,11 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 	if err := p.currentWorld(name); err != nil {
 		return "", err
 	}
-	if err := p.scheduleNoop(s.Action); err != nil {
+	live, err := p.control.Session()
+	if err != nil {
+		return "", err
+	}
+	if err = scheduleNoop(s.Action, live); err != nil {
 		return "", err
 	}
 	if s.Action == "backup" {
@@ -255,7 +260,7 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 		}
 		return fmt.Sprintf("已按顺序发送 %d 条指令", len(s.Commands)), nil
 	}
-	err := p.power(name, s.Action+"-server")
+	err = p.power(name, s.Action+"-server")
 	return p.getProgress(), err
 }
 

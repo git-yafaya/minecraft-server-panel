@@ -73,6 +73,17 @@ func TestOnlineBackupKeepsOwnersAutosaveChoice(t *testing.T) {
 	}
 }
 
+func TestBackupReopensAutosaveLeftOffByInterruptedBackup(t *testing.T) {
+	p, g := testPanel(t)
+	g.online = true
+	put(t, p.autosavePath(), `{"StartedAt":0}`)
+	g.onSend = replyTo(p, map[string]string{"save-off": "Saving is already turned off", "save-all flush": "Saved the game"})
+	must(t, p.backup("world"))
+	if !slices.Equal(g.sent, []string{"save-off", "save-all flush", "save-on"}) || exists(p.autosavePath()) {
+		t.Fatal(g.sent)
+	}
+}
+
 func TestAutosaveComesBackAfterFailureOrPanelExit(t *testing.T) {
 	p, g := testPanel(t)
 	g.online = true

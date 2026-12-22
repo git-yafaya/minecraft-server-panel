@@ -603,14 +603,11 @@ func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (
 		return e
 	}
 	offline := pid == ""
-	previousSeed := ""
-	if seed != "" {
-		props, err := p.serverProperties()
-		if err != nil {
-			return err
-		}
-		previousSeed = props["level-seed"]
+	props, e := p.serverProperties()
+	if e != nil {
+		return e
 	}
+	previousSeed := props["level-seed"]
 	targetName := time.Now().Format("world_20060102_150405")
 	target := filepath.Join(p.game, targetName)
 	for _, dim := range worldDimensions {
@@ -652,11 +649,7 @@ func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (
 				return err
 			}
 			if switched {
-				restore := map[string]string{"level-name": name}
-				if seed != "" {
-					restore["level-seed"] = previousSeed
-				}
-				if err := p.properties(restore); err != nil {
+				if err := p.properties(map[string]string{"level-name": name, "level-seed": previousSeed}); err != nil {
 					return err
 				}
 			}
@@ -673,11 +666,8 @@ func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (
 			result = wrap("新档未就绪，已重新载入原存档", result)
 		}
 	}()
-	next := map[string]string{"level-name": targetName}
-	if seed != "" {
-		next["level-seed"] = seed
-	}
-	if e = p.properties(next); e != nil {
+	// 种子留空也要写入，否则会沿用上次的种子，生成同一张地图。
+	if e = p.properties(map[string]string{"level-name": targetName, "level-seed": seed}); e != nil {
 		return e
 	}
 	switched = true

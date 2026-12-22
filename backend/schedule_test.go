@@ -119,7 +119,7 @@ func TestScheduleExecutorClock(t *testing.T) {
 	for _, tc := range []struct {
 		name, action, wait, status, message string
 		online, claimed, failLaunch         bool
-		starting                            bool
+		starting, loading                   bool
 		readyAt                             time.Duration
 		players                             int
 		elapsed, releaseAt                  time.Duration
@@ -144,6 +144,8 @@ func TestScheduleExecutorClock(t *testing.T) {
 		{name: "stopped empty backup waits for busy panel", action: "backup", wait: "30m", claimed: true, releaseAt: 3*time.Minute - time.Second, elapsed: 3 * time.Minute, status: "success", message: "备份"},
 		{name: "stopped empty restart is not needed", action: "restart", wait: "2h", status: "skipped", message: "已停服"},
 		{name: "stopped empty stop is not needed", action: "stop", wait: "24h", status: "skipped", message: "无需再停服"},
+		{name: "loading server is not a stopped one for restart", action: "restart", loading: true, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "无法确认在线人数"},
+		{name: "loading server is not a stopped one for stop", action: "stop", loading: true, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "无法确认在线人数"},
 		{name: "occupied one day", action: "backup", online: true, players: 1, wait: "24h", elapsed: 24 * time.Hour, status: "skipped", message: "一直有玩家在线"},
 		{name: "conditional stop", action: "stop", online: true, wait: "30m", elapsed: time.Minute, status: "success", message: "空服停服完成"},
 	} {
@@ -153,6 +155,9 @@ func TestScheduleExecutorClock(t *testing.T) {
 				g.online, g.players = tc.online, tc.players
 				if tc.starting {
 					p.control = startingFixture{g}
+				}
+				if tc.loading {
+					p.control = loadingFixture{g}
 				}
 				if tc.readyAt != 0 {
 					g.onSend = replyTo(p, map[string]string{"save-all flush": "Saved the game"})
@@ -198,6 +203,11 @@ func (s startingFixture) Holder(folder string) (string, error) {
 	}
 	return "", nil
 }
+
+// 进程刚启动，还没占用存档。
+type loadingFixture struct{ *fixtureGame }
+
+func (loadingFixture) Session() (bool, error) { return true, nil }
 
 func TestScheduleCommandOrderAndGameThreadCheck(t *testing.T) {
 	p, g := testPanel(t)

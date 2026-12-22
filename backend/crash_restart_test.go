@@ -65,6 +65,8 @@ func TestCrashRestartExitReasons(t *testing.T) {
 		{"控制台命名空间停服", "minecraft:stop", ready, 0, false, false},
 		{"空服维护及仅空服计划", emptyStopCommand, ready + stopped, 9, true, false},
 		{"空服条件未满足随即崩溃", emptyStopCommand, ready + "[12:00:04] [Server thread/INFO]: <Alex> Stopping the server\n", 9, false, true},
+		{"空服条件未满足，之后崩溃以退出码零结束", emptyStopCommand, ready + crashed, 0, true, true},
+		{"空服停服没有回执也没有报告", emptyStopCommand, ready, 0, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, g := restartFixture(t)

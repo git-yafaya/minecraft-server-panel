@@ -325,6 +325,25 @@ func TestNewWorldWhileStoppedKeepsSeedAndRollsBackWithoutStarting(t *testing.T) 
 	}
 }
 
+func TestNewWorldWithBlankSeedDropsPreviousSeed(t *testing.T) {
+	p, g := testPanel(t)
+	must(t, p.properties(map[string]string{"level-seed": "12345"}))
+	launched := ""
+	g.onLaunch = func(string) error {
+		launched = read(t, filepath.Join(p.game, "server.properties"))
+		return errors.New("到此为止")
+	}
+	if e := p.newWorld("world", func(string) error { return nil }); e == nil {
+		t.Fatal("启动失败应报错")
+	}
+	if !strings.Contains(launched, "level-seed=\n") {
+		t.Fatal("留空种子时沿用了旧种子", launched)
+	}
+	if props := read(t, filepath.Join(p.game, "server.properties")); !strings.Contains(props, "level-seed=12345") {
+		t.Fatal("失败后须恢复原种子", props)
+	}
+}
+
 func TestSaveStartupOnlyWritesFilesWithoutLaunching(t *testing.T) {
 	p, g := testPanel(t)
 	ctx := context.Background()
