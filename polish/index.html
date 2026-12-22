@@ -639,6 +639,7 @@ function bindSampleSlider(button, select, minimum = 0) {
   --line:color-mix(in oklab,var(--bg),var(--ink) 14%);
   --terminal:color-mix(in oklab,var(--bg),var(--ink) 2%);
   --terminal-ink:var(--ink);
+  --shadow:0 8px 24px color-mix(in oklab,black 45%,transparent);
 }
 /* 键盘焦点用中性细环；只能由脚本聚焦的标题和区域（tabindex=-1）不画环。 */
 :focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
@@ -970,7 +971,7 @@ dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
 .dash-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 0; margin-inline-start:-18px; clip-path:inset(-4px -4px -4px 14px); color:var(--muted); font-size:13px; }
 .dash-meta span { overflow-wrap:anywhere; }
 .dash-meta>span { position:relative; margin-inline-start:18px; }
-.dash-meta>span::before { content:"·"; position:absolute; inset-inline-start:-11px; color:var(--faint); }
+.dash-meta>span::before { content:"·" / ""; position:absolute; inset-inline-start:-11px; color:var(--faint); }
 .dash-meta a { color:inherit; }
 .dash-meta a:hover { color:var(--accent); }
 /* 四个读数放在同一条面板里，靠细分隔线区分，不再四张卡片并排。 */
@@ -1419,11 +1420,11 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .player-row>span,.world-switch>span { display:grid; gap:2px; min-width:0; }
 .player-row small { color:var(--muted); font-size:12px; font-weight:400; }
 .player-row .row { flex:none; }
-.player-dialog .world-switch { padding-block:8px; }
+.player-dialog .world-switch { padding-block:8px; color:var(--ink); font-size:14px; }
 .player-dialog .world-switch+.player-row,.player-row+.player-row { border-top:1px solid var(--line); }
 #playerOpLevel { width:132px; }
 .player-banned { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; color:var(--danger); font-size:14px; }
-.player-discipline { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
+.player-discipline { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; margin-top:4px; }
 .player-discipline label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
 .ban-length { display:grid; gap:4px; min-width:0; }
 .ban-length>input { width:100%; }
