@@ -50,6 +50,7 @@ func openHistory(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS player_samples(at INTEGER,name TEXT,ms INTEGER,route TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS crash_restart(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS backup_policy(id INTEGER PRIMARY KEY CHECK(id=1), keep INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS scheduled_tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS collection_lines(file TEXT,offset INTEGER,sentAt INTEGER,command TEXT,digest BLOB,PRIMARY KEY(file,offset));
  CREATE TABLE IF NOT EXISTS entry_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, settings TEXT);
@@ -222,6 +223,9 @@ func (p *panel) collect(ctx context.Context) {
 	var cursor logCursor
 	index := map[string]logSignature{}
 	for {
+		if e := p.recoverAutosave(); e != nil {
+			log.Printf("恢复自动存盘：%v", e)
+		}
 		m := p.measure()
 		now := time.Now()
 		next, files := cursor, index

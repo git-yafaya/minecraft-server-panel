@@ -176,7 +176,11 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 		if err := p.checkAction("backup-world"); err != nil {
 			return "", err
 		}
-		err := p.backupWorld(name, pid)
+		reason := "scheduled"
+		if pid != "" {
+			reason = "empty"
+		}
+		err := p.backupWorld(name, pid, reason)
 		return p.getProgress(), err
 	}
 	if pid != "" {

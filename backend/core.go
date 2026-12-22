@@ -262,6 +262,7 @@ func (p *panel) background(world string, work func() error) error {
 	}()
 	return nil
 }
+
 // 从末尾开始跟读一份日志，等游戏的回执。
 type logFollower struct {
 	path  string
@@ -347,7 +348,7 @@ func completeLines(f *os.File, visit func(string)) error {
 func serverSaid(line, message string) bool {
 	entry, ok := splitConsoleLine(stripGameFormatting(line))
 	return ok && entry.level == "INFO" && (entry.thread == "" || entry.thread == "Server thread") &&
-		entry.from("MinecraftServer") && entry.message == message
+		(entry.from("MinecraftServer") || entry.from("dedicated.DedicatedServer")) && entry.message == message
 }
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func sameDir(path string, was os.FileInfo) bool {

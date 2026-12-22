@@ -245,6 +245,9 @@ func (p *panel) state(q url.Values) (object, error) {
 	if includeBackups {
 		if compat.Capabilities.Worlds {
 			v, _ := p.pointsList()
+			if keep, err := p.backupKeep(); v != nil && err == nil {
+				v["keep"] = keep
+			}
 			state["backups"] = v
 		}
 		state["emptyBackup"] = p.backupPlan.snapshot()
@@ -347,6 +350,9 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 		return queue("已开始备份当前存档", func() error { return p.backup(name) })
 	case "delete-backup":
 		return 200, "备份已删除", p.deleteBackup(str(b["point"]))
+	case "set-backup-keep":
+		message, e := p.setBackupKeep(b["keep"])
+		return 200, message, e
 	case "restore-world":
 		id := str(b["point"])
 		if _, e := p.pointPath(id); e != nil {

@@ -101,6 +101,8 @@ func TestEmptyBackupWaitsAndRecoversFromLastMomentLogin(t *testing.T) {
 		case strings.HasPrefix(cmd, "data get storage "):
 			marker := strings.TrimPrefix(cmd, "data get storage ")
 			return addLine(p.logPath(), strings.Replace(savedLine, "Saved the game", "Storage "+marker+" has the following contents: {}", 1))
+		case cmd == "save-off" || cmd == "save-on":
+			return nil
 		default:
 			return errors.New("unexpected command: " + cmd)
 		}
@@ -126,7 +128,7 @@ func TestEmptyBackupWaitsAndRecoversFromLastMomentLogin(t *testing.T) {
 	if plan.snapshot()["phase"] != "done" || attempts != 2 || len(points) != 1 || points[0]["reason"] != "empty" || !g.Status().Online || g.launches != 0 {
 		t.Fatal(plan.snapshot(), points, attempts, g.sent)
 	}
-	if e = p.backupWorld("world", "999"); e == nil {
+	if e = p.backupWorld("world", "999", "empty"); e == nil {
 		t.Fatal("backed up a different process")
 	}
 	ctx2, stop := context.WithCancel(context.Background())

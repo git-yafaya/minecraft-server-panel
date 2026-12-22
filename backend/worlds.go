@@ -207,7 +207,7 @@ func (p *panel) saveRules(body object) error {
 		}
 		saved := false
 		e = waitFor(45*time.Second, "未确认全部规则生效并落盘", func() (bool, error) {
-			err := f.lines(func(l string) { saved = saved || serverSaid(l, "Saved the game") })
+			err := f.lines(func(l string) { saved = saved || worldSaved(l) })
 			return saved && maps.Equal(p.readWorld(name, since).Rules, expected), err
 		})
 	}
@@ -682,7 +682,7 @@ func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (
 	e = waitFor(90*time.Second, "尚未确认新档规则和落盘，已保留旧档", func() (bool, error) {
 		e := f.lines(func(line string) {
 			rule = rule || serverSaid(line, "Gamerule keepInventory is now set to: true")
-			saved = saved || serverSaid(line, "Saved the game")
+			saved = saved || worldSaved(line)
 		})
 		return rule && saved && exists(filepath.Join(target, "level.dat")), e
 	})

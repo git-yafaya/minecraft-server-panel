@@ -364,15 +364,15 @@ func TestBackupRestoreAndFailedLaunch(t *testing.T) {
 	points, e := p.pointsList()
 	must(t, e)
 	id := str(points["points"].([]object)[0]["id"])
-	if len(g.sent) != 1 || g.sent[0] != "save-all flush" {
+	if !slices.Equal(g.sent, []string{"save-off", "save-all flush", "save-on"}) || exists(p.autosavePath()) {
 		t.Fatal(g.sent)
 	}
 	put(t, player, "later")
-	if e = p.restore("world", id, false); e == nil || len(g.sent) != 1 {
+	if e = p.restore("world", id, false); e == nil || len(g.sent) != 3 {
 		t.Fatal("stale confirmation")
 	}
 	if runtime.GOOS == "windows" {
-		if e := p.restore("world", id, true); e == nil || !g.online || len(g.sent) != 1 {
+		if e := p.restore("world", id, true); e == nil || !g.online || len(g.sent) != 3 {
 			t.Fatal("不支持的恢复必须在停服前拒绝", e)
 		}
 		return

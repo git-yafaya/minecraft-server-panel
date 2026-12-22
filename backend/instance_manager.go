@@ -32,6 +32,7 @@ func (s *managedPanel) start(ctx context.Context) {
 	ctx, s.stop = context.WithCancel(ctx)
 	s.handler = s.instanceHandler(ctx)
 	s.schedules.workers.Go(func() { s.scheduleLoop(ctx) })
+	s.workers.Go(func() { s.cleanStages(time.Now()) })
 	s.workers.Go(func() { s.collect(ctx) })
 	s.workers.Go(func() { s.watchCrashRestarts(ctx) })
 }
