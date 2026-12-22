@@ -91,9 +91,11 @@ function dashboardUptime(seconds) {
     byId('dashboardPack').hidden = !pack;
     const running = game.online || game.processActive;
     const uptime = running && Number.isFinite(game.uptimeSeconds) && game.uptimeSeconds >= 0;
-    byId('dashboardUptime').hidden = !uptime;
-    setText('dashboardUptime', uptime ? '已运行 ' + dashboardUptime(game.uptimeSeconds) : '');
     const stopped = !game.processActive && game.state !== 'starting';
+    const since = uptime ? '已运行 ' + dashboardUptime(game.uptimeSeconds) :
+      stopped && Number.isFinite(game.stoppedAt) ? '停于' + panelTimeLabel(game.stoppedAt) : '';
+    byId('dashboardUptime').hidden = !since;
+    setText('dashboardUptime', since);
     const run = stopped ? 'stopped' : game.online ? 'running' : 'starting';
     const board = byId('overviewName').closest?.('.dashboard');
     if (board && board.dataset.run !== run) board.dataset.run = run;

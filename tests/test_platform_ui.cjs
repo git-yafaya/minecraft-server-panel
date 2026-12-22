@@ -173,6 +173,10 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
   ctx.window.drawDashboard(data,[]);
   assert.equal(byId('overviewName').textContent,'Minecraft');
   assert.equal(byId('dashboardLogTitle').textContent,'上次运行的日志');
+  data.game.stoppedAt = Date.now();
+  ctx.window.drawDashboard(data,[]);
+  assert.match(byId('dashboardUptime').textContent,/^停于今天 \d\d:\d\d$/);
+  assert.equal(byId('dashboardUptime').hidden,false);
   data.game.performance = {tps:12,mspt:60}; Object.assign(data.game,{online:true,processActive:true,startFailure:''});
   ctx.window.drawDashboard(data,[]);
   assert.deepEqual(cards.map(c => c.querySelector('.metric-flag').textContent),['','明显卡顿','过高','']);
@@ -215,7 +219,7 @@ test('诊断图不把停服占位当读数，少量样本按实际首尾绘制�
   const paint = samples => {
     ctx.readings = samples; run('trendData = {samples:readings,interval:15,start:0,end:3600000}; drawTrend()');
   };
-  for (const [samples,message] of [[[],'这段时间服务端没有运行，没有性能记录。'],[[{at:1000,tps:null}],'这段时间没有 TPS 读数。']]) {
+  for (const [samples,message] of [[[],'这段时间服务端没有运行，没有性能记录。'],[[{at:1000,tps:null}],'这段时间没有流畅度读数。']]) {
     paint(samples);
     assert.equal(byId('trendEmpty').textContent,message);
     assert.equal(byId('trendPlot').hidden,true);

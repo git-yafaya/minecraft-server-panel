@@ -40,7 +40,7 @@ function syncNetworkWarnings(parent, events, render, title) {
 function makeNetworkSeries(box, key, selectTime) {
   const latency = key === 'ms', label = latency ? '玩家延迟' : '服务端 TPS';
   const section = make('div', undefined, 'drop-series ' + key), head = make('div', undefined, 'drop-series-head'), value = make('span');
-  const missing = make('p', latency ? '这次连接没有延迟读数' : '这个时段没有 TPS 读数', 'drop-missing');
+  const missing = make('p', latency ? '这次连接没有延迟读数' : '这个时段没有流畅度读数', 'drop-missing');
   const graph = make('div', undefined, 'drop-graph'), axis = make('div', undefined, 'drop-y');
   const max = make('span'), plot = monitorSvg('svg', {viewBox:'0 0 300 42', preserveAspectRatio:'none', role:'img'});
   const trace = monitorSvg('path', {class:'drop-line'}), cursor = monitorSvg('line', {y1:0, y2:42, class:'drop-cursor'});
@@ -266,7 +266,7 @@ const trendCursor = monitorSvg('line', {class:'trend-cursor'});
 const trendDot = monitorSvg('circle', {class:'trend-dot', r:4});
 chart.append(trendAxes, trendTrace, trendCaution, trendDanger, trendCursor, trendDot);
 let trendPlotKey, trendScale;
-const trendNouns = {tps:' TPS 读数', mspt:'每刻耗时读数', rssMiB:'内存读数'};
+const trendNouns = {tps:'流畅度读数', mspt:'每刻耗时读数', rssMiB:'内存读数'};
 
 // 读数只显示在图的右上角一处；键盘焦点落在覆盖整张图的滑杆上，左右键移动读数。
 function updateTrendSelection() {
