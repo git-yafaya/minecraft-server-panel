@@ -151,6 +151,9 @@ func (p *panel) state(q url.Values) (object, error) {
 	}
 	availability := g.availability(active)
 	game := object{"managed": managed, "online": g.Online, "state": availability, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
+	if active && managed && p.stopStalled.Load() {
+		game["stopStalled"] = true
+	}
 	if g.StartedAt > 0 {
 		game["startedAt"] = g.StartedAt * 1000
 		game["uptimeSeconds"] = max(int64(0), time.Now().Unix()-g.StartedAt)

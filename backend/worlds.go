@@ -229,15 +229,23 @@ const emptyStopCommand = "execute unless entity @a run stop"
 // 大型整合包存盘可能要几分钟。等得太短会让重启停在停服，恢复也会半途而废。
 const stopLimit = 10 * time.Minute
 
+// 超过这么久还没停下来，页面才给出强制结束。
+const stopPatience = 30 * time.Second
+
 func (p *panel) waitStopped(check func() (bool, error)) error {
 	began := time.Now()
+	p.stopStalled.Store(false)
 	return waitFor(stopLimit, "服务端 10 分钟内没有停下来，请到控制台查看日志，也可以强制结束", func() (bool, error) {
 		done, err := check()
 		if !done && err == nil && p.closing.Load() {
 			return false, errors.New("面板已退出，服务端会自行停服，之后的操作没有执行")
 		}
-		if waited := time.Since(began); !done && err == nil && waited >= 30*time.Second {
+		if waited := time.Since(began); !done && err == nil && waited >= stopPatience {
+			p.stopStalled.Store(true)
 			p.setProgress(fmt.Sprintf("正在停服，服务端还没停下来，已等 %d 秒", int(waited.Seconds())))
+		}
+		if done {
+			p.stopStalled.Store(false)
 		}
 		return done, err
 	})
@@ -254,6 +262,7 @@ func (p *panel) forceStop() error {
 	if err := game.Kill(); err != nil {
 		return err
 	}
+	p.stopStalled.Store(false)
 	if !p.busy() {
 		p.setProgress("服务端已强制结束")
 	}
@@ -320,6 +329,7 @@ func (p *panel) launchWorld(folder string) error {
 }
 
 func (p *panel) launchWorldAttempt(folder string) (func() error, error) {
+	p.stopStalled.Store(false)
 	p.clearCrashRestartWait()
 	if err := p.resetCrashStreak(); err != nil {
 		return nil, err
@@ -443,6 +453,7 @@ func (p *panel) performPower(name, action string, automatic bool) error {
 		}
 	}
 	p.setProgress("正在开服")
+	p.stopStalled.Store(false)
 	p.startFailure.Store(nil)
 	if err = p.control.Launch(p.game); err != nil {
 		reason := err.Error()

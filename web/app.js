@@ -417,6 +417,9 @@ function paintWorldControls() {
     diagnose.disabled = !canSample;
     if (trendData && !trendData.profiles?.length) drawEmptyProfileHint(diagnose.hidden);
   }
+  // 停服迟迟停不下来才出现，平时不占位置也不会误点。
+  const stalled = Boolean(connected && panelData?.game.stopStalled);
+  forceStop.hidden = !stalled && !forceStop.hasAttribute('aria-busy');
   if (!connected || !panelData) {
     for (const button of powerButtons) button.disabled = true;
     paintControlHint(null);
@@ -427,7 +430,7 @@ function paintWorldControls() {
   const external = game.processActive && !managed(game);
   for (const button of powerButtons) {
     const start = button.dataset.power === 'start-server';
-    button.hidden = waiting || (start ? game.processActive : !game.processActive);
+    button.hidden = waiting || stalled && world.busy || (start ? game.processActive : !game.processActive);
     const ready = start ? !game.processActive : managed(game) && (button.dataset.power === 'stop-server' || game.online);
     button.disabled = Boolean(pendingWorld || world.busy || !ready);
     button.title = !start && external ? '服务端由其他控制台运行，请在原控制台停服' : '';
@@ -502,7 +505,7 @@ byId('exportJoinCheck').onclick = async event => {
   } catch (error) { notice(error.message || '导出失败，请再试一次', true); }
   finally { button.disabled = false; }
 };
-const powerButtons = byId('powerActions').querySelectorAll('button');
+const powerButtons = byId('powerActions').querySelectorAll('button[data-power]'), forceStop = byId('forceStop');
 byId('powerActions').onclick = async event => {
   const button = event.target.closest('button[data-power]');
   if (!button || button.disabled || pendingWorld) return;
@@ -519,6 +522,17 @@ byId('powerActions').onclick = async event => {
   const body = {action,current};
   if (action === 'start-server' && window.startWithJava && registry?.canManageJava && profile?.edition === 'java') await window.startWithJava(body, button);
   else await submitWorld(body, button);
+};
+forceStop.onclick = async () => {
+  const current = panelData.world.name, custom = profile?.edition === 'custom';
+  if (!await confirmAction(custom ? '强制结束程序？' : '强制结束服务端？', '服务端可能还在存盘，再等几分钟往往就好了。强制结束后：', '强制结束', {danger:true, items:[
+    ...(custom ? [] : ['上次存盘之后的进度会丢失', '正在写入的区块有可能损坏，最坏要用备份恢复']),
+    panelData.world.busy ? '刚才点的如果是重启或恢复，会接着做完' : '服务端会保持停服'
+  ]})) return;
+  if (!panelData.game.stopStalled) { notice('服务端已经停下来了，不用强制结束'); return; }
+  await submit({action:'force-stop-server',current}, forceStop, null, '正在结束……');
+  actionRevision++;
+  refreshState();
 };
 async function sendConsoleCommand(text, button) {
   if (!connected || !panelData?.game.online || !managed(panelData.game) || button.disabled) return false;

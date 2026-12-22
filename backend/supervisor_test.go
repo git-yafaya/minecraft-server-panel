@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -89,6 +91,30 @@ func TestClosingPanelStopsWaitingForStuckServer(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("退出面板仍在等停服")
 	}
+}
+
+// 正常停服不出现强制结束；等久了才标记，停下后随即撤掉。
+func TestSlowStopIsFlaggedOnlyWhileWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &panel{}
+		var stopped atomic.Bool
+		done := make(chan error, 1)
+		go func() { done <- p.waitStopped(func() (bool, error) { return stopped.Load(), nil }) }()
+		time.Sleep(stopPatience - 2*time.Second)
+		synctest.Wait()
+		if p.stopStalled.Load() {
+			t.Fatal("刚开始等就提示强制结束")
+		}
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		if !p.stopStalled.Load() || !strings.Contains(p.getProgress(), "还没停下来") {
+			t.Fatal("等久了没有标记", p.getProgress())
+		}
+		stopped.Store(true)
+		if err := <-done; err != nil || p.stopStalled.Load() {
+			t.Fatal("停下后仍标记为卡住", err)
+		}
+	})
 }
 
 func TestConsoleLogSurvivesWriteFailures(t *testing.T) {
