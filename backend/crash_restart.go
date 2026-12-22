@@ -34,6 +34,9 @@ func recordManagedExit(path, id string, at time.Time, run *crashRun, code int, s
 		// 采集日志不可用时，保留刚发出的空服停机意图。
 		normal = true
 	}
+	if run != nil && run.crashed {
+		normal = false
+	}
 	event := managedExit{LaunchID: id, At: at.UnixMilli(), Normal: normal}
 	if run != nil {
 		event.ReportID = run.reportID

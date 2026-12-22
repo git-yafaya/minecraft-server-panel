@@ -47,6 +47,8 @@ func fixtureExit(t *testing.T, p *panel, id string, now time.Time, code int, sto
 func TestCrashRestartExitReasons(t *testing.T) {
 	const ready = "[12:00:00] [Server thread/INFO]: Done (1.0s)! For help, type \"help\"\n"
 	const stopped = "[12:00:04] [Server thread/INFO]: Stopping the server\n"
+	const stoppedByPlayer = "[12:00:04] [Server thread/INFO]: [Alex: Stopping the server]\n"
+	const crashed = "[12:00:04] [Server thread/ERROR]: Encountered an unexpected exception\n[12:00:04] [Server thread/INFO]: Stopping server\n"
 	for _, c := range []struct {
 		name, command, output string
 		code                  int
@@ -57,6 +59,8 @@ func TestCrashRestartExitReasons(t *testing.T) {
 		{"运行中崩溃生成报告", "", ready, 5, true, true},
 		{"游戏内正常停服", "", ready + stopped, 0, false, false},
 		{"提前退出码零且有原生报告", "", "", 0, true, false},
+		{"原版游戏线程崩溃后以退出码零结束", "", ready + crashed, 0, true, true},
+		{"运行中写过报告后由玩家停服", "", ready + stoppedByPlayer, 0, true, false},
 		{"面板停服或普通计划重启", "stop", ready, 9, true, false},
 		{"控制台命名空间停服", "minecraft:stop", ready, 0, false, false},
 		{"空服维护及仅空服计划", emptyStopCommand, ready + stopped, 9, true, false},
