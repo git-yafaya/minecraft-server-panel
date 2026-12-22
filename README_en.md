@@ -26,12 +26,12 @@ The panel interface is in Simplified Chinese.
 - **Add an existing server**: Select the server's root folder and confirm the start file, type and version the panel detects. Switch between servers from the sidebar.
 - **Start and supervise**: Start, stop and restart from the page header. Crashed servers restart automatically; after repeated crashes the panel keeps the server stopped and links to the crash report.
 - **Console**: View live logs, filter by level or search for keywords. After sending a command, press the up and down arrow keys to recall recent commands on the page.
-- **Diagnostics**: Track TPS, average tick time and memory charts, review lag history, and read crash reports with likely causes and suggested fixes.
-- **Players**: Check online players, join and leave history and disconnect reasons. Manage the whitelist, OP and ban lists.
-- **Backups**: Back up the world while the server is running or stopped. Select a backup and confirm the restore. The panel backs up the current world before replacing it.
-- **Schedules**: Start, stop, restart, back up or run commands on a schedule. Every task except starting can wait until no players are online.
+- **Diagnostics**: Track smoothness (TPS), time per tick and memory charts, review lag history, and read crash reports with likely causes and suggested fixes.
+- **Players**: Check online players, join and leave history and disconnect reasons. Manage the whitelist, OPs and bans, including bans that expire.
+- **Backups**: Back up the world while the server is running or stopped. Select a backup and confirm the restore. The panel backs up the current world before replacing it. You can limit how many automatic backups to keep.
+- **Scheduled tasks**: Start, stop, restart, back up or run commands on a schedule. Every task except starting can wait until no players are online.
 - **Mods and plugins**: Check Modrinth for compatible updates. Stop the server to upload, enable, disable, remove or update mods and plugins.
-- **Server properties**: Edit `server.properties` and startup memory in grouped forms.
+- **World**: Edit game rules, `server.properties` and startup memory, or start a new world with an optional seed.
 
 <img src="docs/images/new-server.png" width="49%" alt="New server wizard"> <img src="docs/images/console.png" width="49%" alt="Console">
 
@@ -75,7 +75,7 @@ The panel runs at `http://127.0.0.1:8765` and only accepts connections from the 
 | `MC_PANEL_PORT` | Panel port when starting with a launcher such as `启动面板.command`. Default: `8765`. |
 | `MC_PANEL_HOME` | Panel data folder. Defaults: `~/Library/Application Support/MC Server Panel` on macOS, `%LOCALAPPDATA%\MC Server Panel` on Windows and `~/.config/mc-panel` on Linux. |
 
-Each server's `.mc-panel/` folder holds its profile and, by default, its world backups. The panel data folder stores schedules, history and per-server Java selections.
+Each server's `.mc-panel/` folder holds its profile and, by default, its world backups. The panel data folder stores scheduled tasks, history and per-server Java selections.
 
 ## More
 
