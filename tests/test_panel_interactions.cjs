@@ -462,7 +462,7 @@ async function checkAddons() {
     get('confirmCancel').click(); await wait(40); get('addonCheck').click(); await wait(50);
     require(rows.textContent.includes('有新版本 1.1') && visible(get('addonUpdateAll')) && get('addonUpdateText').textContent.includes('2 个'),'显示更新');
     rows.querySelector('input').click(); await wait(40);
-    require(get('addonDisabled').textContent === '2' && rows.textContent.includes('.disabled'),'禁用后核对文件名');
+    require(get('addonDisabled').textContent === '2' && rows.querySelector('[data-file="fixture.jar.disabled"]'),'禁用后按新文件名刷新行');
     testStep('上传同名文件并取消替换');
     const transfer = new DataTransfer(); transfer.items.add(new File(['PK'],'fixture.jar'));
     get('addonDrop').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer})); await wait(40);

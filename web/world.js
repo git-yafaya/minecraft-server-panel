@@ -352,11 +352,13 @@ async function saveWorld(restart) {
   if (button.disabled) return;
   savingWorld = true;
   setText('worldDraftStatus', '正在保存……');
-  paintWorldDraft();
   const startedAt = game.startedAt;
   let ok = false;
   try {
-    ok = await submitWorld({current:panelData.world.name}, button, byId('worldDraftStatus'), () => applyWorldPlan(plan, snapshot));
+    // 先交给 submitWorld 核对按钮再重绘：重绘会因 savingWorld 禁用保存按钮，提前重绘会让提交被当成无效点击。
+    const saving = submitWorld({current:panelData.world.name}, button, byId('worldDraftStatus'), () => applyWorldPlan(plan, snapshot));
+    paintWorldDraft();
+    ok = await saving;
   } finally {
     savingWorld = false;
     if (ok && !restart && game.processActive && restartCount) worldRestartPending = {startedAt, count:restartCount};
