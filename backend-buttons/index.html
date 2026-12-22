@@ -2397,7 +2397,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
   <section class="card ops-card" aria-labelledby="recoveryTitle">
     <div class="card-head"><h2 id="recoveryTitle">备份记录</h2><small id="backupCount" class="ops-count"></small></div>
     <div class="ops-auto" id="backupAuto" hidden><span id="backupAutoText"></span><a id="backupAutoLink" href="#schedules"></a>
-      <div class="backup-keep" id="backupKeepRow" hidden><label for="backupKeep">自动备份保留</label><mc-select id="backupKeep" aria-label="自动备份保留几份"><option value="0">全部</option><option value="5">最近 5 份</option><option value="10">最近 10 份</option><option value="20">最近 20 份</option><option value="50">最近 50 份</option></mc-select><small>手动备份不会被清理</small></div></div>
+      <div class="backup-keep" id="backupKeepRow" hidden><label for="backupKeep">自动备份保留</label><mc-select id="backupKeep" aria-label="自动备份保留几份"><option value="0">全部</option><option value="5">最近 5 份</option><option value="10">最近 10 份</option><option value="20">最近 20 份</option><option value="50">最近 50 份</option></mc-select><small>只清理「定时」和「空服时」的备份</small></div></div>
     <p id="recoveryStatus" class="ops-empty-text" role="status"></p>
     <ul id="backupList" class="ops-list backup-list" aria-labelledby="recoveryTitle"></ul>
     <p id="restoreHint" class="hint" hidden></p>
@@ -2699,7 +2699,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
   </form></dialog>
 <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
   <form method="dialog" id="confirmForm">
-    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p><ul id="confirmItems" aria-label="待更新文件" tabindex="0" hidden></ul>
+    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p><ul id="confirmItems" aria-labelledby="confirmMessage" tabindex="0" hidden></ul>
     <label id="confirmMatchLabel" hidden><span></span><input id="confirmMatch" type="text" autocomplete="off" spellcheck="false"></label>
     <div class="world-actions confirm-actions"><button type="button" id="confirmCancel" autofocus>取消</button>
       <button type="submit" id="confirmAccept" value="accept"></button></div>
@@ -4293,7 +4293,7 @@ forceStop.onclick = async () => {
   const current = panelData.world.name, custom = profile?.edition === 'custom';
   if (!await confirmAction(custom ? '强制结束程序？' : '强制结束服务端？', '服务端可能还在存盘，再等几分钟往往就好了。强制结束后：', '强制结束', {danger:true, items:[
     ...(custom ? [] : ['上次存盘之后的进度会丢失', '正在写入的区块有可能损坏，最坏要用备份恢复']),
-    panelData.world.busy ? '如果刚才点的是重启，会接着开服' : '服务端会保持停服'
+    panelData.world.busy ? '刚才点的如果是重启或恢复，会接着做完' : '服务端会保持停服'
   ]})) return;
   if (!panelData.game.stopStalled) { notice('服务端已经停下来了，不用强制结束'); return; }
   await submit({action:'force-stop-server',current}, forceStop, null, '正在结束……');
