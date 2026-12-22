@@ -1807,7 +1807,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .ops-auto { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; margin:4px 0 8px; padding:10px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:13px; }
 .ops-auto a { font-weight:500; white-space:nowrap; }
 .backup-keep { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; flex-basis:100%; }
-.backup-keep mc-select { width:auto; min-width:120px; }
+.backup-keep mc-select { width:auto; min-width:136px; }
 .backup-keep small { font-size:12px; }
 .backup-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:4px 16px; padding:12px 0; }
 .backup-row+.backup-row { border-top:1px solid var(--line); }
@@ -9187,11 +9187,12 @@ function paintBackupBook() {
   return pending.length > 0;
 }
 
-// 还没有自动备份时不出现。
+// 还没有自动备份时不出现。确认和保存期间不重画，免得把刚选的值改回去。
+let savingBackupKeep = false;
 function paintBackupKeep(scheduled) {
   const keep = backupSnapshot?.keep, select = byId('backupKeep'), row = byId('backupKeepRow');
   row.hidden = !Number.isInteger(keep) || !scheduled && !keep && !automaticBackups(backupSnapshot.points,backupWorldName).length;
-  if (row.hidden || select.hasAttribute('aria-busy')) return;
+  if (row.hidden || savingBackupKeep) return;
   const value = String(keep);
   if (!Array.from(select.options).some(option => option.value === value)) select.add(new Option('最近 ' + value + ' 份',value));
   if (select.value !== value) select.value = value;
@@ -9282,11 +9283,11 @@ if (typeof document !== 'undefined') (() => {
   }
   byId('backupKeep').addEventListener('change',async () => {
     const select = byId('backupKeep'), keep = Number(select.value), extra = automaticBackups(backupSnapshot?.points,backupWorldName).length - keep;
-    select.setAttribute('aria-busy','true');
+    savingBackupKeep = true;
     try {
       // 换算成这次选择真正会删掉几份，再让人决定。
       if (keep && extra > 0 && !await confirmAction('只保留最近 ' + keep + ' 份自动备份？',
-        '下次自动备份完成后，会从磁盘上删除最早的 ' + (extra + 1) + ' 份自动备份，删除后无法找回。手动备份和恢复前自动备份不受影响。','保存',{danger:true})) return;
+        '下次自动备份完成后，会从磁盘上删除最早的 ' + (extra + 1) + ' 份自动备份，删除后无法找回。手动备份和恢复前自动备份不受影响。','只保留 ' + keep + ' 份',{danger:true})) return;
       const current = panelData.world.name, result = await postAction({action:'set-backup-keep',current,keep});
       // 下一次刷新前重画也要显示新值。
       if (panelData.world.name === current && panelData.backups) panelData.backups.keep = keep;
@@ -9294,7 +9295,7 @@ if (typeof document !== 'undefined') (() => {
       notice(result.message);
     } catch (error) { notice(error.message,true); }
     finally {
-      select.removeAttribute('aria-busy');
+      savingBackupKeep = false;
       if (panelData) drawBackupsPage(panelData);
     }
   });
