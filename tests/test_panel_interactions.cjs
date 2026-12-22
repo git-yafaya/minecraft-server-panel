@@ -592,6 +592,8 @@ test('浏览器检查失败和超时报告 DOM 中的最后阶段，未输出 DO
   assert.throws(() => assertBrowserResult('', last, Error('超时')), /最后阶段：首次重载.*超时[\s\S]*目录尚未载入/);
 });
 
+// 只防浏览器卡死，页面检查的时限由虚拟时间控制。Windows 机器忙时，首次启动 Chrome 就可能用掉二十多秒。
+const browserLimit = 60000;
 async function runBrowserTest(t, manager = false, addons = false, config = false) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(),'mc-panel-ui-test-'));
   t.after(()=>fs.rmSync(profile,{recursive:true,force:true}));
@@ -625,7 +627,7 @@ async function runBrowserTest(t, manager = false, addons = false, config = false
       (manager ? '?setup=1&dir=' + encodeURIComponent('/test/启动器建议') : '')];
   let dom;
   try {
-    ({stdout:dom} = await promisify(execFile)(chrome,args,{timeout:25000,maxBuffer:4*1024*1024}));
+    ({stdout:dom} = await promisify(execFile)(chrome,args,{timeout:browserLimit,maxBuffer:4*1024*1024}));
   } catch (error) {
     assertBrowserResult(error.stdout || '',last,error);
   }
