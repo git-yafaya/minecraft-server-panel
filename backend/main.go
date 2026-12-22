@@ -291,6 +291,8 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 			}
 		}
 		return queue("服务端操作已受理", func() error { return p.power(name, action) })
+	case "force-stop-server":
+		return 200, "服务端已强制结束，没来得及存盘的进度会丢失", p.forceStop()
 	case "schedule-empty-restart":
 		return 202, "已安排一次空服维护", p.schedule(ctx, name, &p.plan)
 	case "schedule-empty-backup":

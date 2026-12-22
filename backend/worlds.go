@@ -225,6 +225,38 @@ var errPlayersJoined = errors.New("玩家已进服，重新等待空服")
 
 const emptyStopCommand = "execute unless entity @a run stop"
 
+// 大型整合包存盘可能要几分钟。等得太短会让重启停在停服，恢复也会半途而废。
+const stopLimit = 10 * time.Minute
+
+func (p *panel) waitStopped(check func() (bool, error)) error {
+	began := time.Now()
+	return waitFor(stopLimit, "服务端 10 分钟内没有停下来，请到控制台查看日志，也可以强制结束", func() (bool, error) {
+		done, err := check()
+		if waited := time.Since(began); !done && err == nil && waited >= 30*time.Second {
+			p.setProgress(fmt.Sprintf("正在停服，服务端还没停下来，已等 %d 秒", int(waited.Seconds())))
+		}
+		return done, err
+	})
+}
+
+type forceStopper interface{ Kill() error }
+
+// 停服卡住时的最后手段，不排队等操作槽。正在等停服的重启会接着开服。
+func (p *panel) forceStop() error {
+	game, ok := p.control.(forceStopper)
+	if !ok {
+		return invalid("当前服务端不支持强制结束")
+	}
+	if err := game.Kill(); err != nil {
+		return err
+	}
+	if !p.busy() {
+		p.setProgress("服务端已强制结束")
+	}
+	p.forgetObserved()
+	return nil
+}
+
 func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 	before, e := requireFolder(folder)
 	if e != nil {
@@ -249,7 +281,7 @@ func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 	if e = p.control.Send(cmd); e != nil {
 		return e
 	}
-	e = waitFor(120*time.Second, "停服超时，请到控制台查看日志", func() (bool, error) {
+	e = p.waitStopped(func() (bool, error) {
 		live, e := p.control.Session()
 		if e != nil {
 			return false, e
@@ -351,7 +383,7 @@ func (p *panel) stopLaunchedWorld(id string) error {
 			return err
 		}
 	}
-	return waitFor(120*time.Second, "本次启动的游戏进程尚未退出", func() (bool, error) {
+	return p.waitStopped(func() (bool, error) {
 		live, err := p.control.Session()
 		return !live, err
 	})
@@ -389,7 +421,7 @@ func (p *panel) performPower(name, action string, automatic bool) error {
 		if err = p.control.Send(cmd); err != nil {
 			return err
 		}
-		err = waitFor(120*time.Second, "停服超时，请到控制台查看日志", func() (bool, error) { live, err := p.control.Session(); return !live, err })
+		err = p.waitStopped(func() (bool, error) { live, err := p.control.Session(); return !live, err })
 		if err != nil {
 			return err
 		}
@@ -491,6 +523,7 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 	p.setProgress("启动设置已保存，服务端已开服")
 	return nil
 }
+
 // saveStartupOnly 只写入启动内存和区块距离，不改变服务端的运行状态。
 func (p *panel) saveStartupOnly(name string, updates map[string]string, heap *heapConfig) error {
 	if !p.claim() {

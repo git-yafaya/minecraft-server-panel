@@ -181,7 +181,7 @@ func (s *crashStopIntent) sent(cmd string, g *localGame) {
 }
 
 func (s crashStopIntent) conditionalExit(code int, err error, output []byte, cp logCodePage) bool {
-	if s.conditionalAt.IsZero() || time.Since(s.conditionalAt) > 120*time.Second {
+	if s.conditionalAt.IsZero() || time.Since(s.conditionalAt) > stopLimit {
 		return false
 	}
 	if code == 0 && err == nil {

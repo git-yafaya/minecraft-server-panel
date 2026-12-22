@@ -30,7 +30,7 @@ type managedExit struct {
 func recordManagedExit(path, id string, at time.Time, run *crashRun, code int, stop crashStopIntent, exitErr error) error {
 	reportErr := run.finish(code, stop, exitErr)
 	normal := code == 0 || stop.direct || run != nil && run.intentional
-	if run == nil && !stop.conditionalAt.IsZero() && at.Sub(stop.conditionalAt) <= 120*time.Second {
+	if run == nil && !stop.conditionalAt.IsZero() && at.Sub(stop.conditionalAt) <= stopLimit {
 		// 采集日志不可用时，保留刚发出的空服停机意图。
 		normal = true
 	}

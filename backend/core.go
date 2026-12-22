@@ -231,14 +231,18 @@ func (p *panel) claim() bool {
 	}
 }
 func (p *panel) release() {
-	// 下一次页面刷新立刻看到刚结束的开停服或存档操作。
+	p.forgetObserved()
+	<-p.operation
+}
+
+// 下一次页面刷新立刻看到刚结束的开停服或存档操作。
+func (p *panel) forgetObserved() {
 	p.observed.mu.Lock()
 	p.observed.at = time.Time{}
 	p.observed.mu.Unlock()
 	p.rssMu.Lock()
 	p.rssAt = time.Time{}
 	p.rssMu.Unlock()
-	<-p.operation
 }
 func (p *panel) busy() bool { return len(p.operation) > 0 }
 func (p *panel) background(world string, work func() error) error {
