@@ -846,6 +846,9 @@ label.setting-row { cursor:pointer; }
 
 dialog { width:min(480px,calc(100vw - 32px)); padding:24px; border:1px solid var(--line); color:var(--ink); background:var(--surface); border-radius:12px; box-shadow:var(--shadow); max-height:calc(100dvh - 32px); }
 dialog::backdrop { background:var(--scrim); }
+/* 遮罩盖不到滚动条占位的那一条，让它跟着变暗，右侧才不会留一道亮边。 */
+html:has(dialog:modal) { background:color-mix(in oklab,var(--bg),var(--terminal) 35%); }
+html:has(dialog:modal) body { min-height:100vh; background:var(--bg); }
 dialog h2 { font-size:16px; }
 dialog p:not(:empty) { margin:12px 0; }
 dialog label,.instance-fields label { display:grid; gap:4px; font-size:13px; color:var(--muted); }
@@ -869,13 +872,13 @@ dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
 .setup-card:has(.setup-back:not([hidden]))>.server-mark { margin-top:24px; }
 .setup-recent { margin-bottom:24px; }
 .setup-recent h2 { margin-bottom:8px; color:var(--muted); font-size:12px; font-weight:500; }
-.setup-recent ul { display:grid; gap:4px; }
-.setup-recent li button { width:100%; justify-content:flex-start; gap:10px; min-height:48px; padding:6px 12px; text-align:left; }
+.setup-recent ul { display:grid; gap:8px; }
+.setup-recent li button { width:100%; justify-content:flex-start; gap:12px; min-height:52px; padding:8px 16px 8px 10px; border-radius:12px; text-align:left; }
 .setup-recent li button .instance-label small { font-size:12px; }
 .setup-recent li button>.ui-icon { color:var(--faint); }
 .setup-choices { display:grid; gap:8px; }
-.choice-card { width:100%; height:auto; justify-content:flex-start; align-items:flex-start; gap:12px; padding:14px 16px; text-align:left; white-space:normal; border-radius:12px; }
-.choice-card>.ui-icon { margin-top:2px; color:var(--accent); }
+.choice-card { width:100%; height:auto; justify-content:flex-start; align-items:center; gap:12px; padding:10px 16px 10px 10px; text-align:left; white-space:normal; border-radius:12px; }
+.choice-card>.ui-icon { box-sizing:border-box; flex:none; width:32px; height:32px; padding:8px; border-radius:8px; color:var(--accent); background:var(--accent-soft); }
 .choice-card>span { display:grid; gap:2px; }
 .choice-card strong { font-size:14px; }
 .choice-card small { color:var(--muted); font-weight:400; font-size:13px; }
@@ -1365,6 +1368,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 #accessMode { width:min(260px,100%); flex:none; }
 .roster-tools { display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; }
 .roster-filters { overflow-x:auto; scrollbar-width:none; }
+.roster-filters button { flex:none; }
 .roster-filters::-webkit-scrollbar { display:none; }
 .roster-search input { width:200px; }
 .roster-list { display:grid; margin-inline:-8px; }
@@ -1439,7 +1443,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 #playerStatusSection .drop-graph { margin-top:0; }
 
 #addPlayerDialog { width:min(520px,calc(100vw - 32px)); }
-#addPlayerDialog .card-head { margin:0; }
+#addPlayerDialog :is(.card-head,.confirm-actions) { margin:0; }
 #addPlayerAction { justify-self:start; max-width:100%; overflow-x:auto; }
 .player-suggestions { display:flex; flex-wrap:wrap; gap:6px; margin-top:-8px; }
 #addPlayerDialog .field-error:empty,#addPlayerDialog .world-note[hidden] { display:none; }
@@ -1835,6 +1839,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .entry-row code { grid-area:address; min-width:0; overflow-wrap:anywhere; user-select:all; font:13px/1.5 var(--mono); }
 .entry-copy { grid-area:copy; min-height:28px; padding:0 10px; font-size:12px; }
 .dashboard[data-run=stopped] .entry-reading { display:none; }
+.dashboard[data-run=stopped] .entry-row { grid-template-columns:minmax(96px,1fr) minmax(0,2fr) auto; grid-template-areas:"name address copy" "note note note"; }
 .entry-reading { grid-area:reading; justify-self:end; min-height:28px; padding:0 8px; font-size:12px; font-variant-numeric:tabular-nums; color:var(--muted); white-space:nowrap; }
 .entry-reading::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--line); }
 .entry-reading[data-state=up] { color:var(--ink); }
@@ -1875,6 +1880,7 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
   .ops-sub { margin-left:0; }
   .ops-at,.entry-grid { grid-template-columns:minmax(0,1fr); }
   .entry-row { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"name reading" "address copy" "note note"; gap:4px 8px; }
+  .dashboard[data-run=stopped] .entry-row { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"name name" "address copy" "note note"; }
   .ops-editor>form { padding:16px; }
   .backup-row { grid-template-columns:minmax(0,1fr) auto; }
   .backup-line { flex-wrap:wrap; gap:4px 8px; }
