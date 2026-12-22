@@ -345,10 +345,18 @@ func completeLines(f *os.File, visit func(string)) error {
 		visit(cp.decode(bytes.TrimRight(line, "\r\n")))
 	}
 }
-func serverSaid(line, message string) bool {
+func serverMessage(line string) (string, bool) {
 	entry, ok := splitConsoleLine(stripGameFormatting(line))
-	return ok && entry.level == "INFO" && (entry.thread == "" || entry.thread == "Server thread") &&
-		(entry.from("MinecraftServer") || entry.from("dedicated.DedicatedServer")) && entry.message == message
+	return entry.message, ok && entry.level == "INFO" && (entry.thread == "" || entry.thread == "Server thread") &&
+		(entry.from("MinecraftServer") || entry.from("dedicated.DedicatedServer"))
+}
+func serverSaid(line, message string) bool {
+	said, ok := serverMessage(line)
+	return ok && said == message
+}
+func serverSaidMatch(line string, pattern *regexp.Regexp) bool {
+	said, ok := serverMessage(line)
+	return ok && pattern.MatchString(said)
 }
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func sameDir(path string, was os.FileInfo) bool {

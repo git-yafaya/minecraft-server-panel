@@ -467,3 +467,26 @@ func TestRankGuardsAndAcknowledgement(t *testing.T) {
 		t.Fatal(remaining)
 	}
 }
+
+func TestNewWorldSurvivesRenamedGamerule(t *testing.T) {
+	for _, known := range []bool{true, false} {
+		p, g := testPanel(t)
+		g.online = true
+		g.onLaunch = func(string) error {
+			settings, err := p.settings()
+			must(t, err)
+			g.folder = filepath.Join(p.game, settings["name"])
+			put(t, filepath.Join(g.folder, "level.dat"), read(t, filepath.Join(p.game, "world", "level.dat")))
+			return nil
+		}
+		replies := map[string]string{"save-all flush": "Saved the game"}
+		if known {
+			replies["gamerule keep_inventory true"] = "Gamerule minecraft:keep_inventory is now set to: true"
+		}
+		g.onSend = replyTo(p, replies)
+		must(t, p.newWorld("world", func(path string) error { return os.Rename(path, path+"-retired") }))
+		if !g.online || strings.Contains(p.getProgress(), "没能确认") == known {
+			t.Fatal(known, p.getProgress())
+		}
+	}
+}

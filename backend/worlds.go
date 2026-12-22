@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -668,24 +669,7 @@ func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (
 		return e
 	}
 	p.setProgress("正在设置死亡不掉落并保存新档")
-	f, e := followLog(p.logPath())
-	if e != nil {
-		return e
-	}
-	defer f.Close()
-	for _, cmd := range []string{"gamerule keepInventory true", "save-all flush"} {
-		if e = p.control.Send(cmd); e != nil {
-			return e
-		}
-	}
-	rule, saved := false, false
-	e = waitFor(90*time.Second, "尚未确认新档规则和落盘，已保留旧档", func() (bool, error) {
-		e := f.lines(func(line string) {
-			rule = rule || serverSaid(line, "Gamerule keepInventory is now set to: true")
-			saved = saved || worldSaved(line)
-		})
-		return rule && saved && exists(filepath.Join(target, "level.dat")), e
-	})
+	kept, e := p.prepareNewWorld(target)
 	if e != nil {
 		return e
 	}
@@ -705,6 +689,47 @@ func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (
 	if e = p.retireWorldFolders(name, folders, retire); e != nil {
 		return wrap("新档已开启，旧档归档未完成", e)
 	}
-	p.setProgress("新档已开启，旧档位置：" + retiredLocation)
+	message := "新档已开启，旧档位置：" + retiredLocation
+	if !kept {
+		message += "。没能确认死亡不掉落已打开，可以在游戏规则里再开一次"
+	}
+	p.setProgress(message)
 	return nil
+}
+
+// 1.21.11 起游戏规则改用下划线命名，旧名会被拒绝。
+var keepInventoryNames = []string{"keepInventory", "keep_inventory"}
+var keepInventoryOn = regexp.MustCompile(`^Gamerule (?:minecraft:)?(?:keepInventory|keep_inventory) is now set to: true$`)
+
+// 落盘才算新档就绪。规则没设上只提醒，不为它丢掉已经生成好的世界。
+func (p *panel) prepareNewWorld(target string) (bool, error) {
+	f, e := followLog(p.logPath())
+	if e != nil {
+		return false, e
+	}
+	defer f.Close()
+	kept := false
+	for _, name := range keepInventoryNames {
+		for _, cmd := range []string{"gamerule " + name + " true", "save-all flush"} {
+			if e = p.control.Send(cmd); e != nil {
+				return false, e
+			}
+		}
+		saved := false
+		// 游戏按顺序执行，看到存盘回执时规则的回执必然已经出来。
+		e = waitFor(90*time.Second, "尚未确认新档已落盘，已保留旧档", func() (bool, error) {
+			e := f.lines(func(line string) {
+				if saved {
+					return
+				}
+				kept = kept || serverSaidMatch(line, keepInventoryOn)
+				saved = worldSaved(line)
+			})
+			return saved && exists(filepath.Join(target, "level.dat")), e
+		})
+		if e != nil || kept {
+			return kept, e
+		}
+	}
+	return kept, nil
 }
