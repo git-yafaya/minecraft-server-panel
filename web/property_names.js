@@ -4,7 +4,7 @@
 const javaPropertyNames = new Map([
   ['accepts-transfers','接受跨服转移'],
   ['admin-slot','允许 OP 在满员时加入'],
-  ['allow-flight','允许持续悬空'],
+  ['allow-flight','不踢出悬空的玩家'],
   ['allow-nether','允许进入下界'],
   ['allowed-connection-ids','允许的连接 ID'],
   ['announce-player-achievements','广播玩家成就'],

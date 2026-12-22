@@ -11,7 +11,6 @@
 .world-pair label { display: grid; align-content: start; gap: 6px; min-width: 0; color: var(--ink); font-size: 13px; }
 .world-pair input, .world-pair mc-select { width: 100%; min-width: 0; }
 .world-pair input { font-variant-numeric: tabular-nums; }
-.world-memory { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(80px, .6fr); }
 .chunky-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .world-switches { display: grid; }
 .world-switch, .extension-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 12px; }
@@ -39,14 +38,12 @@
 .world-guide p { margin: 8px 0; }
 .world-guide ul { padding-inline-start: 20px; }
 /* 世界页：一列从上到下按常用程度排列，整页一条保存栏。 */
-.world-view { max-width: 880px; }
 .world-current { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; }
 .world-current strong { font-size: 14px; font-weight: 600; }
 .world-timing { flex-shrink: 0; font-size: 12px; }
 .world-switch > span small, .property-note { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.5; }
 .world-switches .world-switch:first-child { padding-top: 4px; }
 #rules[disabled] .world-switch, #propertyFields[disabled] .world-switch { cursor: default; }
-.world-memory { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(88px, .5fr); }
 #heapHint:empty, #distanceHint[hidden] { display: none; }
 .world-advanced { padding: 0; }
 .world-advanced > summary { min-height: 52px; padding: 0 16px; color: var(--ink); font-weight: 600; }
@@ -59,9 +56,7 @@
 #newWorldDialog p { margin: 0; }
 .world-savebar #worldDraftStatus { font-variant-numeric: tabular-nums; }
 @media (max-width: 620px) {
-  .world-pair, .world-memory, .chunky-fields { gap: 12px; }
-  .world-memory { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .world-memory label:last-child { max-width: 112px; }
+  .world-pair, .chunky-fields { gap: 12px; }
   .chunky-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .world-action-line { flex-wrap: wrap; gap: 8px; }
   .world-savebar { align-items: flex-start; gap: 8px; }
@@ -81,7 +76,12 @@
 .config-grid label:has(textarea) { grid-column: 1 / -1; }
 .config-grid textarea { width: 100%; min-height: 48px; resize: vertical; }
 .config-grid input[readonly], .config-grid small { color: var(--muted); }
-.config-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 32px; }
-.config-switches .world-switch { border-top: 1px solid var(--line); padding-block: 8px; }
+.config-switches { display: grid; }
 .config-list-scroll { overflow: auto; }
 .config-list-scroll:has(> table[hidden]) { display: none; }
+/* 宽屏时标题在左、内容在右：每组占满整行，和页头右侧对齐，标题连成一列方便找。 */
+@container workspace (min-width: 760px) {
+  .world-view .world-group { grid-template-columns: 176px minmax(0, 1fr); gap: 16px 32px; padding: 20px; }
+  .world-view .world-group > * { grid-column: 2; }
+  .world-view .world-group > .card-head { grid-column: 1; grid-row: 1 / span 9; flex-direction: column; align-items: flex-start; gap: 4px; }
+}

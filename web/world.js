@@ -7,7 +7,7 @@ const worldHeapKeys = ['heapInitial','heapMax'];
 const worldStatic = {
   ruleMode:{rule:'mode', prop:'gamemode', label:'默认游戏模式'},
   ruleDifficulty:{rule:'difficulty', prop:'difficulty', label:'难度'},
-  allowFlight:{rule:'allowFlight', prop:'allow-flight', label:'允许持续悬空'},
+  allowFlight:{rule:'allowFlight', prop:'allow-flight', label:'不踢出悬空的玩家'},
   keepInventory:{rule:'keepInventory', label:'死亡不掉落'},
   doFireTick:{rule:'doFireTick', label:'火焰自然蔓延'},
   mobGriefing:{rule:'mobGriefing', label:'生物改动地形'},
@@ -18,7 +18,8 @@ const worldStatic = {
   simulationDistance:{prop:'simulation-distance', legacy:'simulation', label:'模拟距离'}
 };
 const worldDraft = {name:null, base:{}, source:{}};
-let worldHeapUnit = 1024, worldRestartPending = null, worldChoicesEdition, savingWorld = false;
+const worldHeapUnit = 1024;
+let worldRestartPending = null, worldChoicesEdition, savingWorld = false;
 const worldField = key => worldForm.elements.namedItem(key);
 
 function worldMessage(id, value) {
@@ -149,7 +150,7 @@ function validateWorldHeap() {
     const field = worldField(key), value = field.valueAsNumber * worldHeapUnit;
     let error = '';
     if (heap && worldDraft.source[key] === 'heap') {
-      if (!Number.isInteger(Math.round(value * 1000) / 1000) || value < 1) error = '内存须能换算为正整数 MiB。';
+      if (!(value >= 1)) error = '请填写大于 0 的内存大小。';
       else if (hostMiB > 0 && value > hostMiB) error = '内存不能超过本机的 ' + formatMiB(hostMiB) + '。';
       else if (key === 'heapMax' && initial > value) error = '最大内存不能小于初始内存。';
     }
@@ -376,17 +377,6 @@ byId('discardWorld').onclick = () => {
   drawWorldPage(panelData);
 };
 byId('worldNoteAction').onclick = () => byId('powerActions').querySelector('[data-power="restart-server"]')?.click();
-byId('heapUnit').onchange = () => {
-  const values = worldHeapKeys.map(worldFieldValue);
-  worldHeapUnit = byId('heapUnit').value === 'MiB' ? 1 : 1024;
-  worldHeapKeys.forEach((key, i) => {
-    setWorldField(key, values[i]);
-    worldField(key).step = worldHeapUnit === 1 ? '1' : 'any';
-    worldField(key).min = worldHeapUnit === 1 ? '1' : '0';
-  });
-  paintWorldDraft();
-};
-
 // 开启新档：说清楚后果，可指定种子，输入存档名才能确认。
 const newWorldDialog = byId('newWorldDialog');
 byId('newWorld').onclick = () => {

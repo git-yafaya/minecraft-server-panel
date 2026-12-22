@@ -333,7 +333,7 @@ function makeActivityItem(event) {
   const body = make('div', undefined, 'disclosure-body');
   body.append(make('p', event.reason, 'disconnect-raw'));
   if (event.reason === flightDisconnect) {
-    const fix = make('a', '去世界页打开「允许持续悬空」');
+    const fix = make('a', '去世界页打开「不踢出悬空的玩家」');
     fix.href = '#world?section=rules';
     body.append(fix);
   }

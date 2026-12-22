@@ -59,10 +59,12 @@ function drawInstanceDetails({identity,world}) {
   byId('switchInstance').setAttribute('aria-label', '切换服务端，当前为「' + name + '」');
   setPlatformVersion(byId('version'), identity);
   const software = byId('bindingSoftware');
-  software.parentElement.hidden = !setPlatformVersion(software, identity);
+  const known = setPlatformVersion(software, identity);
+  software.parentElement.hidden = !known;
   for (const [id,value] of Object.entries({
     bindingName:name, bindingPack:identity.packName, bindingPackVersion:identity.packVersion,
-    bindingEdition:editionNames[profile?.edition || 'java'],
+    // 类型里已经写了 Paper、Fabric 等具体名称，读不到时才单列 Java 版或基岩版。
+    bindingEdition:known ? '' : editionNames[profile?.edition || 'java'],
     bindingEntry:profile?.entry
   })) {
     setText(id, value || '');

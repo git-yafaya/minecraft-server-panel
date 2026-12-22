@@ -379,7 +379,7 @@
           <label id="ruleDifficultyRow">难度<mc-select id="ruleDifficulty" name="ruleDifficulty" aria-label="难度"></mc-select></label>
         </div>
         <div class="world-switches">
-          <label class="world-switch" data-world-rule="allowFlight"><span>允许持续悬空<small>关闭时，生存模式下悬空过久会被踢出</small></span><input type="checkbox" role="switch" name="allowFlight"></label>
+          <label class="world-switch" data-world-rule="allowFlight"><span>不踢出悬空的玩家<small>用飞行类模组时打开，否则悬空太久会被当成作弊踢出</small></span><input type="checkbox" role="switch" name="allowFlight"></label>
           <label class="world-switch" data-world-rule="keepInventory"><span>死亡不掉落<small>死亡后保留物品和经验</small></span><input type="checkbox" role="switch" name="keepInventory"></label>
           <label class="world-switch" data-world-rule="doFireTick"><span>火焰自然蔓延<small>关闭后火不会烧到别的方块</small></span><input type="checkbox" role="switch" name="doFireTick"></label>
           <label class="world-switch" data-world-rule="mobGriefing"><span>生物改动地形<small>苦力怕炸坑、末影人搬方块等</small></span><input type="checkbox" role="switch" name="mobGriefing"></label>
@@ -399,10 +399,9 @@
     <section id="worldHeap" class="card world-group" data-capability="startup properties" aria-labelledby="worldHeapTitle">
       <div class="card-head"><h2 id="worldHeapTitle" tabindex="-1">性能</h2><small class="world-timing" id="perfTiming"></small></div>
       <fieldset id="heapFields" class="world-fields" aria-labelledby="worldHeapTitle">
-        <div class="world-pair world-memory" id="heapRow">
-          <label for="heapMax">最大内存<input id="heapMax" name="heapMax" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
-          <label for="heapInitial">初始内存<input id="heapInitial" name="heapInitial" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
-          <label for="heapUnit">单位<mc-select id="heapUnit" aria-label="内存单位"><option value="GiB">GiB</option><option value="MiB">MiB</option></mc-select></label>
+        <div class="world-pair" id="heapRow">
+          <label for="heapMax">最大内存（GiB）<input id="heapMax" name="heapMax" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
+          <label for="heapInitial">初始内存（GiB）<input id="heapInitial" name="heapInitial" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
         </div>
         <small id="heapHint" class="world-caption"></small>
         <p id="heapError" class="world-error" role="status" hidden></p>
@@ -667,8 +666,8 @@
     <div class="group-head"><h2 id="settingsBasicTitle">基本信息</h2><button id="editInstance" type="button" class="ghost" hidden>编辑</button></div>
     <dl class="binding-data settings-panel">
       <div class="setting-row"><dt>服务端名称</dt><dd id="bindingName">—</dd></div>
-      <div class="setting-row"><dt>服务端类型</dt><dd id="bindingEdition">—</dd></div>
-      <div class="setting-row" hidden><dt>运行端</dt><dd id="bindingSoftware"></dd></div>
+      <div class="setting-row" hidden><dt>服务端类型</dt><dd id="bindingSoftware"></dd></div>
+      <div class="setting-row" hidden><dt>游戏版本</dt><dd id="bindingEdition"></dd></div>
       <div class="setting-row" hidden><dt>启动入口</dt><dd id="bindingEntry"></dd></div>
       <div class="setting-row" hidden><dt>整合包</dt><dd id="bindingPack"></dd></div>
       <div class="setting-row" hidden><dt>整合包版本</dt><dd id="bindingPackVersion"></dd></div>
