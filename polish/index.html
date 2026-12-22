@@ -1334,9 +1334,10 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
 .config-list-scroll:has(> table[hidden]) { display: none; }
 /* 宽屏时标题在左、内容在右：每组占满整行，和页头右侧对齐，标题连成一列方便找。 */
 @container workspace (min-width: 760px) {
-  .world-view .world-group { grid-template-columns: 176px minmax(0, 1fr); gap: 16px 32px; padding: 20px; }
+  .world-view .world-group { grid-template-columns: 176px minmax(0, 1fr); gap: 0 32px; padding: 20px; }
   .world-view .world-group > * { grid-column: 2; }
-  .world-view .world-group > .card-head { grid-column: 1; grid-row: 1 / span 9; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .world-view .world-group > .card-head + * ~ * { margin-top: 16px; }
+  .world-view .world-group > .card-head { grid-column: 1; grid-row: 1 / span 9; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; }
 }
 </style>
   <style>/* 玩家页：名单、详情窗口和动态时间线。 */
@@ -1997,11 +1998,11 @@ button[role=slider]>span::after { content:""; position:absolute; left:var(--samp
   <div class="dash-hero">
     <h2 id="overviewName">—</h2>
     <div class="dash-meta">
-      <span id="dashboardSoftware" class="dash-software">—</span>
       <span id="dashboardUptime" hidden></span>
       <span id="overviewWorldItem">存档 <span id="overviewWorld">—</span></span>
       <span id="dashboardPack" hidden></span>
       <span id="dashboardSchedule" hidden><a href="#schedules"></a></span>
+      <span id="dashboardSoftware" class="dash-software">—</span>
     </div>
   </div>
   <div class="dash-metrics">
@@ -6601,8 +6602,8 @@ function metricFlag(key, severity, data) {
 function dashboardUptime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return '—';
   const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
-  if (hours >= 24) return Math.floor(hours / 24) + ' 天 ' + hours % 24 + ' 小时';
-  if (hours) return hours + ' 小时 ' + minutes % 60 + ' 分钟';
+  if (hours >= 24) return Math.floor(hours / 24) + ' 天' + (hours % 24 ? ' ' + hours % 24 + ' 小时' : '');
+  if (hours) return hours + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分钟' : '');
   return minutes ? minutes + ' 分钟' : '不足 1 分钟';
 }
 
@@ -8852,9 +8853,9 @@ function drawProfiles(reports, focused) {
   const avg = report.durationMs * report.tickPct / 100 / report.ticks;
   byId('profileStats').textContent = '服务端有 ' + metricNumber(report.tickPct, null) + '% 的时间在忙' + (report.idlePct == null ? '' : '，' + metricNumber(report.idlePct, null) + '% 空闲');
   byId('profileTiming').textContent = '平均每刻 ' + metricNumber(avg, 1) + ' ms，超过 50 ms 就会卡' + (report.longestMs == null ? '' : '。最长一次 ' + metricNumber(report.longestMs, 0) + ' ms');
-  const names = {levels:'维度', unspecified:'未细分', entities:'实体', chunkSource:'区块管理', tickingBlockEntities:'方块实体'};
+  const names = {levels:'世界运算', unspecified:'未细分', entities:'生物和掉落物', chunkSource:'区块加载', tickingBlockEntities:'熔炉、漏斗等机器'};
   const rows = report.hot.map(item => {
-    const row = make('tr'), path = make('td', item.path.map(part => names[part] || part).join(' › '));
+    const row = make('tr'), path = make('td', item.path.filter((part, i, all) => part !== 'levels' || i === all.length - 1).map(part => names[part] || part).join(' › '));
     path.title = item.path.join(' / ');
     row.append(path, make('td', metricNumber(item.share) + '%'));
     return row;
