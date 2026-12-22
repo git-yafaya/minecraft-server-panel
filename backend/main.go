@@ -157,6 +157,11 @@ func (p *panel) state(q url.Values) (object, error) {
 	} else if g.Online && g.LastInactiveAtMS > 0 {
 		game["lastInactiveAt"] = g.LastInactiveAtMS
 	}
+	if !active {
+		if at := p.stoppedAt(folder); at > 0 {
+			game["stoppedAt"] = at
+		}
+	}
 	var reading worldReading
 	networkReady := false
 	if g.Online {
