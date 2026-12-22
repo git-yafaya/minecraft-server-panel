@@ -81,7 +81,8 @@
 .config-list-scroll:has(> table[hidden]) { display: none; }
 /* 宽屏时标题在左、内容在右：每组占满整行，和页头右侧对齐，标题连成一列方便找。 */
 @container workspace (min-width: 760px) {
-  .world-view .world-group { grid-template-columns: 176px minmax(0, 1fr); gap: 16px 32px; padding: 20px; }
+  .world-view .world-group { grid-template-columns: 176px minmax(0, 1fr); gap: 0 32px; padding: 20px; }
   .world-view .world-group > * { grid-column: 2; }
-  .world-view .world-group > .card-head { grid-column: 1; grid-row: 1 / span 9; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .world-view .world-group > .card-head + * ~ * { margin-top: 16px; }
+  .world-view .world-group > .card-head { grid-column: 1; grid-row: 1 / span 9; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; }
 }

@@ -462,9 +462,9 @@ function drawProfiles(reports, focused) {
   const avg = report.durationMs * report.tickPct / 100 / report.ticks;
   byId('profileStats').textContent = '服务端有 ' + metricNumber(report.tickPct, null) + '% 的时间在忙' + (report.idlePct == null ? '' : '，' + metricNumber(report.idlePct, null) + '% 空闲');
   byId('profileTiming').textContent = '平均每刻 ' + metricNumber(avg, 1) + ' ms，超过 50 ms 就会卡' + (report.longestMs == null ? '' : '。最长一次 ' + metricNumber(report.longestMs, 0) + ' ms');
-  const names = {levels:'维度', unspecified:'未细分', entities:'实体', chunkSource:'区块管理', tickingBlockEntities:'方块实体'};
+  const names = {levels:'世界运算', unspecified:'未细分', entities:'生物和掉落物', chunkSource:'区块加载', tickingBlockEntities:'熔炉、漏斗等机器'};
   const rows = report.hot.map(item => {
-    const row = make('tr'), path = make('td', item.path.map(part => names[part] || part).join(' › '));
+    const row = make('tr'), path = make('td', item.path.filter((part, i, all) => part !== 'levels' || i === all.length - 1).map(part => names[part] || part).join(' › '));
     path.title = item.path.join(' / ');
     row.append(path, make('td', metricNumber(item.share) + '%'));
     return row;
