@@ -528,7 +528,7 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 			}
 		}
 		p.setProgress("正在等待游戏保存玩家和区块")
-		f, e := logTail(p.logPath())
+		f, e := followLog(p.logPath())
 		if e != nil {
 			return e
 		}
@@ -552,7 +552,7 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 		}
 		saved, checked := false, false
 		e = waitFor(100*time.Second, "未确认存档已落盘，本次备份已取消", func() (bool, error) {
-			err := completeLines(f, func(line string) {
+			err := f.lines(func(line string) {
 				if !checked {
 					saved = saved || serverSaid(line, "Saved the game")
 					checked = marker != "" && serverSaid(line, "Storage "+marker+" has the following contents: {}")

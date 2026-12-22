@@ -228,7 +228,7 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 
 // 附条件的标记与无条件的结束标记按序处理。人数突变时只重试尚未发送的整批指令。
 func (p *panel) confirmScheduleEmpty(ctx context.Context) error {
-	f, err := logTail(p.logPath())
+	f, err := followLog(p.logPath())
 	if err != nil {
 		return err
 	}
@@ -250,7 +250,7 @@ func (p *panel) confirmScheduleEmpty(ctx context.Context) error {
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	for {
-		if err = completeLines(f, func(line string) {
+		if err = f.lines(func(line string) {
 			empty = empty || serverSaid(line, "Storage "+marker+" has the following contents: {}")
 			done = done || serverSaid(line, "Storage "+marker+"_end has the following contents: {}")
 		}); err != nil {

@@ -192,7 +192,7 @@ func (p *panel) saveRules(body object) error {
 			return maps.Equal(r.Rules, expected) && r.SavedFlight != nil && *r.SavedFlight == rules["allowFlight"], nil
 		})
 	} else if len(changed) > 0 {
-		f, err := logTail(p.logPath())
+		f, err := followLog(p.logPath())
 		if err != nil {
 			return err
 		}
@@ -207,7 +207,7 @@ func (p *panel) saveRules(body object) error {
 		}
 		saved := false
 		e = waitFor(45*time.Second, "未确认全部规则生效并落盘", func() (bool, error) {
-			err := completeLines(f, func(l string) { saved = saved || serverSaid(l, "Saved the game") })
+			err := f.lines(func(l string) { saved = saved || serverSaid(l, "Saved the game") })
 			return saved && maps.Equal(p.readWorld(name, since).Rules, expected), err
 		})
 	}
@@ -668,7 +668,7 @@ func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (
 		return e
 	}
 	p.setProgress("正在设置死亡不掉落并保存新档")
-	f, e := logTail(p.logPath())
+	f, e := followLog(p.logPath())
 	if e != nil {
 		return e
 	}
@@ -680,7 +680,7 @@ func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (
 	}
 	rule, saved := false, false
 	e = waitFor(90*time.Second, "尚未确认新档规则和落盘，已保留旧档", func() (bool, error) {
-		e := completeLines(f, func(line string) {
+		e := f.lines(func(line string) {
 			rule = rule || serverSaid(line, "Gamerule keepInventory is now set to: true")
 			saved = saved || serverSaid(line, "Saved the game")
 		})

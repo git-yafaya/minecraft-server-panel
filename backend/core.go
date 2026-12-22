@@ -262,16 +262,65 @@ func (p *panel) background(world string, work func() error) error {
 	}()
 	return nil
 }
-func logTail(path string) (*os.File, error) {
-	f, err := openInstanceLog(path)
+// 从末尾开始跟读一份日志，等游戏的回执。
+type logFollower struct {
+	path  string
+	file  *os.File
+	inode uint64
+}
+
+func followLog(path string) (*logFollower, error) {
+	l := &logFollower{path: path}
+	if err := l.open(); err != nil {
+		return nil, err
+	}
+	if _, err := l.file.Seek(0, io.SeekEnd); err != nil {
+		l.file.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
+func (l *logFollower) open() error {
+	f, err := openInstanceLog(l.path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err = f.Seek(0, io.SeekEnd); err != nil {
+	pos, _, err := statLogFile(f)
+	if err != nil {
 		f.Close()
-		return nil, err
+		return err
 	}
-	return f, nil
+	l.file, l.inode = f, pos.inode
+	return nil
+}
+
+func (l *logFollower) Close() error { return l.file.Close() }
+
+// 游戏在零点后的第一条日志会换新文件，定在零点的备份正好等在这里。旧文件读完再接着读新文件。
+func (l *logFollower) lines(visit func(string)) error {
+	if err := completeLines(l.file, visit); err != nil {
+		return err
+	}
+	old := *l
+	if err := l.open(); err != nil {
+		*l = old
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if l.inode == old.inode {
+		l.file.Close()
+		*l = old
+		return nil
+	}
+	err := completeLines(old.file, visit)
+	old.file.Close()
+	if err != nil {
+		return err
+	}
+	return completeLines(l.file, visit)
 }
 
 // 未完成的行留到下一轮读取，避免分次写入导致丢失保存确认。
