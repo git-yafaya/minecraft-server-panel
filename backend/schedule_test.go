@@ -497,3 +497,22 @@ func TestScheduleCreateCannotInheritOrCancelOriginalRun(t *testing.T) {
 		}
 	})
 }
+
+func TestBrokenScheduleRowDoesNotBlockServer(t *testing.T) {
+	p, _ := testPanel(t)
+	now := time.Now()
+	must(t, p.loadSchedules(now))
+	good := createScheduledFixture(t, p, scheduleSpec{Enabled: true, Action: "stop", Rule: scheduleRule{Type: "daily", Times: []string{"01:00"}}}, now)
+	_, err := p.db.Exec(`INSERT INTO scheduled_tasks(id,data) VALUES('bad','{"id":"bad","action":"explode"}'),('worse','{')`)
+	must(t, err)
+	reopened := newPanel(p.game, p.db, 0, p.control)
+	must(t, reopened.loadSchedules(now))
+	if len(reopened.schedules.tasks) != 1 || reopened.schedules.tasks[good.ID].ID == "" || !strings.Contains(reopened.getProgress(), "2 个") {
+		t.Fatal(reopened.schedules.tasks, reopened.getProgress())
+	}
+	var kept int
+	must(t, p.db.QueryRow("SELECT count(*) FROM scheduled_tasks").Scan(&kept))
+	if kept != 3 {
+		t.Fatal("坏记录应原样保留", kept)
+	}
+}

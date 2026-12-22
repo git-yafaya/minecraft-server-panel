@@ -121,12 +121,13 @@ func (m *instanceManager) open(profile instanceProfile, g *localGame) (*managedP
 		lock.Close()
 		return nil, err
 	}
-	db, err := openHistory(dbPath)
+	db, repaired, err := openRepaired(dbPath, historySettings, openHistory)
 	if err != nil {
 		lock.Close()
 		return nil, err
 	}
 	p := newPanel(profile.Dir, db, m.port, g)
+	p.setProgress(repaired)
 	if err = p.loadCrashRestart(); err == nil {
 		err = p.loadSchedules(time.Now())
 	}
