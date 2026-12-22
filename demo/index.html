@@ -4,19 +4,19 @@
 // 新手走查用的演示数据：回包来自真面板加模拟服务端的录制，随操作切换阶段。
 (() => {
   const q = new URLSearchParams(location.search), quick = q.has('quiet');
-  const S = JSON.parse(sessionStorage.nb || 'null') || {phase:q.get('scene') || 'landing', at:Date.now(), routes:{revision:0,title:'联机入口',note:'',entries:[]}, props:{}, wl:[], ops:[], log:[], name:'我的服务器'};
-  if (q.has('route') && !sessionStorage.nb) S.routes = {revision:1,title:'联机入口',note:'',entries:[{id:'a1',name:'家里',provider:'',address:q.get('route'),note:'',relay:''}]};
+  const S = JSON.parse(sessionStorage['nb'+location.search] || 'null') || {phase:q.get('scene') || 'landing', at:Date.now(), routes:{revision:0,title:'联机入口',note:'',entries:[]}, props:{}, wl:[], ops:[], log:[], name:'我的服务器'};
+  if (q.has('route') && !sessionStorage['nb'+location.search]) S.routes = {revision:1,title:'联机入口',note:'',entries:[{id:'a1',name:'家里',provider:'',address:q.get('route'),note:'',relay:''}]};
   if (q.has('friend')) S.friend = true;
   try { localStorage.setItem('mc-panel-theme', q.get('theme') || 'light'); } catch {}
-  const save = () => { sessionStorage.nb = JSON.stringify(S); };
+  const save = () => { sessionStorage['nb'+location.search] = JSON.stringify(S); };
   const go = phase => { S.phase = phase; S.at = Date.now(); save(); };
   const DIR = () => '/Users/xiaoyu/Minecraft 服务端/' + S.name;
   const stamp = (t = Date.now()) => { const d = new Date(t); return [d.getHours(),d.getMinutes(),d.getSeconds()].map(n => String(n).padStart(2,'0')).join(':'); };
   const L = (m, lv = 'INFO', t) => { S.log.push('[' + stamp(t) + ' ' + lv + ']: ' + m); };
   const boot = ['Loading Paper 1.21.8-60-main@29c8822 (2025-09-06T21:29:15Z) for Minecraft 1.21.8','Starting minecraft server version 1.21.8','Loading properties','This server is running Paper version 1.21.8-60-main@29c8822 (2025-09-06T21:29:15Z) (Implementing API version 1.21.8-R0.1-SNAPSHOT)','Default game type: SURVIVAL','Generating keypair','Starting Minecraft server on *:25565','Preparing level "world"'];
-  if (!sessionStorage.nb && ['online0','friend','stopped'].includes(S.phase)) { boot.forEach(m => L(m)); L('Done preparing level "world" (12.0s)'); L('Done (12.824s)! For help, type "help"'); if (S.phase === 'stopped') ['Stopping the server','Saving players','Saving worlds','All dimensions are saved'].forEach(m => L(m)); }
-  if (!sessionStorage.nb && S.phase === 'starting') boot.forEach(m => L(m));
-  if (!sessionStorage.nb && (S.phase === 'friend' || q.has('reject'))) { if (S.phase === 'friend') L('Kai joined the game'); L('Disconnecting Mira (/203.0.113.9:51234): You are not whitelisted on this server!'); L('Mira (/203.0.113.9:51234) lost connection: You are not whitelisted on this server!'); L('Disconnecting Noah (/203.0.113.10:51240): Failed to verify username!'); L('Noah (/203.0.113.10:51240) lost connection: Failed to verify username!'); }
+  if (!sessionStorage['nb'+location.search] && ['online0','friend','stopped'].includes(S.phase)) { boot.forEach(m => L(m)); L('Done preparing level "world" (12.0s)'); L('Done (12.824s)! For help, type "help"'); if (S.phase === 'stopped') ['Stopping the server','Saving players','Saving worlds','All dimensions are saved'].forEach(m => L(m)); }
+  if (!sessionStorage['nb'+location.search] && S.phase === 'starting') boot.forEach(m => L(m));
+  if (!sessionStorage['nb'+location.search] && (S.phase === 'friend' || q.has('reject'))) { if (S.phase === 'friend') L('Kai joined the game'); L('Disconnecting Mira (/203.0.113.9:51234): You are not whitelisted on this server!'); L('Mira (/203.0.113.9:51234) lost connection: You are not whitelisted on this server!'); L('Disconnecting Noah (/203.0.113.10:51240): Failed to verify username!'); L('Noah (/203.0.113.10:51240) lost connection: Failed to verify username!'); }
   let sent = -1, job = null;
   function tick() {
     const age = Date.now() - S.at;
@@ -100,7 +100,7 @@
   window.addEventListener('error', e => { document.title = 'ERR ' + e.message; });
 })();
 // 演示页没有真实协议可同意：?go 直接带着填好的表单走到创建进度，方便看后面的步骤。
-if (new URLSearchParams(location.search).has('go') && !sessionStorage.nb) window.addEventListener('load', async () => {
+if (new URLSearchParams(location.search).has('go') && !sessionStorage['nb'+location.search]) window.addEventListener('load', async () => {
   const w = ms => new Promise(r => setTimeout(r, ms)), id = x => document.getElementById(x);
   await w(500); id('createSetup').click(); await w(500); id('createNext').click(); await w(500); id('createParent').value = '/Users/xiaoyu/Minecraft 服务端'; id('createNext').click(); await w(500);
   id('createEula').checked = true; id('createEula').onchange(); id('createNext').click();
