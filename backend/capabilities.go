@@ -20,6 +20,7 @@ type serverCapabilities struct {
 	JoinCheck     bool `json:"joinCheck"`
 	RoutesProbe   bool `json:"routesProbe"`
 	Restore       bool `json:"restore"`
+	TimedBans     bool `json:"timedBans"`
 }
 type serverCompatibility struct {
 	Edition          string             `json:"edition"`
@@ -99,6 +100,7 @@ func (p *panel) compatibilityFor(settings map[string]string, build serverBuild) 
 		c.WorldReason = "当前服务端使用独立存档格式"
 		return c
 	}
+	a.TimedBans = true
 	c.WorldReason = p.worldLayout(settings["name"])
 	if local, ok := p.control.(*localGame); ok && runtime.GOOS == "windows" && c.WorldReason == "" {
 		c.WorldReason = local.observedWorldLock(filepath.Join(p.game, settings["name"]))

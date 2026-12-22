@@ -341,3 +341,60 @@ func TestModerationWorksWhileBackupIsRunning(t *testing.T) {
 		t.Fatal(g.sent)
 	}
 }
+
+func TestTimedBanWhileRunningIsLiftedByPanel(t *testing.T) {
+	p, g, root := configFixture(t)
+	file := filepath.Join(p.game, "banned-players.json")
+	const banned = `[{"name":"Alex","created":"2026-12-22 10:00:00 +0900","expires":"forever"}]`
+	g.online = true
+	g.onSend = func(command string) error {
+		switch command {
+		case "ban Alex 捣乱":
+			return os.WriteFile(file, []byte(banned), 0600)
+		case "pardon Alex":
+			return os.WriteFile(file, []byte("[]"), 0600)
+		}
+		return nil
+	}
+	end := time.Now().Add(72 * time.Hour).Truncate(time.Second)
+	ban := func() {
+		t.Helper()
+		raw, err := os.ReadFile(file)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		view, err := p.configLists(t.Context(), root, object{"list": "banned-players", "action": "add", "target": "Alex", "reason": "捣乱", "expires": end.Format(time.RFC3339), "running": true, "revision": configRevision(raw)})
+		must(t, err)
+		shown, err := time.Parse(javaBanTime, str(view["entries"].([]object)[0]["expires"]))
+		if err != nil || !shown.Equal(end) {
+			t.Fatal(view, err)
+		}
+	}
+	ban()
+	ctx := context.Background()
+	must(t, p.liftExpiredBans(ctx, end.Add(-time.Second)))
+	if len(g.sent) != 1 {
+		t.Fatal("提前解封", g.sent)
+	}
+	must(t, p.liftExpiredBans(ctx, end))
+	must(t, p.liftExpiredBans(ctx, end.Add(15*time.Second)))
+	if len(g.sent) != 2 || g.sent[1] != "pardon Alex" {
+		t.Fatal(g.sent)
+	}
+	// 到期时服务端停着，直接改名单。
+	ban()
+	g.online = false
+	must(t, p.liftExpiredBans(ctx, end))
+	if text := strings.TrimSpace(read(t, file)); text != "[]" {
+		t.Fatal(text)
+	}
+	// 中途解封又被永久封禁的，不能按旧记录放出来。
+	g.online = true
+	ban()
+	put(t, file, strings.Replace(banned, "10:00:00", "11:00:00", 1))
+	sent := len(g.sent)
+	must(t, p.liftExpiredBans(ctx, end))
+	if len(g.sent) != sent || !strings.Contains(read(t, file), "11:00:00") {
+		t.Fatal(g.sent)
+	}
+}

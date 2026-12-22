@@ -50,6 +50,7 @@ func openHistory(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS player_samples(at INTEGER,name TEXT,ms INTEGER,route TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS crash_restart(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS timed_bans(list TEXT NOT NULL, target TEXT NOT NULL COLLATE NOCASE, created TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(list,target));
  CREATE TABLE IF NOT EXISTS backup_policy(id INTEGER PRIMARY KEY CHECK(id=1), keep INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS scheduled_tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS collection_lines(file TEXT,offset INTEGER,sentAt INTEGER,command TEXT,digest BLOB,PRIMARY KEY(file,offset));
@@ -228,6 +229,9 @@ func (p *panel) collect(ctx context.Context) {
 		}
 		m := p.measure()
 		now := time.Now()
+		if e := p.liftExpiredBans(ctx, now); e != nil {
+			log.Printf("解除到期封禁：%v", e)
+		}
 		next, files := cursor, index
 		var rows, archived []logEvent
 		var e error

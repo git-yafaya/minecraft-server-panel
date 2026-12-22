@@ -38,6 +38,14 @@ func loadGameList(root *os.Root, file string) ([]object, []byte, error) {
 	return rows, raw, nil
 }
 
+func writeGameList(root *os.Root, list string, old []byte, rows []object) error {
+	next, err := json.MarshalIndent(rows, "", "  ")
+	if err != nil {
+		return err
+	}
+	return replaceConfigFile(root, list+".json", old, next, false)
+}
+
 func listView(rows []object, raw []byte) object {
 	result := make([]object, 0, len(rows))
 	for _, row := range rows {
@@ -155,9 +163,9 @@ func offlineListEntry(ctx context.Context, root *os.Root, list, target, reason, 
 		now := time.Now()
 		expires := "forever"
 		if expiry != "" {
-			end, err := time.Parse(time.RFC3339, expiry)
-			if err != nil || !end.After(now) {
-				return nil, invalid("封禁到期时间须晚于现在")
+			end, err := banExpiry(expiry)
+			if err != nil {
+				return nil, err
 			}
 			expires = end.Local().Format(javaBanTime)
 		}
@@ -178,7 +186,11 @@ func (p *panel) configLists(ctx context.Context, root *os.Root, body object) (ob
 			if err != nil {
 				all[list] = object{"error": err.Error()}
 			} else {
-				all[list] = listView(rows, raw)
+				view := listView(rows, raw)
+				if err = p.showBanExpiry(list, view["entries"].([]object)); err != nil {
+					return nil, err
+				}
+				all[list] = view
 			}
 		}
 		return all, nil
@@ -233,8 +245,14 @@ func (p *panel) configLists(ctx context.Context, root *os.Root, body object) (ob
 		if !status.Online || !status.Managed || !session {
 			return nil, invalid("请等待受管服务端就绪，或停服后修改名单")
 		}
-		if expiry != "" || level != 0 {
-			return nil, invalid("运行中的原版指令使用默认 OP 等级和永久封禁")
+		if level != 0 {
+			return nil, invalid("运行中只能按默认等级添加 OP，要指定等级请先停服")
+		}
+		var end time.Time
+		if expiry != "" {
+			if end, err = banExpiry(expiry); err != nil {
+				return nil, err
+			}
 		}
 		command := commands[0]
 		if !add {
@@ -254,6 +272,12 @@ func (p *panel) configLists(ctx context.Context, root *os.Root, body object) (ob
 			rows, raw, err = loadGameList(root, file)
 			return err == nil && (memberIndex(rows, list, target) >= 0) == add, err
 		})
+		if err != nil {
+			return nil, err
+		}
+		if err = p.forgetBan(list, target); err == nil && !end.IsZero() {
+			err = p.rememberBan(list, target, rows, end)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -277,21 +301,28 @@ func (p *panel) configLists(ctx context.Context, root *os.Root, body object) (ob
 		} else {
 			rows = slices.Delete(rows, index, index+1)
 		}
-		next, err := json.MarshalIndent(rows, "", "  ")
-		if err != nil {
-			return nil, err
-		}
 		if err = p.requireStoppedForFiles(); err != nil {
 			return nil, err
 		}
-		if err = replaceConfigFile(root, file, raw, next, false); err != nil {
+		if err = writeGameList(root, list, raw, rows); err != nil {
 			return nil, err
 		}
-		raw = next
+		if err = p.forgetBan(list, target); err != nil {
+			return nil, err
+		}
+		if rows, raw, err = loadGameList(root, file); err != nil {
+			return nil, err
+		}
 	}
 	view := listView(rows, raw)
+	if err = p.showBanExpiry(list, view["entries"].([]object)); err != nil {
+		return nil, err
+	}
 	if add {
 		view["message"] = "已添加 " + target
+		if active && expiry != "" {
+			view["message"] = "已封禁 " + target + "，到期后由面板解封，届时请保持面板运行"
+		}
 	} else {
 		view["message"] = "已移除 " + target
 	}
