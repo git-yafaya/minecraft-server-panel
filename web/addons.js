@@ -24,7 +24,8 @@ function addonInFilter(item, filter, updates) {
 function addonCheckedLabel(checkedAt, now = Date.now()) {
   const time = Date.parse(checkedAt);
   if (!Number.isFinite(time)) return '';
-  return '检查于 ' + Math.max(0,Math.floor((now - time) / 60000)) + ' 分钟前';
+  const minutes = Math.max(0,Math.floor((now - time) / 60000));
+  return '检查于 ' + (minutes < 60 ? minutes + ' 分钟前' : panelTimeLabel(time,now));
 }
 function addonRouteTarget(hash) {
   const path = hash.split('?')[0];
@@ -91,7 +92,7 @@ if (typeof document !== 'undefined') (() => {
   const rows = byId('addonRows'), menu = byId('addonMenu'), detail = byId('addonDetail');
   const listPanel = byId('addonDrop'), search = byId('addonSearch'), input = byId('addonFiles');
   let kind = '', items = [], selected, anchor, listing, listed = false, working = false, controlsKey = '';
-  let filter = 'all', checkedAt = '', updateRevision = '', handledTarget = '', retry = null;
+  let filter = 'all', available = 0, checkedAt = '', updateRevision = '', handledTarget = '', retry = null;
   const updates = new Map();
   const noun = () => kind === 'plugins' ? '插件' : '模组';
   const status = (message, error = false, again = null) => {
@@ -110,18 +111,18 @@ if (typeof document !== 'undefined') (() => {
     if (running()) return '服务端运行中，' + noun() + '只能查看。停服后才能启用、禁用、上传和更新。';
     return '';
   }
-  // 运行中顶部说明原因并给出停服按钮；开关和按钮都有禁用外观。
+  // 运行中在顶部说明原因，停服按钮就在页头；开关和按钮都有禁用外观。
   function controls(force = false) {
     if (!current()) return;
     setText('addonChecked',addonCheckedLabel(checkedAt));
     const stop = locked(), blocked = working || stop || !listed;
     const hasFiles = items.length > 0, empty = listed && !hasFiles;
-    const reason = lockReason(), game = panelData?.game;
+    const reason = lockReason();
     byId('addonNote').hidden = !reason;
     setText('addonNoteText', reason);
-    const stopButton = byId('addonStop');
-    stopButton.hidden = !(connected && running() && game && managed(game));
-    stopButton.disabled = Boolean(pendingWorld || panelData?.world?.busy);
+    // 不能改的时候不摆「全部更新」和拖放说明，有新版本仍在行里标出。
+    byId('addonUpdateBar').hidden = stop || !available;
+    byId('addonUploadHint').hidden = stop;
     const key = [stop,working,listed,hasFiles,kind].join('/');
     if (!force && controlsKey === key) return;
     controlsKey = key;
@@ -170,12 +171,11 @@ if (typeof document !== 'undefined') (() => {
     const title = make('strong',item.name || item.file);
     if (item.version) title.append(make('span',' ' + item.version,'addon-version'));
     const caption = make('small');
-    const side = {client:'仅客户端',server:'仅服务端'}[item.environment];
+    const side = kind === 'mods' && {client:'仅客户端',server:'仅服务端'}[item.environment];
     if (side) caption.append(make('span',side,'tag'));
     const update = updates.get(item.file);
     if (update?.state === 'available') caption.append(make('span','有新版本 ' + update.version,'tag accent'));
     if (item.warning) caption.append(make('span','文件信息读取异常','tag warn'));
-    if (!item.enabled) caption.append(make('span','已禁用','tag'));
     label.append(title);
     if (caption.children.length) label.append(caption);
     name.title = [item.id && item.id !== item.file && item.id,item.file].filter(Boolean).join(' · ');
@@ -201,7 +201,7 @@ if (typeof document !== 'undefined') (() => {
   }
   function draw() {
     const visible = items.filter(item => addonInFilter(item,filter,updates) && addonMatches(item,search.value));
-    const available = items.filter(item => addonInFilter(item,'available',updates)).length;
+    available = items.filter(item => addonInFilter(item,'available',updates)).length;
     setText('addonTotal',String(items.length)); setText('addonAvailable',available ? String(available) : '');
     const disabledCount = items.filter(item => !item.enabled).length;
     setText('addonDisabled',disabledCount ? String(disabledCount) : '');
@@ -210,7 +210,6 @@ if (typeof document !== 'undefined') (() => {
       const row = make('tr'), cell = make('td',search.value.trim() ? '没有匹配的文件' : filter === 'available' ? '全部都是最新版本' : '没有已禁用的文件','empty');
       cell.colSpan = 3; row.append(cell); rows.append(row);
     }
-    byId('addonUpdateBar').hidden = !available;
     setText('addonUpdateText',available + ' 个' + noun() + '有新版本');
     controls(true);
   }
@@ -415,7 +414,6 @@ if (typeof document !== 'undefined') (() => {
   byId('addonRetry').onclick = () => { const again = retry; status(''); again?.(); };
   byId('addonUpdateAll').onclick = () => applyUpdates('');
   byId('addonUpload').onclick = () => input.click();
-  byId('addonStop').onclick = () => byId('powerActions').querySelector('[data-power="stop-server"]')?.click();
   input.onchange = () => { const files = [...input.files]; input.value = ''; void upload(files); };
   for (const event of ['dragenter','dragover']) listPanel.addEventListener(event,e => {
     if (!e.dataTransfer.types.includes('Files')) return;

@@ -1,11 +1,11 @@
 'use strict';
 
 // 备份页：立即备份、等空服时备份（一次性定时任务）、自动备份摘要、备份记录。
-const backupTags = {empty:'空服时','before-restore':'恢复前自动备份'};
+const backupTags = {manual:'手动',empty:'空服时','before-restore':'恢复前自动备份'};
 const backupFullTime = new Intl.DateTimeFormat('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const backupClock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const backupRows = new Map(), backupParts = new Map();
-let backupListKey, backupWorldName, backupSnapshot, backupTarget, backupMenuAnchor, backupBookRead = 0, backupBookLoading = false;
+let backupListKey, backupWorldName, backupSnapshot, backupBookRead = 0, backupBookLoading = false;
 
 function backupStamp(at) {
   const date = new Date(at);
@@ -56,11 +56,12 @@ function showWorldAction(id, visible, busy) {
 function backupRow(point) {
   const row = make('li',undefined,'backup-row'), main = make('div',undefined,'backup-main'), line = make('div',undefined,'backup-line');
   const when = make('time'), tag = make('span','','ops-tag'), scope = make('small','','backup-scope');
-  const size = make('span','','backup-size'), more = make('button','⋯','ghost task-more');
-  more.type = 'button'; more.setAttribute('aria-haspopup','menu'); more.setAttribute('aria-expanded','false');
-  more.dataset.point = point.id;
-  line.append(when,tag); main.append(line,scope); row.append(main,size,more);
-  backupParts.set(row,{when,tag,scope,size,more});
+  const size = make('span','','backup-size'), actions = make('div',undefined,'backup-actions');
+  const restore = make('button','恢复'), remove = make('button','删除','ghost');
+  for (const [button, op] of [[restore,'restore'],[remove,'delete']]) Object.assign(button.dataset,{point:point.id,op}), button.type = 'button';
+  actions.append(restore,remove);
+  line.append(when,tag); main.append(line,scope); row.append(main,size,actions);
+  backupParts.set(row,{when,tag,scope,size,restore,remove});
   return row;
 }
 
@@ -75,14 +76,15 @@ function drawRecoveryPoints(points, current) {
   const rows = points.map(point => {
     let row = backupRows.get(point.id);
     if (!row) { row = backupRow(point); backupRows.set(point.id,row); }
-    const {when,tag,scope,size,more} = backupParts.get(row);
+    const {when,tag,scope,size,restore,remove} = backupParts.get(row);
     putMonitorText(when,backupWhen(point.at));
     when.title = backupStamp(point.at);
     if (Number.isFinite(point.at)) when.dateTime = new Date(point.at).toISOString();
     putMonitorText(tag,backupTags[point.reason] || ''); tag.hidden = !backupTags[point.reason];
     putMonitorText(scope,backupScope(point,current)); scope.hidden = !scope.textContent;
     putMonitorText(size,backupSize(point.bytes));
-    more.setAttribute('aria-label',backupWhen(point.at) + ' 的备份的操作');
+    restore.setAttribute('aria-label','恢复到 ' + backupWhen(point.at) + ' 的备份');
+    remove.setAttribute('aria-label','删除 ' + backupWhen(point.at) + ' 的备份');
     return row;
   });
   syncMonitorRows(list,rows);
@@ -138,7 +140,7 @@ function drawBackupsPage(data) {
   drawRecoveryPoints(points,world.name);
   const list = byId('backupList'), restore = hasCapability('restore');
   list.hidden = !points.length;
-  list.dataset.canRestore = String(restore);
+  for (const row of list.children) backupParts.get(row).restore.hidden = !restore;
   for (const button of list.querySelectorAll('button')) button.disabled = !canBackup || Boolean(busy);
   const total = points.reduce((sum, point) => sum + (Number.isFinite(point.bytes) ? point.bytes : 0), 0);
   opsNote('backupCount', points.length ? '共 ' + points.length + ' 份 · ' + backupSize(total) : '');
@@ -154,30 +156,13 @@ function drawBackupsPage(data) {
 function drawMaintenancePlan() {}
 
 if (typeof document !== 'undefined') (() => {
-  const menu = byId('backupMenu');
-  function closeBackupMenu() {
-    if (menu.matches(':popover-open')) menu.hidePopover();
-    backupMenuAnchor?.setAttribute('aria-expanded','false');
-  }
-  menu.addEventListener('toggle', () => { if (!menu.matches(':popover-open')) backupMenuAnchor?.setAttribute('aria-expanded','false'); });
-  menu.onkeydown = e => {
-    const buttons = [...menu.querySelectorAll('button:not(:disabled):not([hidden])')];
-    if (e.key === 'Escape') { e.preventDefault(); closeBackupMenu(); backupMenuAnchor?.focus(); }
-    if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
-    e.preventDefault();
-    buttons[(buttons.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
-  };
-  byId('backupList').onclick = event => {
+  byId('backupList').onclick = async event => {
     const button = event.target.closest('button[data-point]');
     if (!button || button.disabled || pendingWorld) return;
-    backupTarget = backupSnapshot?.points.find(item => item.id === button.dataset.point);
-    if (!backupTarget) return;
-    closeBackupMenu(); backupMenuAnchor = button;
-    const restore = menu.querySelector('[value=restore]');
-    restore.hidden = !hasCapability('restore');
-    menu.showPopover({source:button}); button.setAttribute('aria-expanded','true');
-    positionPanelMenu(menu,button);
-    menu.querySelector('button:not([hidden])').focus();
+    const point = backupSnapshot?.points.find(item => item.id === button.dataset.point);
+    if (!point) return;
+    if (button.dataset.op === 'restore') await restorePoint(point);
+    else await deletePoint(point);
   };
   async function restorePoint(point) {
     const current = panelData.world.name, wasOnline = panelData.game.online;
@@ -206,13 +191,6 @@ if (typeof document !== 'undefined') (() => {
     } catch (error) { notice(error.message,true); }
     refreshState();
   }
-  menu.onclick = async event => {
-    const op = event.target.closest('button')?.value, point = backupTarget;
-    if (!op || !point) return;
-    closeBackupMenu(); backupMenuAnchor?.focus();
-    if (op === 'restore') await restorePoint(point);
-    if (op === 'delete') await deletePoint(point);
-  };
   byId('backupWorld').onclick = async event => {
     const button = event.currentTarget, current = panelData?.world.name;
     if (button.disabled || !current) return;

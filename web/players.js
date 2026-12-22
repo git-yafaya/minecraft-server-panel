@@ -1,7 +1,6 @@
 'use strict';
 
 // 玩家页：一张名单加筛选，每个玩家一个详情窗口；「动态」把进服、离开和掉线合成一条时间线。
-const dropClock = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
 const flightDisconnect = 'Flying is not enabled on this server';
 const leaveReason = '离开游戏（日志未提供原因）';
 const dropLabels = new Map([[flightDisconnect, '悬空过久被踢出'], ['Timed out', '连接超时'],
@@ -126,12 +125,12 @@ function playerTags(person) {
 }
 function personMeta(person) {
   if (person.online) {
-    const parts = [playerDuration(person.joined, Date.now())];
+    const stay = playerDuration(person.joined, Date.now()), parts = [stay && '已玩 ' + stay];
     if (hasPlayerNetwork() && Number.isInteger(person.link?.ms)) parts.push(metricNumber(person.link.ms, 0) + ' ms');
     return parts.filter(Boolean).join(' · ');
   }
   if (person.ban) return (person.ban.reason ? person.ban.reason + ' · ' : '') + banExpiryText(person.ban);
-  return person.seen ? dropClock.format(person.seen) + ' 来过' : '';
+  return person.seen ? panelTimeLabel(person.seen) + ' 来过' : '';
 }
 function makeRosterRow(person) {
   const item = make('li'), button = make('button', undefined, 'roster-row');
@@ -316,7 +315,7 @@ function activityKeyOf(event) { return JSON.stringify([event.at, event.name, eve
 function makeActivityItem(event) {
   const item = make('li', undefined, 'activity-item');
   item.dataset.event = activityKeyOf(event);
-  const time = make('time', dropClock.format(event.at));
+  const time = make('time', panelTimeLabel(event.at));
   time.dateTime = new Date(event.at).toISOString();
   const label = event.kind === 'join' ? '进服' : event.kind === 'leave' ? '离开' : dropLabels.get(event.reason) || '掉线';
   const tag = make('span', label, 'tag' + (event.kind === 'drop' ? ' warn' : event.kind === 'join' ? ' accent' : ''));
@@ -371,6 +370,7 @@ function openPlayer(name) {
   playerQuery = null;
   byId('playerOutput').hidden = true;
   byId('playerReason').value = '';
+  byId('playerBanLength').value = '';
   byId('playerBanExpiry').value = '';
   byId('playerOpLevel').value = '';
   byId('playerCommand').selectedIndex = 0;
@@ -392,7 +392,7 @@ function paintPlayerDialog() {
   const duration = playerDuration(person.joined, Date.now());
   const latency = hasPlayerNetwork() && Number.isInteger(person.link?.ms) ? '延迟 ' + metricNumber(person.link.ms, 0) + ' ms' : '';
   putMonitorText(byId('playerSummary'), person.online ? ['在线', duration && '已在线 ' + duration, latency].filter(Boolean).join(' · ') :
-    person.ban ? '已封禁' : person.seen ? '离线 · ' + dropClock.format(person.seen) + ' 来过' : '离线');
+    person.ban ? '已封禁' : person.seen ? '离线 · ' + panelTimeLabel(person.seen) + ' 来过' : '离线');
   byId('playerBlocked').hidden = !(block && listData);
   putMonitorText(byId('playerBlocked'), block);
   const status = byId('playerStatusSection'), showStatus = Boolean(person.online && hasPlayerNetwork());
@@ -428,8 +428,7 @@ function paintPlayerDialog() {
   byId('playerKick').hidden = !canKick;
   byId('playerKick').disabled = !connected || Boolean(pendingWorld);
   byId('playerBan').disabled = busy;
-  byId('playerBanExpiry').disabled = running;
-  putMonitorText(byId('playerBanExpiryHint'), running ? '运行中只能永久封禁，停服后才能设置到期时间' : '本地时间，留空为永久封禁');
+  paintBanLength('playerBanLength', 'playerBanExpiry');
 
   const queries = java && canKick;
   byId('playerQuerySection').hidden = !queries;
@@ -535,18 +534,17 @@ document.addEventListener('DOMContentLoaded', () => {
   byId('playerBan').onclick = async event => {
     const button = event.currentTarget, name = dialog.dataset.player, extra = {}, reason = byId('playerReason').value.trim();
     if (reason) extra.reason = reason;
-    const expiry = byId('playerBanExpiry').value.trim();
-    if (expiry && !listRunning()) {
-      extra.expires = parseBanExpiry(expiry);
-      if (!extra.expires) { notice('请按 YYYY-MM-DD HH:MM 填写到期时间，例如 2027-01-31 20:00。', true); byId('playerBanExpiry').focus(); return; }
-    }
-    if (!await confirmAction('封禁 ' + name + '？', name + ' 会被立即踢出，并且不能再进服' + (extra.expires ? '，直到 ' + expiry : '') + '。', '封禁', {danger:true})) return;
+    const {expires, error} = readBanLength('playerBanLength', 'playerBanExpiry');
+    if (error) { notice(error, true); byId('playerBanExpiry').focus(); return; }
+    if (expires) extra.expires = expires;
+    if (!await confirmAction('封禁 ' + name + '？', name + ' 会被立即踢出，并且不能再进服' + (extra.expires ? '，直到 ' + panelTimeLabel(expires) : '') + '。', '封禁', {danger:true})) return;
     await playerListAction('banned-players', 'add', button, extra);
   };
   byId('playerPardon').onclick = async event => {
     const name = dialog.dataset.player;
     if (await confirmAction('解除 ' + name + ' 的封禁？', name + ' 将可以重新进服。', '解除封禁')) await playerListAction('banned-players', 'remove', event.currentTarget);
   };
+  byId('playerBanLength').addEventListener('change', () => paintBanLength('playerBanLength', 'playerBanExpiry'));
   byId('playerCommand').addEventListener('change', event => { byId('preparePlayer').disabled = !event.currentTarget.value; });
   byId('playerQueries').onclick = event => {
     const button = event.target.closest('button[data-player-query]');

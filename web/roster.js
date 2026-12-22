@@ -53,6 +53,24 @@ function parseBanExpiry(input) {
   return wallTime.toISOString().slice(0,16) === local ? date.toISOString() : null;
 }
 
+// 封禁时长：常用天数直接选，只有「自定」才手填到期时间。运行中原版指令只能永久封禁。
+function paintBanLength(lengthId, expiryId) {
+  const length = byId(lengthId), expiry = byId(expiryId), hint = byId(expiryId + 'Hint'), running = listRunning();
+  const custom = !running && length.value === 'custom';
+  length.disabled = expiry.disabled = running;
+  expiry.hidden = !custom;
+  const text = running ? '运行中只能永久封禁，停服后才能选时长' : custom ? '按这台电脑的时间填写' : '';
+  if (hint.textContent !== text) hint.textContent = text;
+  hint.hidden = !text;
+}
+function readBanLength(lengthId, expiryId) {
+  const length = byId(lengthId).value;
+  if (listRunning() || !length) return {};
+  if (length !== 'custom') return {expires:new Date(Date.now() + Number(length) * 86400000).toISOString()};
+  const expires = parseBanExpiry(byId(expiryId).value);
+  return expires ? {expires} : {error:'请按「2027-01-31 20:00」这样的格式填写到期时间。'};
+}
+
 // 调用方负责确认；这里只提交并刷新数据，失败时抛出给调用方显示。
 async function changeGameList(kind, action, target, extra = {}) {
   const data = listData?.[kind];
@@ -110,8 +128,7 @@ function paintAddPlayer() {
   byId('addPlayerLevel').disabled = running;
   byId('addPlayerReasonRow').hidden = !ban;
   byId('addPlayerExpiryRow').hidden = !ban;
-  byId('addPlayerExpiry').disabled = running;
-  setText('addPlayerExpiryHint', running ? '运行中只能永久封禁，停服后才能设置到期时间' : '本地时间，留空为永久封禁');
+  paintBanLength('addPlayerLength', 'addPlayerExpiry');
   const warning = kind === 'ops' ? (running ? '运行中使用服务端默认等级（' + opDefaultLevel() + ' 级）：' + opLevelNotes[opDefaultLevel()] + '。只把管理员给信得过的人。' :
     '管理员能使用作弊和管理指令。只把管理员给信得过的人。') : ban ? (ip ? '这个 IP 地址的所有连接都会被拒绝。' : '被封禁的玩家会立即被踢出，并且不能再进服。') : '';
   worldMessage('addPlayerWarning', warning);
@@ -134,6 +151,7 @@ function openAddPlayer(kind = 'whitelist', name = '') {
   const dialog = byId('addPlayerDialog');
   byId('addPlayerForm').reset();
   byId('addPlayerLevel').value = '';
+  byId('addPlayerLength').value = '';
   setText('addPlayerFeedback', '');
   for (const button of byId('addPlayerAction').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.value === kind));
   byId('addPlayerName').value = name;
@@ -149,21 +167,19 @@ async function submitAddPlayer() {
   if (ban) {
     const reason = byId('addPlayerReason').value.trim();
     if (reason) extra.reason = reason;
-    const expiry = byId('addPlayerExpiry').value.trim();
-    if (expiry && !running) {
-      extra.expires = parseBanExpiry(expiry);
-      if (!extra.expires) {
-        setText('addPlayerFeedback', '请按 YYYY-MM-DD HH:MM 填写到期时间，例如 2027-01-31 20:00。');
-        byId('addPlayerExpiry').focus();
-        return;
-      }
+    const {expires, error} = readBanLength('addPlayerLength', 'addPlayerExpiry');
+    if (error) {
+      setText('addPlayerFeedback', error);
+      byId('addPlayerExpiry').focus();
+      return;
     }
+    if (expires) extra.expires = expires;
   }
   if (kind === 'ops' && !running && byId('addPlayerLevel').value) extra.level = Number(byId('addPlayerLevel').value);
   const level = extra.level || opDefaultLevel();
   if (kind === 'ops' && !await confirmAction('把 ' + target + ' 设为管理员？', target + ' 将获得 ' + level + ' 级权限，' + opLevelNotes[level] + '。只把管理员给信得过的人。', '设为管理员', {danger:true})) return;
   if (ban && !await confirmAction((kind === 'banned-ips' ? '封禁 IP ' : '封禁 ') + target + '？',
-      (kind === 'banned-ips' ? '来自这个地址的连接都会被拒绝' : target + ' 会被立即踢出，并且不能再进服') + (extra.expires ? '，直到 ' + byId('addPlayerExpiry').value.trim() : '') + '。',
+      (kind === 'banned-ips' ? '来自这个地址的连接都会被拒绝' : target + ' 会被立即踢出，并且不能再进服') + (extra.expires ? '，直到 ' + panelTimeLabel(extra.expires) : '') + '。',
       '封禁', {danger:true})) return;
   const submit = byId('addPlayerSubmit');
   submit.disabled = true;
@@ -188,4 +204,5 @@ document.addEventListener('DOMContentLoaded', () => {
   byId('addPlayerClose').onclick = byId('addPlayerCancel').onclick = () => byId('addPlayerDialog').close();
   byId('addPlayerForm').onsubmit = event => { event.preventDefault(); void submitAddPlayer(); };
   byId('addPlayerExpiry').oninput = () => setText('addPlayerFeedback', '');
+  byId('addPlayerLength').addEventListener('change', () => { setText('addPlayerFeedback', ''); paintAddPlayer(); });
 });

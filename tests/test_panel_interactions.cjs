@@ -158,10 +158,8 @@ async function checkInteractions() {
     await navigate('backups'); await wait(1550);
     check(visible(get('backupWorld')) && visible(get('scheduleBackup')) && !visible(get('worldForm')), '备份页工具栏应有立即备份和等空服时备份');
     check(get('backupWorld').closest('.page-toolbar') && visible(get('backupAuto')),'立即备份在工具栏，下面是自动备份摘要');
-    const more = get('backupList').querySelector('.task-more');
-    more.click();
-    const restoreItem = get('backupMenu').querySelector('[value=restore]');
-    check(get('backupMenu').matches(':popover-open') && visible(restoreItem) && document.activeElement === restoreItem,'备份行菜单应先给出恢复');
+    const restoreItem = get('backupList').querySelector('[data-op=restore]');
+    check(visible(restoreItem) && visible(get('backupList').querySelector('[data-op=delete]')),'每份备份直接给出恢复和删除');
     restoreItem.click(); await wait(10);
     check(get('confirmDialog').open && get('confirmItems').children.length >= 3,'恢复前应逐条说明会发生什么');
     get('confirmCancel').click(); await wait(10);
@@ -476,7 +474,7 @@ async function checkAddons() {
     window.fixture.state.game.online = window.fixture.state.game.processActive = true;
     await wait(1700);
     require(rows.querySelector('input').disabled && get('addonUpload').title === '停服后可改','运行中禁止写入');
-    require(visible(get('addonNote')) && get('addonNoteText').textContent.includes('只能查看') && visible(get('addonStop')),'运行中顶部说明原因并提供停服');
+    require(visible(get('addonNote')) && get('addonNoteText').textContent.includes('只能查看') && visible(document.querySelector('[data-power="stop-server"]')),'运行中顶部说明原因，停服按钮在页头');
     require(!window.fixture.errors.length,window.fixture.errors.join('/'));
     document.body.dataset.testResult = 'passed';
   } catch (e) { browserFailure(e); }

@@ -98,14 +98,16 @@
 /* 备份 */
 .ops-auto { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; margin:4px 0 8px; padding:10px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:13px; }
 .ops-auto a { font-weight:500; white-space:nowrap; }
-.backup-row { display:grid; grid-template-columns:minmax(0,1fr) auto 32px; align-items:center; gap:4px 16px; padding:12px 0; }
+.backup-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:4px 16px; padding:12px 0; }
 .backup-row+.backup-row { border-top:1px solid var(--line); }
 .backup-main { display:grid; gap:2px; min-width:0; }
 .backup-line { display:flex; align-items:center; gap:8px; min-width:0; }
 .backup-line time { font-size:14px; font-weight:500; white-space:nowrap; }
 .backup-scope { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 .backup-size { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.backup-list[data-can-restore=false] [value=restore] { display:none; }
+.backup-actions { display:flex; gap:4px; }
+.backup-actions button { min-height:28px; padding:0 10px; font-size:12px; }
+.backup-actions .ghost { color:var(--muted); }
 
 /* 诊断 */
 .diag-toolbar { flex-wrap:wrap; }

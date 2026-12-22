@@ -120,6 +120,20 @@ test('两版服务端属性都有中文名，未知键和口令仍可编辑，�
   }
 });
 
+test('封禁时长可选天数，自定时才读取到期时间，运行中只能永久封禁', () => {
+  const fields = {len:{value:''},exp:{value:'2028-02-29 04:00'}};
+  const ctx = {byId:id => fields[id],document:{addEventListener() {}},Date};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/roster.js'),'utf8'),ctx);
+  let running = false; ctx.listRunning = () => running;
+  const read = value => { fields.len.value = value; return JSON.parse(JSON.stringify(ctx.readBanLength('len','exp'))); };
+  assert.deepEqual(read(''),{});
+  const week = Date.parse(read('7').expires) - Date.now();
+  assert.ok(Math.abs(week - 7 * 86400000) < 5000);
+  assert.deepEqual(read('custom'),{expires:new Date(2028,1,29,4).toISOString()});
+  fields.exp.value = '明天'; assert.match(read('custom').error,/2027-01-31 20:00/);
+  running = true; assert.deepEqual(read('7'),{});
+});
+
 test('封禁到期时间保留本地分钟，并拒绝无效日期和时刻', () => {
   const {ctx} = editor('java');
   assert.equal(ctx.parseBanExpiry('2028-02-29 04:00'),new Date(2028,1,29,4).toISOString());

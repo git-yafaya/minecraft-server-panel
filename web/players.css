@@ -77,7 +77,9 @@
 .player-banned { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; color:var(--danger); font-size:14px; }
 .player-discipline { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
 .player-discipline label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
-.player-discipline label small { color:var(--faint); font-size:12px; }
+.ban-length { display:grid; gap:4px; min-width:0; }
+.ban-length>input { width:100%; }
+.ban-length small { color:var(--muted); font-size:12px; }
 .player-discipline .row { grid-column:1/-1; justify-content:flex-end; }
 .player-queries { display:flex; flex-wrap:wrap; gap:6px; }
 .player-output { margin:8px 0 0; padding:8px 12px; border-radius:8px; background:var(--surface-2); color:var(--ink); font:12px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:8rem; overflow:auto; }

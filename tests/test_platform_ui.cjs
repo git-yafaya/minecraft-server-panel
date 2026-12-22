@@ -297,7 +297,7 @@ test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的�
     assert.equal(byId('addonUpload').disabled,true);
     assert.equal(byId('addonNote').hidden,false,'运行中顶部说明为什么不能改');
     assert.match(byId('addonNoteText').textContent,new RegExp('服务端运行中，' + noun + '只能查看'));
-    assert.equal(byId('addonStop').hidden,false);
+    assert.equal(byId('addonUploadHint').hidden,true,'不能上传时不提示拖放');
     data.game.online = data.game.processActive = false; ctx.window.paintAddonControls();
     assert.equal(byId('addonUpload').disabled,false);
     assert.equal(byId('addonNote').hidden,true);
@@ -510,6 +510,7 @@ test('备份页：立即备份和等空服时备份在工具栏，自动备份�
   assert.equal(split.children[0].children[0].children[1].textContent,'空服时');
   assert.equal(split.children[0].children[1].hidden,true);
   assert.equal(old.children[0].children[1].textContent,'来自存档 旧世界 · 只含主世界');
+  assert.deepEqual(split.children[2].children.map(button => [button.textContent,button.dataset.op,button.dataset.point]),[['恢复','restore','split'],['删除','delete','split']]);
   assert.equal(byId('backupCount').textContent,'共 2 份 · 1.5 KiB');
   assert.equal(byId('backupAutoText').textContent,'还没有设置自动备份');
   assert.equal(byId('backupAutoLink').href,'#schedules?new=backup');
