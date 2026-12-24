@@ -325,6 +325,25 @@ func TestNewWorldWhileStoppedKeepsSeedAndRollsBackWithoutStarting(t *testing.T) 
 	}
 }
 
+func TestNewWorldWithBlankSeedDropsPreviousSeed(t *testing.T) {
+	p, g := testPanel(t)
+	must(t, p.properties(map[string]string{"level-seed": "12345"}))
+	launched := ""
+	g.onLaunch = func(string) error {
+		launched = read(t, filepath.Join(p.game, "server.properties"))
+		return errors.New("到此为止")
+	}
+	if e := p.newWorld("world", func(string) error { return nil }); e == nil {
+		t.Fatal("启动失败应报错")
+	}
+	if !strings.Contains(launched, "level-seed=\n") {
+		t.Fatal("留空种子时沿用了旧种子", launched)
+	}
+	if props := read(t, filepath.Join(p.game, "server.properties")); !strings.Contains(props, "level-seed=12345") {
+		t.Fatal("失败后须恢复原种子", props)
+	}
+}
+
 func TestSaveStartupOnlyWritesFilesWithoutLaunching(t *testing.T) {
 	p, g := testPanel(t)
 	ctx := context.Background()
@@ -364,15 +383,15 @@ func TestBackupRestoreAndFailedLaunch(t *testing.T) {
 	points, e := p.pointsList()
 	must(t, e)
 	id := str(points["points"].([]object)[0]["id"])
-	if len(g.sent) != 1 || g.sent[0] != "save-all flush" {
+	if !slices.Equal(g.sent, []string{"save-off", "save-all flush", "save-on"}) || exists(p.autosavePath()) {
 		t.Fatal(g.sent)
 	}
 	put(t, player, "later")
-	if e = p.restore("world", id, false); e == nil || len(g.sent) != 1 {
+	if e = p.restore("world", id, false); e == nil || len(g.sent) != 3 {
 		t.Fatal("stale confirmation")
 	}
 	if runtime.GOOS == "windows" {
-		if e := p.restore("world", id, true); e == nil || !g.online || len(g.sent) != 1 {
+		if e := p.restore("world", id, true); e == nil || !g.online || len(g.sent) != 3 {
 			t.Fatal("不支持的恢复必须在停服前拒绝", e)
 		}
 		return
@@ -465,5 +484,28 @@ func TestRankGuardsAndAcknowledgement(t *testing.T) {
 	must(t, e)
 	if len(remaining) != 1 || remaining[0]["name"] != "Other" {
 		t.Fatal(remaining)
+	}
+}
+
+func TestNewWorldSurvivesRenamedGamerule(t *testing.T) {
+	for _, known := range []bool{true, false} {
+		p, g := testPanel(t)
+		g.online = true
+		g.onLaunch = func(string) error {
+			settings, err := p.settings()
+			must(t, err)
+			g.folder = filepath.Join(p.game, settings["name"])
+			put(t, filepath.Join(g.folder, "level.dat"), read(t, filepath.Join(p.game, "world", "level.dat")))
+			return nil
+		}
+		replies := map[string]string{"save-all flush": "Saved the game"}
+		if known {
+			replies["gamerule keep_inventory true"] = "Gamerule minecraft:keep_inventory is now set to: true"
+		}
+		g.onSend = replyTo(p, replies)
+		must(t, p.newWorld("world", func(path string) error { return os.Rename(path, path+"-retired") }))
+		if !g.online || strings.Contains(p.getProgress(), "没能确认") == known {
+			t.Fatal(known, p.getProgress())
+		}
 	}
 }

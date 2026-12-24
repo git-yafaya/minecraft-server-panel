@@ -35,6 +35,8 @@ type panel struct {
 	port            int
 	hostMiB         int
 	operation       chan struct{}
+	closing         atomic.Bool
+	stopStalled     atomic.Bool
 	progressMu      sync.RWMutex
 	progress        string
 	startFailure    atomic.Pointer[string]
@@ -231,14 +233,18 @@ func (p *panel) claim() bool {
 	}
 }
 func (p *panel) release() {
-	// 下一次页面刷新立刻看到刚结束的开停服或存档操作。
+	p.forgetObserved()
+	<-p.operation
+}
+
+// 下一次页面刷新立刻看到刚结束的开停服或存档操作。
+func (p *panel) forgetObserved() {
 	p.observed.mu.Lock()
 	p.observed.at = time.Time{}
 	p.observed.mu.Unlock()
 	p.rssMu.Lock()
 	p.rssAt = time.Time{}
 	p.rssMu.Unlock()
-	<-p.operation
 }
 func (p *panel) busy() bool { return len(p.operation) > 0 }
 func (p *panel) background(world string, work func() error) error {
@@ -258,16 +264,66 @@ func (p *panel) background(world string, work func() error) error {
 	}()
 	return nil
 }
-func logTail(path string) (*os.File, error) {
-	f, err := openInstanceLog(path)
+
+// 从末尾开始跟读一份日志，等游戏的回执。
+type logFollower struct {
+	path  string
+	file  *os.File
+	inode uint64
+}
+
+func followLog(path string) (*logFollower, error) {
+	l := &logFollower{path: path}
+	if err := l.open(); err != nil {
+		return nil, err
+	}
+	if _, err := l.file.Seek(0, io.SeekEnd); err != nil {
+		l.file.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
+func (l *logFollower) open() error {
+	f, err := openInstanceLog(l.path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err = f.Seek(0, io.SeekEnd); err != nil {
+	pos, _, err := statLogFile(f)
+	if err != nil {
 		f.Close()
-		return nil, err
+		return err
 	}
-	return f, nil
+	l.file, l.inode = f, pos.inode
+	return nil
+}
+
+func (l *logFollower) Close() error { return l.file.Close() }
+
+// 游戏在零点后的第一条日志会换新文件，定在零点的备份正好等在这里。旧文件读完再接着读新文件。
+func (l *logFollower) lines(visit func(string)) error {
+	if err := completeLines(l.file, visit); err != nil {
+		return err
+	}
+	old := *l
+	if err := l.open(); err != nil {
+		*l = old
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if l.inode == old.inode {
+		l.file.Close()
+		*l = old
+		return nil
+	}
+	err := completeLines(old.file, visit)
+	old.file.Close()
+	if err != nil {
+		return err
+	}
+	return completeLines(l.file, visit)
 }
 
 // 未完成的行留到下一轮读取，避免分次写入导致丢失保存确认。
@@ -291,10 +347,18 @@ func completeLines(f *os.File, visit func(string)) error {
 		visit(cp.decode(bytes.TrimRight(line, "\r\n")))
 	}
 }
-func serverSaid(line, message string) bool {
+func serverMessage(line string) (string, bool) {
 	entry, ok := splitConsoleLine(stripGameFormatting(line))
-	return ok && entry.level == "INFO" && (entry.thread == "" || entry.thread == "Server thread") &&
-		entry.from("MinecraftServer") && entry.message == message
+	return entry.message, ok && entry.level == "INFO" && (entry.thread == "" || entry.thread == "Server thread") &&
+		(entry.from("MinecraftServer") || entry.from("dedicated.DedicatedServer"))
+}
+func serverSaid(line, message string) bool {
+	said, ok := serverMessage(line)
+	return ok && said == message
+}
+func serverSaidMatch(line string, pattern *regexp.Regexp) bool {
+	said, ok := serverMessage(line)
+	return ok && pattern.MatchString(said)
 }
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func sameDir(path string, was os.FileInfo) bool {

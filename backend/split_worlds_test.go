@@ -90,7 +90,7 @@ func TestSplitWorldBackupRestoreAndSafetyCopy(t *testing.T) {
 	list, err := p.pointsList()
 	must(t, err)
 	item := list["points"].([]object)[0]
-	if !slices.Equal(item["dimensions"].([]string), []string{"主世界", "下界", "末地"}) || !slices.Equal(g.sent, []string{"save-all flush"}) {
+	if !slices.Equal(item["dimensions"].([]string), []string{"主世界", "下界", "末地"}) || !slices.Equal(g.sent, []string{"save-off", "save-all flush", "save-on"}) {
 		t.Fatal(item, g.sent)
 	}
 	id := str(item["id"])
@@ -132,6 +132,12 @@ func TestSplitWorldBackupRestoreAndSafetyCopy(t *testing.T) {
 		t.Fatal("启动失败后没有恢复原世界")
 	}
 	checkSplitProgress(t, p.game, "world", "later")
+	g.onLaunch = func(string) error {
+		if exists(filepath.Join(p.game, worldRestoreRecord)) {
+			t.Error("目录换好后，等待开服期间不应再留着恢复记录")
+		}
+		return nil
+	}
 	must(t, p.restore("world", id, true))
 	checkSplitProgress(t, p.game, "world", "earlier")
 	list, err = p.pointsList()
@@ -147,9 +153,10 @@ func TestSplitWorldBackupRestoreAndSafetyCopy(t *testing.T) {
 	}
 }
 
-func TestSplitWorldRetryCopiesAllDimensionsAgain(t *testing.T) {
+func TestSplitWorldCopyOnlyCatchesUpChangedFiles(t *testing.T) {
 	p, _ := testPanel(t)
 	splitWorldProgress(t, p.game, "world", "before")
+	put(t, filepath.Join(p.game, "world", "gone.dat"), "temporary")
 	folders, err := p.worldFolders("world")
 	must(t, err)
 	calls := 0
@@ -159,13 +166,18 @@ func TestSplitWorldRetryCopiesAllDimensionsAgain(t *testing.T) {
 		if calls == 2 {
 			// 主世界已经复制完毕，正在复制下界时又有玩家数据落盘。
 			put(t, filepath.Join(p.game, "world", "data", "progress"), "changed")
+			put(t, filepath.Join(p.game, "world", "advancements", "new.json"), "{}")
+			must(t, os.Remove(filepath.Join(p.game, "world", "gone.dat")))
 		}
 		return err
 	}
-	staged, _, err := p.captureFiles("world", t.TempDir(), folders, clone)
+	staged, names, err := p.captureFiles("world", t.TempDir(), folders, clone)
 	must(t, err)
-	if calls != len(folders)*2 || read(t, filepath.Join(staged, "world", "data", "progress")) != "changed" {
-		t.Fatal(calls)
+	// 只补变过的文件，不把每个维度整份再复制一遍。
+	if calls != len(folders) || read(t, filepath.Join(staged, "world", "data", "progress")) != "changed" ||
+		read(t, filepath.Join(staged, "world", "advancements", "new.json")) != "{}" || !slices.Contains(names, filepath.Join("world", "advancements", "new.json")) ||
+		exists(filepath.Join(staged, "world", "gone.dat")) {
+		t.Fatal(calls, names)
 	}
 }
 

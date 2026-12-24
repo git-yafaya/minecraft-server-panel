@@ -21,6 +21,14 @@ func detachSupervisor(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200}
 }
 
+func groupServerProcess(_ *exec.Cmd) {}
+
+// 启动脚本之下的 Java 也要一起结束。
+func killServerProcess(cmd *exec.Cmd) error {
+	_, err := run("", 10*time.Second, "taskkill.exe", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))
+	return err
+}
+
 // 创建服务端目前仅在 macOS ARM64 开放。
 func configureInstallerProcess(_ *exec.Cmd) {}
 

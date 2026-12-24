@@ -47,13 +47,17 @@ type supervisorRecord struct {
 	Port  int
 	Token string
 }
-type supervisorRequest struct{ Token, Root, Command, ReadyID, CommandLaunchID string }
+type supervisorRequest struct {
+	Token, Root, Command, ReadyID, CommandLaunchID string
+	Kill                                           bool `json:",omitempty"`
+}
 type supervisorReply struct {
 	PID             int
 	StartedAt       int64
 	LaunchID, Error string
 	AwaitingReady   bool
 	StartFailure    string
+	Killed          bool `json:",omitempty"`
 }
 
 func (g *localGame) managed(command string) (supervisorReply, error) {
@@ -130,6 +134,32 @@ func (g *localGame) supervisorCall(req supervisorRequest) (supervisorReply, erro
 		return reply, errors.New("进程监管器返回了无效状态")
 	}
 	return reply, nil
+}
+
+// 强制结束整棵进程树。旧版面板启动的监管器不认识这个请求，会照常回复状态。
+func (g *localGame) Kill() error {
+	live, err := g.managed("")
+	if err != nil {
+		return err
+	}
+	if live.PID <= 0 {
+		return invalid("当前服务端不是由面板启动的，或已经停服")
+	}
+	reply, err := g.supervisorCall(supervisorRequest{Kill: true, CommandLaunchID: live.LaunchID})
+	if err != nil {
+		return err
+	}
+	if !reply.Killed {
+		return errors.New("这次开服用的是旧版面板，不支持强制结束，请在系统里结束 Java 进程")
+	}
+	return waitFor(15*time.Second, "已要求系统结束进程，但还没有确认退出，请稍后刷新", func() (bool, error) {
+		now, err := g.managed("")
+		if errors.Is(err, errSupervisorTransition) {
+			return false, nil
+		}
+		// 正在等停服的重启可能已经开了下一次。
+		return now.LaunchID != live.LaunchID, err
+	})
 }
 
 func (g *localGame) checkBeforeLaunch() error {
@@ -328,6 +358,7 @@ func supervise(root, configPath, id string) error {
 		return err
 	}
 	cmd.WaitDelay = 3 * time.Second
+	groupServerProcess(cmd)
 	if err = cmd.Start(); err != nil {
 		return errors.Join(fmt.Errorf("执行启动入口：%w", err), crashes.finish(-1, crashStopIntent{}, err))
 	}
@@ -371,7 +402,19 @@ func supervise(root, configPath, id string) error {
 		if stalled.Load() && (crashes == nil || !crashes.ready.Load()) {
 			reply.AwaitingReady, reply.StartFailure = false, waitingLauncherReason
 		}
-		if req.Command != "" {
+		if req.Kill {
+			err := errors.New("游戏进程已切换，没有强制结束")
+			if req.CommandLaunchID == id {
+				writing.Lock()
+				// 先记下是主动结束，退出后才不会当成崩溃再开服。
+				stopIntent.direct = true
+				err = killServerProcess(cmd)
+				writing.Unlock()
+			}
+			if reply.Killed = err == nil; err != nil {
+				reply.Error = err.Error()
+			}
+		} else if req.Command != "" {
 			line, err := consoleCommand(object{"action": "command", "command": req.Command})
 			if req.CommandLaunchID != "" && req.CommandLaunchID != id {
 				err = errors.New("游戏进程已切换，本次指令已取消")
@@ -419,41 +462,69 @@ func supervise(root, configPath, id string) error {
 
 // Java 原生日志由游戏轮转。控制台用于原生服务和早期开服诊断，每个实例保留两段。
 type consoleLog struct {
-	file *os.File
-	size int64
-	path string
+	file   *os.File
+	size   int64
+	path   string
+	failed bool
 }
+
+const consoleLogLimit = 8 << 20
 
 func openConsoleLog(dir string) (*consoleLog, error) {
 	c := &consoleLog{path: filepath.Join(dir, "console.log")}
+	return c, c.open()
+}
+
+func (c *consoleLog) open() error {
 	f, err := os.OpenFile(c.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	st, err := f.Stat()
 	if err != nil {
 		f.Close()
-		return nil, err
+		return err
 	}
 	c.file, c.size = f, st.Size()
-	return c, nil
+	return nil
 }
-func (c *consoleLog) Close() error { return c.file.Close() }
+
+func (c *consoleLog) Close() error {
+	if c.file == nil {
+		return nil
+	}
+	return c.file.Close()
+}
+
+// 写不进日志只丢这一段。把错误交给 os/exec 会让它不再接收游戏输出，磁盘腾出空间后控制台也不会恢复。
 func (c *consoleLog) Write(data []byte) (int, error) {
-	if c.size >= 8<<20 {
-		if err := c.file.Close(); err != nil {
-			return 0, err
-		}
+	err := c.append(data)
+	if err != nil && !c.failed {
+		log.Printf("控制台日志暂时写不进去：%v", err)
+	}
+	c.failed = err != nil
+	return len(data), nil
+}
+
+func (c *consoleLog) append(data []byte) error {
+	if c.file != nil && c.size >= consoleLogLimit {
+		c.file.Close()
+		c.file = nil
 		if err := os.Rename(c.path, c.path+".1"); err != nil {
-			return 0, err
+			// 轮转不了就接着写原文件，再写满一段后重试。
+			log.Printf("轮转控制台日志：%v", err)
+			if err = c.open(); err != nil {
+				return err
+			}
+			c.size = 0
 		}
-		f, err := os.OpenFile(c.path, os.O_CREATE|os.O_WRONLY, 0600)
-		if err != nil {
-			return 0, err
+	}
+	if c.file == nil {
+		if err := c.open(); err != nil {
+			return err
 		}
-		c.file, c.size = f, 0
 	}
 	n, err := c.file.Write(data)
 	c.size += int64(n)
-	return n, err
+	return err
 }

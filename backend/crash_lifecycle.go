@@ -21,6 +21,7 @@ type crashRun struct {
 	id          string
 	reportID    string
 	intentional bool
+	crashed     bool
 	tailWait    bool
 	before      map[string]fileMark
 	previousLog fileMark
@@ -179,28 +180,46 @@ func (s *crashStopIntent) sent(cmd string, g *localGame) {
 	}
 }
 
-func (s crashStopIntent) conditionalExit(code int, err error, output []byte, cp logCodePage) bool {
-	if s.conditionalAt.IsZero() || time.Since(s.conditionalAt) > 120*time.Second {
-		return false
-	}
-	if code == 0 && err == nil {
-		return true
-	}
+// 条件停服可能因为有人进服而没有执行，只有看到游戏的停服回执才算数。
+func (s crashStopIntent) conditionalExit(output []byte, cp logCodePage) bool {
+	return !s.conditionalAt.IsZero() && time.Since(s.conditionalAt) <= stopLimit && stopEchoed(output, cp, false)
+}
+
+// 游戏执行 stop 时的回执。游戏内管理员发出的会写成「[名字: Stopping the server]」，崩溃收尾只有「Stopping server」。
+func stopEchoed(output []byte, cp logCodePage, byPlayer bool) bool {
 	for raw := range bytes.SplitSeq(output, []byte{'\n'}) {
 		line, ok := splitConsoleLine(strings.TrimSpace(stripGameFormatting(cp.decode(raw))))
-		if ok && line.level == "INFO" && (line.thread == "" || line.thread == "Server thread") && line.from("MinecraftServer") &&
-			(line.message == "Stopping the server" || line.message == "正在停止服务器") {
+		if !ok || line.level != "INFO" || line.thread != "" && line.thread != "Server thread" || !line.from("MinecraftServer") {
+			continue
+		}
+		message := line.message
+		if byPlayer && strings.HasPrefix(message, "[") && strings.HasSuffix(message, "]") {
+			_, message, _ = strings.Cut(message[1:len(message)-1], ": ")
+		}
+		if message == "Stopping the server" || message == "正在停止服务器" {
 			return true
 		}
 	}
 	return false
 }
 
+// 原版和 Fabric 的游戏线程崩溃后，JVM 仍以退出码 0 结束，只能从本次新生成的报告认出来。
+func (r *crashRun) crashedQuietly() bool {
+	if !r.ready.Load() || stopEchoed(r.output, consoleCodePage, true) {
+		return false
+	}
+	gameLog, err := r.currentLog()
+	if err != nil {
+		log.Printf("读取本次游戏日志：%v", err)
+	}
+	return !stopEchoed(gameLog, fileCodePage, true)
+}
+
 func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 	if r == nil {
 		return nil
 	}
-	if stop.direct || stop.conditionalExit(code, exitErr, r.output, consoleCodePage) {
+	if stop.direct || stop.conditionalExit(r.output, consoleCodePage) {
 		r.intentional = true
 		return r.clearAlert()
 	}
@@ -210,7 +229,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 		if err != nil {
 			log.Printf("读取空服停服回执：%v", err)
 		}
-		if stop.conditionalExit(code, exitErr, gameLog, fileCodePage) {
+		if stop.conditionalExit(gameLog, fileCodePage) {
 			r.intentional = true
 			return r.clearAlert()
 		}
@@ -226,6 +245,7 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 			break
 		}
 	}
+	nativeReport := id != ""
 	tail, cp := r.output, consoleCodePage
 	if !r.ready.Load() || id == "" && len(tail) == 0 {
 		gameLog, err := r.currentLog()
@@ -266,6 +286,9 @@ func (r *crashRun) finish(code int, stop crashStopIntent, exitErr error) error {
 		id = kind + "/" + name
 	}
 	r.reportID = id
+	if nativeReport && code == 0 && exitErr == nil {
+		r.crashed = r.crashedQuietly()
+	}
 	old, err := readConfigFile(r.dir, crashAlertFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

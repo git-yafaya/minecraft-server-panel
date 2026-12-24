@@ -6,7 +6,7 @@
 .tag.accent { color:var(--accent); background:var(--accent-soft); }
 .tag.danger { color:var(--danger); background:color-mix(in oklab,var(--danger) 10%,var(--surface)); }
 .tag.warn { color:var(--warn); background:color-mix(in oklab,var(--warn) 12%,var(--surface)); }
-.segments .count { margin-inline-start:4px; color:var(--faint); font-weight:400; font-variant-numeric:tabular-nums; }
+.segments .count { margin-inline-start:4px; color:var(--muted); font-weight:400; font-variant-numeric:tabular-nums; }
 .segments .count:empty { display:none; }
 .icon-button { width:32px; padding:0; flex:none; }
 .chip { min-height:28px; padding:0 10px; border-radius:999px; font-size:13px; font-weight:400; }

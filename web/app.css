@@ -101,7 +101,7 @@ summary { color:var(--muted); }
 .view-nav a:hover { color:var(--ink); background:var(--surface-2); text-decoration:none; }
 .view-nav a[aria-current] { color:var(--accent); background:var(--accent-soft); }
 .sidebar-foot { margin-top:auto; display:grid; gap:8px; }
-.panel-mark { padding:0 12px; color:var(--faint); font-size:11px; }
+.panel-mark { padding:0 12px; color:var(--muted); font-size:11px; }
 .segments { position:relative; isolation:isolate; display:inline-flex; max-width:100%; align-items:stretch; background:var(--surface-2); border:1px solid var(--line); padding:2px; border-radius:8px; vertical-align:middle; }
 .segments :is(button,label) { z-index:1; position:relative; display:inline-flex; align-items:center; justify-content:center; gap:4px; color:var(--muted); background:transparent; border:0; border-radius:6px; min-width:0; min-height:26px; padding:0 10px; font-size:12px; font-weight:500; cursor:pointer; white-space:nowrap; }
 .segments .selected,.segments [aria-pressed=true],.segments label:has(:checked) { color:var(--ink); background:var(--surface); }
@@ -238,7 +238,7 @@ dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
 .instance-path { grid-template-columns:minmax(0,1fr) auto; gap:8px; margin:4px 0 8px; }
 .instance-pack { grid-template-columns:repeat(2,minmax(0,1fr)); padding-top:8px; }
 #instancePackMore summary { font-size:13px; min-height:28px; }
-.setup-tip { display:block; color:var(--faint); }
+.setup-tip { display:block; color:var(--muted); }
 .chosen-dir { display:flex; justify-content:space-between; gap:8px; align-items:center; margin-bottom:16px; padding:8px 8px 8px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:12px; }
 #inspectedDir { display:flex; min-width:0; white-space:nowrap; }
 #inspectedDir>span { overflow:hidden; }
@@ -247,7 +247,7 @@ dialog .card-head .icon-button { margin:-6px -8px -6px 0; color:var(--muted); }
 #chooseAgain { flex:none; white-space:nowrap; min-height:28px; }
 #instanceFeedback:not(:empty),#instanceProfile button[type=submit] { margin-top:16px; }
 .setup-card button[type=submit].primary { width:100%; min-height:40px; }
-.landing-foot { color:var(--faint); }
+.landing-foot { color:var(--muted); }
 .drawer-shade { background:var(--scrim); position:fixed; inset:0; border:0; border-radius:0; z-index:28; }
 @media(max-width:899.98px) {
   #menuButton { display:inline-flex; }

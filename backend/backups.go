@@ -21,6 +21,9 @@ import (
 
 var pointID = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`)
 
+// 手动、定时、空服时、恢复前。保留份数只清理定时和空服时自动做的。
+var pointReasons = []string{"manual", "scheduled", "empty", "before-restore"}
+
 type pointMeta struct {
 	Format int    `json:"format"`
 	World  string `json:"world"`
@@ -86,7 +89,7 @@ func (m pointMeta) member(f *zip.File) (int, string, error) {
 func pointMetadata(z *zip.Reader) (pointMeta, error) {
 	var m pointMeta
 	e := json.Unmarshal([]byte(z.Comment), &m)
-	if e != nil || (m.Format != 1 && m.Format != 2) || m.At == nil || !localWorldName(m.World) || (m.Reason != "manual" && m.Reason != "empty" && m.Reason != "before-restore") {
+	if e != nil || (m.Format != 1 && m.Format != 2) || m.At == nil || !localWorldName(m.World) || !slices.Contains(pointReasons, m.Reason) {
 		return m, errors.New("备份信息不完整")
 	}
 	var identified, included [len(worldDimensions)]bool
@@ -207,40 +210,6 @@ func (p *panel) deleteBackup(id string) error {
 	return nil
 }
 
-func worldFiles(folder string) (map[string]fileMark, error) {
-	files := map[string]fileMark{}
-	e := filepath.WalkDir(folder, func(path string, d fs.DirEntry, e error) error {
-		if e != nil {
-			return e
-		}
-		if path == folder {
-			return nil
-		}
-		name, e := filepath.Rel(folder, path)
-		if e != nil {
-			return e
-		}
-		if name == "session.lock" {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if strings.Contains(filepath.ToSlash(name), `\`) {
-			return errors.New("存档文件名中含有不支持的反斜杠")
-		}
-		st, e := d.Info()
-		if e != nil {
-			return e
-		}
-		if !st.IsDir() && !st.Mode().IsRegular() {
-			return fmt.Errorf("存档含有链接或特殊文件：%s", name)
-		}
-		files[name] = mark(st)
-		return nil
-	})
-	return files, e
-}
 func checkLevel(r io.Reader) error {
 	g, e := gzip.NewReader(r)
 	if e != nil {
@@ -256,66 +225,6 @@ func checkLevel(r io.Reader) error {
 	}
 	_, e = io.Copy(io.Discard, g)
 	return e
-}
-func (p *panel) captureFiles(name, temp string, folders worldFolders, clone func(string, string, map[string]fileMark) error) (string, []string, error) {
-	snapshot := func() (map[string]map[string]fileMark, error) {
-		if err := p.confirmFolders(name, folders); err != nil {
-			return nil, err
-		}
-		files := make(map[string]map[string]fileMark, len(folders))
-		for dir := range folders {
-			found, err := worldFiles(filepath.Join(p.game, dir))
-			if err != nil {
-				return nil, err
-			}
-			files[dir] = found
-		}
-		return files, nil
-	}
-	for attempt := range 3 {
-		before, e := snapshot()
-		if e != nil && !os.IsNotExist(e) {
-			return "", nil, e
-		}
-		target := filepath.Join(temp, fmt.Sprintf("world-%d", attempt))
-		if e == nil {
-			if e = os.Mkdir(target, 0700); e != nil {
-				return "", nil, e
-			}
-			for _, dir := range slices.Sorted(maps.Keys(folders)) {
-				e = clone(filepath.Join(p.game, dir), filepath.Join(target, dir), before[dir])
-				if e != nil {
-					break
-				}
-			}
-			if e == nil {
-				after, e := snapshot()
-				if e != nil && !os.IsNotExist(e) {
-					return "", nil, e
-				}
-				if e == nil && maps.EqualFunc(before, after, maps.Equal[map[string]fileMark, map[string]fileMark]) {
-					var names []string
-					for dir, files := range before {
-						names = append(names, dir)
-						for file := range files {
-							names = append(names, filepath.Join(dir, file))
-						}
-					}
-					slices.Sort(names)
-					return target, names, nil
-				}
-			} else if attempt == 2 {
-				return "", nil, wrap("复制存档失败，请检查磁盘空间", e)
-			}
-			if e = os.RemoveAll(target); e != nil {
-				return "", nil, e
-			}
-		}
-		if attempt < 2 {
-			time.Sleep(300 * time.Millisecond)
-		}
-	}
-	return "", nil, errors.New("存档文件在复制期间持续变化，请稍后再备份")
 }
 func packWorld(file, clone string, files []string, m pointMeta) error {
 	out, e := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -415,7 +324,9 @@ func checkPoint(path string) error {
 	}
 	return nil
 }
-func (p *panel) writePoint(name, reason string, folders worldFolders) (string, error) {
+
+// 副本做好后立即调用 captured，压缩和校验不必再让游戏等着。
+func (p *panel) writePoint(name, reason string, folders worldFolders, captured func()) (string, error) {
 	base := p.pointDir()
 	if e := os.MkdirAll(base, 0700); e != nil {
 		return "", e
@@ -434,14 +345,17 @@ func (p *panel) writePoint(name, reason string, folders worldFolders) (string, e
 			return "", invalid("备份目录请放在所有存档目录之外")
 		}
 	}
-	temp, e := os.MkdirTemp(base, ".制作中-")
+	work, e := newStage(base, backupStagePrefix)
 	if e != nil {
 		return "", e
 	}
-	defer os.RemoveAll(temp)
-	clone, files, e := p.captureFiles(name, temp, folders, cloneWorld)
+	defer work.remove()
+	clone, files, e := p.captureFiles(name, work.dir, folders, cloneWorld)
 	if e != nil {
 		return "", e
+	}
+	if captured != nil {
+		captured()
 	}
 	now := time.Now()
 	at := now.UnixMilli()
@@ -450,13 +364,13 @@ func (p *panel) writePoint(name, reason string, folders worldFolders) (string, e
 		return "", e
 	}
 	id := now.Format("20060102-150405") + "-" + suffix[:8]
-	path := filepath.Join(temp, "world.zip")
+	path := filepath.Join(work.dir, "world.zip")
 	format := 1
 	if len(folders) > 1 {
 		format = 2
 	}
 	if e = packWorld(path, clone, files, pointMeta{Format: format, World: name, At: &at, Reason: reason}); e != nil {
-		return "", e
+		return "", diskError(e)
 	}
 	if e = checkPoint(path); e != nil {
 		return "", wrap("新备份校验失败，请检查存档后重试。详情", e)
@@ -467,16 +381,17 @@ func (p *panel) writePoint(name, reason string, folders worldFolders) (string, e
 	if e = p.confirmFolders(name, folders); e != nil {
 		return "", e
 	}
-	if e = os.Link(path, filepath.Join(base, id+".zip")); e != nil {
+	// 编号带随机后缀，不会撞上已有备份。exFAT 移动硬盘没有硬链接，只能改名。
+	if e = os.Rename(path, filepath.Join(base, id+".zip")); e != nil {
 		return "", e
 	}
 	return id, nil
 }
 func (p *panel) backup(name string) error {
-	return p.backupWorld(name, "")
+	return p.backupWorld(name, "", "manual")
 }
 
-func (p *panel) backupWorld(name, emptyPID string) error {
+func (p *panel) backupWorld(name, emptyPID, reason string) error {
 	folders, e := p.worldFolders(name)
 	if e != nil {
 		return e
@@ -495,7 +410,10 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 	if e = p.checkWorldOwners(folders, pid); e != nil {
 		return e
 	}
-	reason := "manual"
+	if e = p.checkBackupSpace(folders); e != nil {
+		return e
+	}
+	var captured func()
 	if pid != "" {
 		var joinCursor logCursor
 		if emptyPID != "" {
@@ -528,18 +446,24 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 			}
 		}
 		p.setProgress("正在等待游戏保存玩家和区块")
-		f, e := logTail(p.logPath())
+		f, e := followLog(p.logPath())
 		if e != nil {
 			return e
 		}
 		defer f.Close()
+		autosave, e := p.pauseAutosave()
+		if e != nil {
+			return e
+		}
+		defer autosave.release()
+		captured = autosave.release
 		cmd, marker := "save-all flush", ""
 		if emptyPID != "" {
 			id, e := uniqueID()
 			if e != nil {
 				return e
 			}
-			reason, cmd, marker = "empty", "execute unless entity @a run save-all flush", "mc_panel:backup_"+id
+			cmd, marker = "execute unless entity @a run save-all flush", "mc_panel:backup_"+id
 		}
 		if e = p.control.Send(cmd); e != nil {
 			return e
@@ -552,9 +476,10 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 		}
 		saved, checked := false, false
 		e = waitFor(100*time.Second, "未确认存档已落盘，本次备份已取消", func() (bool, error) {
-			err := completeLines(f, func(line string) {
+			err := f.lines(func(line string) {
 				if !checked {
-					saved = saved || serverSaid(line, "Saved the game")
+					autosave.observe(line)
+					saved = saved || worldSaved(line)
 					checked = marker != "" && serverSaid(line, "Storage "+marker+" has the following contents: {}")
 				}
 			})
@@ -578,10 +503,13 @@ func (p *panel) backupWorld(name, emptyPID string) error {
 	if e = p.checkWorldOwners(folders, pid); e != nil {
 		return e
 	}
-	if _, e = p.writePoint(name, reason, folders); e != nil {
+	if _, e = p.writePoint(name, reason, folders, captured); e != nil {
 		return e
 	}
 	p.setProgress("当前存档已备份并通过校验")
+	if reason == "scheduled" || reason == "empty" {
+		return p.pruneBackups(name)
+	}
 	return nil
 }
 
@@ -682,22 +610,48 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 	if e = p.checkWorldOwners(folders, pid); e != nil {
 		return e
 	}
+	// 恢复前还要给当前存档做一份备份，放不下就别先把服停了。
+	if e = p.checkBackupSpace(folders); e != nil {
+		return e
+	}
 	p.clearCrashRestartWait()
-	temp, e := os.MkdirTemp(p.game, ".面板恢复-")
+	work, e := newStage(p.game, restoreStagePrefix)
 	if e != nil {
 		return e
 	}
+	temp := work.dir
 	keepTemp, marked := false, false
 	record := filepath.Join(p.game, worldRestoreRecord)
-	defer func() {
-		if marked && !keepTemp {
-			if err := os.Remove(record); err != nil {
-				keepTemp = true
-				result = errors.Join(result, wrap("无法清理恢复记录 "+record, err))
-			}
+	safety := ""
+	// 每组目录只能逐一交换。若面板在两次移动间退出，记录会阻止下次开服。
+	markSwitching := func() error {
+		data, err := json.MarshalIndent(object{"world": name, "stagingDirectory": temp, "restorePoint": source,
+			"beforeRestorePoint": filepath.Join(p.pointDir(), safety+".zip"), "originalFolders": slices.Sorted(maps.Keys(folders))}, "", "  ")
+		if err == nil {
+			err = atomicWrite(record, data)
 		}
+		marked = err == nil
+		return err
+	}
+	unmarkSwitching := func() error {
+		if !marked {
+			return nil
+		}
+		if err := os.Remove(record); err != nil {
+			keepTemp = true
+			return wrap("无法清理恢复记录 "+record, err)
+		}
+		marked = false
+		return nil
+	}
+	defer func() {
 		if !keepTemp {
-			os.RemoveAll(temp)
+			result = errors.Join(result, unmarkSwitching())
+		}
+		if keepTemp {
+			result = errors.Join(result, work.precious())
+		} else {
+			work.remove()
 		}
 	}()
 	p.setProgress("正在解包并校验所选备份")
@@ -724,8 +678,8 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 			return e
 		}
 		p.setProgress("正在创建恢复前备份")
-		safety, e := p.writePoint(name, "before-restore", folders)
-		if e != nil {
+		var e error
+		if safety, e = p.writePoint(name, "before-restore", folders, nil); e != nil {
 			return e
 		}
 		again, e := p.runtimePID(folder)
@@ -751,24 +705,19 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 				moves = append(moves, worldMove{staged, live, false})
 			}
 		}
-		if len(moves) > 1 {
-			// 每组目录只能逐一交换。若面板在两次移动间退出，记录会阻止下次开服。
-			data, err := json.MarshalIndent(object{"world": name, "stagingDirectory": temp, "restorePoint": source,
-				"beforeRestorePoint": filepath.Join(p.pointDir(), safety+".zip"), "originalFolders": slices.Sorted(maps.Keys(folders))}, "", "  ")
-			if err != nil {
-				return err
-			}
-			file := filepath.Join(temp, worldRestoreRecord)
-			if err = atomicWrite(file, data); err != nil {
-				return err
-			}
-			if err = os.Link(file, record); err != nil {
-				return err
-			}
-			marked = true
+		if e = work.precious(); e != nil {
+			return e
 		}
-		moved, e = applyWorldMoves(moves)
-		if e != nil {
+		if len(moves) > 1 {
+			if e = markSwitching(); e != nil {
+				return e
+			}
+		}
+		if moved, e = applyWorldMoves(moves); e != nil {
+			return e
+		}
+		// 目录已经各就各位，开服要等几分钟，这期间退出面板不该再拦住下次开服。
+		if e = unmarkSwitching(); e != nil {
 			return e
 		}
 		if wasOnline {
@@ -779,6 +728,12 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 		return nil
 	}
 	if cause := apply(); cause != nil {
+		if len(moved) > 1 && !marked {
+			if err := markSwitching(); err != nil {
+				keepTemp = true
+				return wrap("没有回滚，切换前的目录保留在 "+temp, errors.Join(cause, err))
+			}
+		}
 		if stopNew != nil {
 			if err := stopNew(); err != nil {
 				keepTemp = true
@@ -806,10 +761,11 @@ func (p *panel) restore(name, id string, wasOnline bool) (result error) {
 			if e = p.currentWorld(name); e != nil {
 				return errors.Join(cause, e)
 			}
-			if !marked {
-				if e = p.confirmFolders(name, folders); e != nil {
-					return errors.Join(cause, e)
-				}
+			if e = unmarkSwitching(); e != nil {
+				return errors.Join(cause, e)
+			}
+			if e = p.confirmFolders(name, folders); e != nil {
+				return errors.Join(cause, e)
 			}
 			if e = p.checkWorldOwners(folders, ""); e != nil {
 				return wrap("原存档已保留，无法安全重新开服", errors.Join(cause, e))

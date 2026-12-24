@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
@@ -30,9 +31,12 @@ type managedExit struct {
 func recordManagedExit(path, id string, at time.Time, run *crashRun, code int, stop crashStopIntent, exitErr error) error {
 	reportErr := run.finish(code, stop, exitErr)
 	normal := code == 0 || stop.direct || run != nil && run.intentional
-	if run == nil && !stop.conditionalAt.IsZero() && at.Sub(stop.conditionalAt) <= 120*time.Second {
+	if run == nil && !stop.conditionalAt.IsZero() && at.Sub(stop.conditionalAt) <= stopLimit {
 		// 采集日志不可用时，保留刚发出的空服停机意图。
 		normal = true
+	}
+	if run != nil && run.crashed {
+		normal = false
 	}
 	event := managedExit{LaunchID: id, At: at.UnixMilli(), Normal: normal}
 	if run != nil {
@@ -67,6 +71,12 @@ type crashRestart struct {
 	path    string
 	seen    managedExit
 	pending bool
+	// 上次自动开服连进程都没启动起来的时刻，从这里重新倒计时。
+	failedAt int64
+}
+
+func (r *crashRestart) dueAt() int64 {
+	return max(r.seen.At, r.failedAt) + crashRestartDelay.Milliseconds()
 }
 
 func (p *panel) loadCrashRestart() error {
@@ -177,6 +187,7 @@ func (p *panel) observeCrashExit(now time.Time) error {
 		}
 	}
 	r.seen, r.pending = event, pending
+	p.forgetObserved()
 	return nil
 }
 
@@ -192,6 +203,19 @@ func (p *panel) crashRestartPending() bool {
 	return r.pending
 }
 
+// 监管器记下的真实退出时间。之后在面板外又开过服的不算数，存档锁文件会更新。
+func (p *panel) stoppedAt(folder string) int64 {
+	r := &p.restarts
+	r.mu.Lock()
+	at := r.seen.At
+	r.mu.Unlock()
+	const lockSlack = 5 * time.Second
+	if st, err := os.Stat(filepath.Join(folder, "session.lock")); err == nil && st.ModTime().UnixMilli() > at+lockSlack.Milliseconds() {
+		return 0
+	}
+	return at
+}
+
 func (p *panel) crashRestartStatus(now time.Time) object {
 	r := &p.restarts
 	r.mu.Lock()
@@ -202,7 +226,7 @@ func (p *panel) crashRestartStatus(now time.Time) object {
 	}
 	if r.pending {
 		status["id"] = r.seen.LaunchID
-		status["remainingMs"] = max(int64(0), r.seen.At+crashRestartDelay.Milliseconds()-now.UnixMilli())
+		status["remainingMs"] = max(int64(0), r.dueAt()-now.UnixMilli())
 	}
 	if r.seen.LaunchID != "" && r.seen.LaunchID == r.stored.Limited {
 		status["limited"] = true
@@ -284,7 +308,7 @@ func (p *panel) watchCrashRestarts(ctx context.Context) {
 			delay := time.Second
 			r := &p.restarts
 			r.mu.Lock()
-			if left := time.Until(time.UnixMilli(r.seen.At).Add(crashRestartDelay)); r.pending && left > 0 {
+			if left := time.Until(time.UnixMilli(r.dueAt())); r.pending && left > 0 {
 				delay = min(left, delay)
 			}
 			r.mu.Unlock()
@@ -300,7 +324,7 @@ func (p *panel) crashRestartTick(ctx context.Context, now time.Time) error {
 		r.mu.Unlock()
 		return err
 	}
-	if !r.pending || ctx.Err() != nil || now.UnixMilli() < r.seen.At+crashRestartDelay.Milliseconds() || !p.claim() {
+	if !r.pending || ctx.Err() != nil || now.UnixMilli() < r.dueAt() || !p.claim() {
 		r.mu.Unlock()
 		return nil
 	}
@@ -316,6 +340,7 @@ func (p *panel) crashRestartTick(ctx context.Context, now time.Time) error {
 		return err
 	}
 	r.pending = false
+	event := r.seen
 	r.mu.Unlock()
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -325,9 +350,38 @@ func (p *panel) crashRestartTick(ctx context.Context, now time.Time) error {
 		err = p.performPower(config["name"], "start-server", true)
 	}
 	if err != nil {
-		p.setProgress("自动重启未完成：" + err.Error())
+		message := "自动重启未完成：" + err.Error()
+		again, retryErr := p.retryCrashRestart(event, now)
+		if again {
+			message += "，稍后再试"
+		}
+		p.setProgress(message)
+		err = errors.Join(err, retryErr)
 	}
 	return err
+}
+
+// 崩溃后端口或存档锁可能过一会儿才释放。没启动起来就再等一轮，仍受 10 分钟 3 次的限制。
+func (p *panel) retryCrashRestart(event managedExit, now time.Time) (bool, error) {
+	live, err := p.control.Session()
+	if err != nil || live {
+		return false, err
+	}
+	r := &p.restarts
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	latest, err := r.readExit()
+	if err != nil || latest.LaunchID != event.LaunchID || r.stored.Disabled {
+		// 进程启动后又退出的，由新的退出回执决定。
+		return false, err
+	}
+	if r.stored.recentAttempts(now) >= crashRestartLimit {
+		next := r.stored
+		next.Limited = event.LaunchID
+		return false, p.storeCrashRestart(next)
+	}
+	r.failedAt, r.pending = now.UnixMilli(), true
+	return true, nil
 }
 
 // 面板事件单独保存在历史库。按当时的游戏日志游标合并，导出和显示共用来源标记。

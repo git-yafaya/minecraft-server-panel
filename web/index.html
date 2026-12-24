@@ -138,7 +138,7 @@
     <div class="head-title"><button id="menuButton" class="ghost icon-button" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-menu"></use></svg></button><span id="headServer" class="head-server" aria-hidden="true"></span><h1 id="viewTitle" tabindex="-1">概览</h1></div>
     <div class="global-controls"><span id="status" class="status" role="status"></span><button type="button" id="cancelCrashRestart" hidden>取消重启</button>
       <div id="powerActions" role="group" aria-label="服务端控制">
-        <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" class="danger-outline" hidden>停服</button>
+        <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" class="danger-outline" hidden>停服</button><button type="button" id="forceStop" class="danger-outline" aria-haspopup="dialog" aria-controls="confirmDialog" hidden>强制结束</button>
       </div>
     </div>
   </div></header>
@@ -515,7 +515,8 @@
   <p class="page-note" id="backupPlanStatus" role="status" hidden></p>
   <section class="card ops-card" aria-labelledby="recoveryTitle">
     <div class="card-head"><h2 id="recoveryTitle">备份记录</h2><small id="backupCount" class="ops-count"></small></div>
-    <div class="ops-auto" id="backupAuto" hidden><span id="backupAutoText"></span><a id="backupAutoLink" href="#schedules"></a></div>
+    <div class="ops-auto" id="backupAuto" hidden><span id="backupAutoText"></span><a id="backupAutoLink" href="#schedules"></a>
+      <div class="backup-keep" id="backupKeepRow" hidden><label for="backupKeep">自动备份保留</label><mc-select id="backupKeep" aria-label="自动备份保留几份"><option value="0">全部</option><option value="5">最近 5 份</option><option value="10">最近 10 份</option><option value="20">最近 20 份</option><option value="50">最近 50 份</option></mc-select><small>只清理「定时」和「空服时」的备份</small></div></div>
     <p id="recoveryStatus" class="ops-empty-text" role="status"></p>
     <ul id="backupList" class="ops-list backup-list" aria-labelledby="recoveryTitle"></ul>
     <p id="restoreHint" class="hint" hidden></p>
@@ -817,7 +818,7 @@
   </form></dialog>
 <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
   <form method="dialog" id="confirmForm">
-    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p><ul id="confirmItems" aria-label="待更新文件" tabindex="0" hidden></ul>
+    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p><ul id="confirmItems" aria-labelledby="confirmMessage" tabindex="0" hidden></ul>
     <label id="confirmMatchLabel" hidden><span></span><input id="confirmMatch" type="text" autocomplete="off" spellcheck="false"></label>
     <div class="world-actions confirm-actions"><button type="button" id="confirmCancel" autofocus>取消</button>
       <button type="submit" id="confirmAccept" value="accept"></button></div>

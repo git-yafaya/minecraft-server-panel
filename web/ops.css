@@ -30,15 +30,15 @@
 .task-badge { display:inline-flex; align-items:center; gap:6px; padding:0 8px; min-height:20px; border-radius:999px; background:var(--accent-soft); color:var(--ink); font-size:11px; font-weight:500; white-space:nowrap; }
 .task-badge::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--accent); }
 .task-meta,.task-last { margin:0; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
-.task-last { font-size:12px; color:var(--faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.task-last { font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .task-last[data-status=failed] { color:var(--danger); }
 .task-last[data-status=skipped],.task-last[data-status=missed] { color:color-mix(in oklab,var(--warn),var(--ink) 25%); }
 .task-next { display:grid; justify-items:end; gap:0; text-align:end; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.task-next small { color:var(--faint); font-size:11px; }
+.task-next small { color:var(--muted); font-size:11px; }
 .task-next span { font-size:13px; }
 .task-row[data-state=disabled] .task-title strong,.task-row[data-state=disabled] .task-next span,.task-row[data-state=finished] .task-title strong { color:var(--muted); }
 .task-switch { display:flex; align-items:center; }
-.task-ended { color:var(--faint); font-size:11px; white-space:nowrap; }
+.task-ended { color:var(--muted); font-size:11px; white-space:nowrap; }
 .task-toggle[aria-busy=true] { opacity:.6; }
 #scheduleDone .task-row { padding-block:10px; }
 
@@ -98,6 +98,9 @@
 /* 备份 */
 .ops-auto { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; margin:4px 0 8px; padding:10px 12px; border-radius:8px; background:var(--surface-2); color:var(--muted); font-size:13px; }
 .ops-auto a { font-weight:500; white-space:nowrap; }
+.backup-keep { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; flex-basis:100%; }
+.backup-keep mc-select { width:auto; min-width:136px; }
+.backup-keep small { font-size:12px; }
 .backup-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:4px 16px; padding:12px 0; }
 .backup-row+.backup-row { border-top:1px solid var(--line); }
 .backup-main { display:grid; gap:2px; min-width:0; }
@@ -129,7 +132,7 @@
 #trendPoint.trend-scrub:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 .trend-plot figcaption { display:flex; flex-wrap:wrap; gap:2px 16px; padding-top:6px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 .trend-plot figcaption span:empty { display:none; }
-#trendStatus { margin-inline-start:auto; color:var(--faint); }
+#trendStatus { margin-inline-start:auto; color:var(--muted); }
 .incident-logs #incidentLines { max-height:min(48vh,30rem); }
 .profile-card .card-head button { min-height:28px; font-size:12px; }
 .profile-choice { margin-bottom:8px; }

@@ -173,6 +173,10 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
   ctx.window.drawDashboard(data,[]);
   assert.equal(byId('overviewName').textContent,'Minecraft');
   assert.equal(byId('dashboardLogTitle').textContent,'上次运行的日志');
+  data.game.stoppedAt = Date.now();
+  ctx.window.drawDashboard(data,[]);
+  assert.match(byId('dashboardUptime').textContent,/^停于今天 \d\d:\d\d$/);
+  assert.equal(byId('dashboardUptime').hidden,false);
   data.game.performance = {tps:12,mspt:60}; Object.assign(data.game,{online:true,processActive:true,startFailure:''});
   ctx.window.drawDashboard(data,[]);
   assert.deepEqual(cards.map(c => c.querySelector('.metric-flag').textContent),['','明显卡顿','过高','']);
@@ -215,7 +219,7 @@ test('诊断图不把停服占位当读数，少量样本按实际首尾绘制�
   const paint = samples => {
     ctx.readings = samples; run('trendData = {samples:readings,interval:15,start:0,end:3600000}; drawTrend()');
   };
-  for (const [samples,message] of [[[],'这段时间服务端没有运行，没有性能记录。'],[[{at:1000,tps:null}],'这段时间没有 TPS 读数。']]) {
+  for (const [samples,message] of [[[],'这段时间服务端没有运行，没有性能记录。'],[[{at:1000,tps:null}],'这段时间没有流畅度读数。']]) {
     paint(samples);
     assert.equal(byId('trendEmpty').textContent,message);
     assert.equal(byId('trendPlot').hidden,true);
@@ -534,6 +538,35 @@ test('备份页：立即备份和等空服时备份在工具栏，自动备份�
   assert.equal(byId('backupWorld').hidden,false);
 });
 
+test('自动备份保留份数：有自动备份才显示，会删掉旧备份时先确认', async () => {
+  const {ctx,data,load,byId} = page('paper');
+  const select = byId('backupKeep');
+  select.options = ['0','5','10'].map(value => ({value})); select.add = option => select.options.push(option); select.value = '0';
+  load('world','schedules','backups');
+  ctx.actionRevision = 0; ctx.refreshState = () => {}; ctx.Option = function(label,value) { return {label,value}; };
+  ctx.panelRequest = async () => ({ok:true,json:async () => ({now:'2026-12-07T09:00:10+09:00',timezone:'Asia/Tokyo',tasks:[]})});
+  byId('workspace').dataset.view = 'backups';
+  const point = (id,reason,world = 'world') => ({id,world,reason,at:1000,bytes:1});
+  data.backups = {points:[point('a','manual')],keep:0};
+  ctx.paintWorldViews(); await new Promise(setImmediate);
+  assert.equal(byId('backupKeepRow').hidden,true,'只有手动备份时不打扰');
+  data.backups = {points:[...Array.from({length:7},(_,i) => point('s' + i,i % 2 ? 'scheduled' : 'empty')),point('m','manual'),point('o','scheduled','旧世界')],keep:12};
+  ctx.paintWorldViews();
+  assert.equal(byId('backupKeepRow').hidden,false); assert.equal(select.value,'12'); assert.equal(select.options.at(-1).label,'最近 12 份');
+  assert.equal(byId('backupList').children.find(row => row.children[2].children[0].dataset.point === 's1').children[0].children[0].children[1].textContent,'定时');
+  const sent = [], asked = [];
+  ctx.postAction = async body => { sent.push(body); return {message:'已保存'}; };
+  ctx.notice = () => {};
+  let accept = false;
+  ctx.confirmAction = async (title,message) => { asked.push(message); return accept; };
+  select.value = '5'; await select.events.change();
+  assert.equal(sent.length,0); assert.match(asked[0],/最早的 3 份/); assert.equal(select.value,'12','取消后退回原值');
+  accept = true; select.value = '5'; await select.events.change();
+  assert.deepEqual({...sent[0]},{action:'set-backup-keep',current:'world',keep:5}); assert.equal(sent.length,1); assert.equal(select.value,'5');
+  select.value = '10'; await select.events.change();
+  assert.equal(asked.length,2,'不会删东西时直接保存'); assert.equal(sent.at(-1).keep,10);
+});
+
 test('确认接入保存完整路径提示，重选目录沿用完整输入', () => {
   const {ctx,load,run,byId,make} = page('fabric');
   load('instances');
@@ -601,6 +634,37 @@ test('自定义程序的停服和重启确认说明实际操作，Java 服务端
     await byId('powerActions').onclick({target:{closest:() => ({dataset:{power:action}})}});
     assert.deepEqual(confirmation,expected);
   }
+});
+
+test('停服迟迟停不下来才出现强制结束，确认说明后果，已经停好时不再发送', async () => {
+  const {ctx,load,run,byId,data} = page('paper');
+  const powers = ['start-server','restart-server','stop-server'].map(power => Object.assign(ctx.make('button'),{dataset:{power}}));
+  byId('powerActions').querySelectorAll = () => powers;
+  load('console_tools','app');
+  Object.assign(ctx,{state:data,paintWorldViews() {},refreshState() {},profile:{edition:'java'}});
+  run('panelData = state; connected = true; trendData = undefined; paintWorldViews = refreshState = () => {}');
+  const sent = [], notices = [];
+  ctx.postAction = async body => { sent.push(body); return {message:'服务端已强制结束'}; };
+  ctx.notice = text => notices.push(text);
+  let asked;
+  ctx.confirmAction = async (title,message,verb,options) => { asked = {title,message,verb,...options}; return true; };
+  const force = byId('forceStop'), shown = () => powers.filter(button => !button.hidden).map(button => button.dataset.power);
+  Object.assign(data.world,{busy:true,progress:'正在停服'});
+  ctx.paintWorldControls();
+  assert.equal(force.hidden,true); assert.deepEqual(shown(),['restart-server','stop-server']);
+  Object.assign(data.world,{progress:'正在停服，服务端还没停下来，已等 45 秒'}); data.game.stopStalled = true;
+  ctx.paintWorldControls();
+  assert.equal(force.hidden,false); assert.deepEqual(shown(),[]);
+  await force.onclick();
+  assert.deepEqual({...sent[0]},{action:'force-stop-server',current:'world'}); assert.equal(sent.length,1);
+  assert.equal(asked.danger,true); assert.match(asked.items.join(),/进度会丢失[\s\S]*重启或恢复，会接着做完/);
+  // 等满之后操作已经结束，还能再停一次，也还能强制结束。
+  data.world.busy = false; ctx.paintWorldControls();
+  assert.equal(force.hidden,false); assert.deepEqual(shown(),['restart-server','stop-server']);
+  ctx.confirmAction = async () => { delete data.game.stopStalled; return true; };
+  await force.onclick();
+  assert.equal(sent.length,1); assert.match(notices.at(-1),/不用强制结束/);
+  ctx.paintWorldControls(); assert.equal(force.hidden,true);
 });
 
 test('控制台记住采集开关，导出的原文跟随当前选择', async () => {
