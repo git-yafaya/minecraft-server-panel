@@ -4,9 +4,13 @@ const crashKinds = {minecraft:'游戏崩溃', jvm:'JVM 崩溃', startup:'启动�
 const crashClock = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const crashFullDate = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 
+// 诊断只有性能和崩溃两页；旧链接里的 tab=lag 和卡顿详情都归到性能页。
 function diagnosticTab(params) {
-  if (params.get('tab') === 'crashes') return 'crashes';
-  return params.get('tab') === 'lag' || params.has('at') ? 'lag' : 'performance';
+  return params.get('tab') === 'crashes' ? 'crashes' : 'performance';
+}
+function crashSizeText(size) {
+  if (!Number.isFinite(size) || size < 0) return '';
+  return size < 1048576 ? Math.max(1, Math.ceil(size / 1024)) + ' KiB' : (size / 1048576).toFixed(1) + ' MiB';
 }
 function crashHash(id) {
   return '#diagnostics?' + new URLSearchParams({tab:'crashes',id});
@@ -39,7 +43,7 @@ function drawCrashFrames(pre, frames) {
 }
 
 if (typeof document !== 'undefined') (() => {
-  let loading, current, searchFrom = 0, dismissed = '';
+  let loading, current, searchIndex = -1, dismissed = '';
   const raw = byId('crashRaw'), query = byId('crashQuery');
   function modLink(key, label, canBrowse) {
     const a = make(canBrowse ? 'a' : 'span',label);
@@ -97,27 +101,27 @@ if (typeof document !== 'undefined') (() => {
       if (!signal.aborted) rows.forEach(fill => fill(data.items));
     } catch (error) { if (!signal.aborted) rows.forEach(fill => fill(null,error)); }
   }
-  function findText() {
+  // 搜索原文：Enter 或「下一处」逐个跳转，显示第几处、共几处。
+  function findText(step = 1) {
     setText('crashMatches','');
     const source = current?.raw || '';
     const needle = query.value;
-    if (!needle) { raw.textContent = source; searchFrom = 0; return; }
-    const pattern = new RegExp(escapeSearch(needle),'giu');
-    pattern.lastIndex = searchFrom;
-    let match = pattern.exec(source);
-    if (!match && searchFrom) match = pattern.exec(source);
-    if (!match) { raw.textContent = source; setText('crashMatches','无匹配'); return; }
+    if (!needle) { raw.textContent = source; searchIndex = -1; return; }
+    const matches = [...source.matchAll(new RegExp(escapeSearch(needle),'giu'))];
+    if (!matches.length) { raw.textContent = source; searchIndex = -1; setText('crashMatches','没有找到'); return; }
+    searchIndex = (searchIndex + step + matches.length) % matches.length;
+    const match = matches[searchIndex], end = match.index + match[0].length;
     const mark = make('mark',match[0]);
-    searchFrom = match.index + match[0].length;
-    raw.replaceChildren(source.slice(0, match.index), mark, source.slice(searchFrom));
+    raw.replaceChildren(source.slice(0, match.index), mark, source.slice(end));
     mark.scrollIntoView({block:'nearest'});
-    setText('crashMatches','第 ' + (match.index + 1) + ' 个字符处');
+    setText('crashMatches','第 ' + (searchIndex + 1) + ' 处，共 ' + matches.length + ' 处');
   }
   function renderDetail(d, signal) {
     current = d;
     setText('crashTitle',crashKinds[d.type] || '崩溃详情');
     setCrashTime(byId('crashDate'),d.at);
-    setText('crashSize',addonSize(d.size));
+    setText('crashSize',crashSizeText(d.size));
+    byId('crashSize').hidden = !byId('crashSize').textContent;
     setText('crashSummary',d.summary);
     byId('crashSummary').title = d.summary;
     const causes = byId('crashCauses'), exception = byId('crashException');
@@ -142,7 +146,7 @@ if (typeof document !== 'undefined') (() => {
       summary.textContent = (extra.open ? '收起' : '展开') + '其余 ' + count + ' 帧';
       if (extra.open && !remaining.firstChild) drawCrashFrames(remaining,stack.slice(12));
     };
-    query.value = ''; searchFrom = 0;
+    query.value = ''; searchIndex = -1;
     setText('crashMatches',''); raw.textContent = d.raw;
     byId('crashTruncated').hidden = !d.truncated;
     setText('copyCrash', d.truncated ? '复制报告节选' : '复制完整报告');
@@ -152,6 +156,7 @@ if (typeof document !== 'undefined') (() => {
   }
   function renderRows(reports, returnId) {
     byId('crashTable').hidden = !reports?.length;
+    setText('crashCount',reports?.length ? reports.length + ' 份' : '');
     byId('crashEmpty').hidden = !reports || reports.length !== 0;
     let returnLink;
     byId('crashRows').replaceChildren(...(reports || []).map(d => {
@@ -160,7 +165,7 @@ if (typeof document !== 'undefined') (() => {
       if (returnId === d.id) returnLink = link;
       const date = make('td'), time = make('time');
       setCrashTime(time,d.at); date.append(time);
-      tr.append(date,make('td',crashKinds[d.type]),summary,make('td',addonSize(d.size),'numeric'));
+      tr.append(date,make('td',crashKinds[d.type] || '其他'),summary,make('td',crashSizeText(d.size) || '—','numeric'));
       tr.onclick = e => { if (!e.target.closest('a') && !window.getSelection()?.toString()) link.click(); };
       return tr;
     }));
@@ -175,7 +180,7 @@ if (typeof document !== 'undefined') (() => {
     loading = request; current = null;
     byId('crashList').hidden = Boolean(id); byId('crashDetail').hidden = true;
     renderRows(null);
-    setText('crashStatus','正在读取报告……');
+    setText('crashStatus','正在读取……');
     try {
       const response = await panelRequest(id ? '/api/crashes/detail?' + new URLSearchParams({id}) : '/api/crashes',{signal:request.signal});
       const data = await response.json();
@@ -188,7 +193,7 @@ if (typeof document !== 'undefined') (() => {
       if (!request.signal.aborted) {
         setText('crashStatus',error.message);
         if (id) {
-          const link = make('a','返回报告列表'); link.href = '#diagnostics?tab=crashes';
+          const link = make('a','回到崩溃报告'); link.href = '#diagnostics?tab=crashes';
           byId('crashStatus').append(' · ',link);
         }
       }
@@ -198,9 +203,9 @@ if (typeof document !== 'undefined') (() => {
     const button = e.target.closest('button[value]');
     if (button) location.hash = button.value === 'performance' ? 'diagnostics' : 'diagnostics?tab=' + button.value;
   };
-  query.oninput = () => { searchFrom = 0; findText(); };
-  query.onkeydown = event => { if (event.key === 'Enter') findText(); };
-  byId('crashNext').onclick = findText;
+  query.oninput = () => { searchIndex = -1; findText(); };
+  query.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); findText(event.shiftKey ? -1 : 1); } };
+  byId('crashNext').onclick = () => findText();
   byId('revealCrash').onclick = event => {
     if (current) return showInFinder(event.currentTarget,{target:'report',id:current.id});
   };
@@ -247,4 +252,4 @@ if (typeof document !== 'undefined') (() => {
   };
 })();
 
-if (typeof module !== 'undefined') module.exports = {diagnosticTab,crashHash,crashDateLabel,crashExceptionParts};
+if (typeof module !== 'undefined') module.exports = {diagnosticTab,crashHash,crashDateLabel,crashExceptionParts,crashSizeText};

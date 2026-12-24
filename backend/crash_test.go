@@ -386,12 +386,12 @@ func TestCrashConditionalStop(t *testing.T) {
 	stop := crashStopIntent{}
 	stop.sent(emptyStopCommand, &localGame{edition: "java", stopCommand: "stop"})
 	ack := []byte("[12:15:00] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping the server\n")
-	if stop.direct || !stop.conditionalExit(0, nil, nil, consoleCodePage) || !stop.conditionalExit(1, errors.New("wrapper exit"), ack, consoleCodePage) ||
-		stop.conditionalExit(1, errors.New("crash"), []byte("[12:15:00] [Server thread/INFO]: <Alex> Stopping the server"), consoleCodePage) {
+	if stop.direct || stop.conditionalExit(nil, consoleCodePage) || !stop.conditionalExit(ack, consoleCodePage) ||
+		stop.conditionalExit([]byte("[12:15:00] [Server thread/INFO]: <Alex> Stopping the server"), consoleCodePage) {
 		t.Fatal(stop)
 	}
 	stop.conditionalAt = time.Now().Add(-3 * time.Hour)
-	if stop.conditionalExit(1, errors.New("later crash"), ack, consoleCodePage) {
+	if stop.conditionalExit(ack, consoleCodePage) {
 		t.Fatal("未满足的空服条件屏蔽了后来的真实崩溃")
 	}
 }

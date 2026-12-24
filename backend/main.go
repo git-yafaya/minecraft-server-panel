@@ -151,11 +151,19 @@ func (p *panel) state(q url.Values) (object, error) {
 	}
 	availability := g.availability(active)
 	game := object{"managed": managed, "online": g.Online, "state": availability, "names": g.Names, "offlineLogin": strings.EqualFold(props["online-mode"], "false")}
+	if active && managed && p.stopStalled.Load() {
+		game["stopStalled"] = true
+	}
 	if g.StartedAt > 0 {
 		game["startedAt"] = g.StartedAt * 1000
 		game["uptimeSeconds"] = max(int64(0), time.Now().Unix()-g.StartedAt)
 	} else if g.Online && g.LastInactiveAtMS > 0 {
 		game["lastInactiveAt"] = g.LastInactiveAtMS
+	}
+	if !active {
+		if at := p.stoppedAt(folder); at > 0 {
+			game["stoppedAt"] = at
+		}
 	}
 	var reading worldReading
 	networkReady := false
@@ -245,6 +253,9 @@ func (p *panel) state(q url.Values) (object, error) {
 	if includeBackups {
 		if compat.Capabilities.Worlds {
 			v, _ := p.pointsList()
+			if keep, err := p.backupKeep(); v != nil && err == nil {
+				v["keep"] = keep
+			}
 			state["backups"] = v
 		}
 		state["emptyBackup"] = p.backupPlan.snapshot()
@@ -291,6 +302,8 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 			}
 		}
 		return queue("服务端操作已受理", func() error { return p.power(name, action) })
+	case "force-stop-server":
+		return 200, "服务端已强制结束，没来得及存盘的进度会丢失", p.forceStop()
 	case "schedule-empty-restart":
 		return 202, "已安排一次空服维护", p.schedule(ctx, name, &p.plan)
 	case "schedule-empty-backup":
@@ -330,11 +343,24 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 			offline = b["fromOffline"] == true
 			msg = "已开始应用启动设置"
 		}
+		if b["saveOnly"] == true {
+			// 只写入文件，不开服也不重启，下次开服时生效。
+			return 200, "启动设置已保存，下次开服时生效", p.saveStartupOnly(name, updates, heap)
+		}
 		return queue(msg, func() error { return p.restartSettings(name, updates, heap, offline) })
 	case "new-world":
-		return queue("已开始切换存档", func() error { return p.newWorld(name, retireWorld) })
+		seed, e := worldSeed(b["seed"])
+		if e != nil {
+			return 0, "", e
+		}
+		return queue("已开始切换存档", func() error { return p.newWorldWithSeed(name, seed, retireWorld) })
 	case "backup-world":
 		return queue("已开始备份当前存档", func() error { return p.backup(name) })
+	case "delete-backup":
+		return 200, "备份已删除", p.deleteBackup(str(b["point"]))
+	case "set-backup-keep":
+		message, e := p.setBackupKeep(b["keep"])
+		return 200, message, e
 	case "restore-world":
 		id := str(b["point"])
 		if _, e := p.pointPath(id); e != nil {
@@ -350,10 +376,13 @@ func (p *panel) action(ctx context.Context, b object) (int, string, error) {
 		if e != nil {
 			return 0, "", e
 		}
-		if !p.claim() {
-			return 0, "", errors.New("正在执行存档操作，请稍后发送指令")
+		// 备份大存档时也要能踢人封人。只有会停服或改动自动存盘的指令才需要等。
+		if p.lifecycleCommand(cmd) {
+			if !p.claim() {
+				return 0, "", invalid("正在备份或开停服，这条指令会打断它，请稍后再发")
+			}
+			defer p.release()
 		}
-		defer p.release()
 		return 200, "已发送 /" + cmd, p.sendConsoleCommand(cmd)
 	}
 }

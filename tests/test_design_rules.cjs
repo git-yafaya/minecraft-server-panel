@@ -241,6 +241,8 @@ function scan(files) {
         prop === 'display' && /^none\s*!\s*important$/i.test(value))) fail(file, at + important.index, '!important', `${selector} 的 ${prop}`);
     if (prop === 'outline' && noOutline.test(value)) {
       for (const target of selectors(selector)) {
+        // tabindex=-1 的标题和区域只接受脚本聚焦，键盘 Tab 到不了，不需要焦点环。
+        if (/\[tabindex=["']?-1["']?\]/.test(target)) continue;
         if (!focusAlternative(d, target)) {
           fail(file, at, '键盘焦点', `${target || '内联样式'} 移除了轮廓，需为同一控件提供 :focus-visible 指示`);
         }
@@ -289,6 +291,7 @@ test('守卫允许主题种子、继承、终端字号、片段引用和空播�
       #abc { fill:url(#abc); color:color-mix(in oklab,var(--fg),transparent); content:"red #fff"; }
       .terminal #lines { font:400 12.5px/1.5 monospace; }
       .text { --body:var(--body-size); font:var(--weight, 400) var(--body) sans-serif; }
+      [tabindex="-1"]:focus,h1[tabindex=-1]:focus-visible { outline:none; }
       :is(button,:not(.skip)):focus { outline:0; }
       :is(button,:not(.skip)):focus-visible { outline:2px solid var(--ink); }
       :is(input:not([type=radio],[type=checkbox]),textarea):is(:focus,:focus-visible) { outline:none; border-color:var(--ink); }`},

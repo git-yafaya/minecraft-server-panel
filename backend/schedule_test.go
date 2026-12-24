@@ -119,6 +119,8 @@ func TestScheduleExecutorClock(t *testing.T) {
 	for _, tc := range []struct {
 		name, action, wait, status, message string
 		online, claimed, failLaunch         bool
+		starting, loading                   bool
+		readyAt                             time.Duration
 		players                             int
 		elapsed, releaseAt                  time.Duration
 	}{
@@ -129,16 +131,38 @@ func TestScheduleExecutorClock(t *testing.T) {
 		{name: "busy recovers", action: "start", claimed: true, releaseAt: 3*time.Minute + time.Second, elapsed: 3*time.Minute + 2*time.Second, status: "success", message: "已启动"},
 		{name: "busy timeout", action: "start", claimed: true, elapsed: 10 * time.Minute, status: "skipped", message: "面板正忙"},
 		{name: "offline command ignores lock", action: "command", claimed: true, wait: "30m", status: "skipped", message: "已停服"},
+		{name: "start while running", action: "start", online: true, status: "skipped", message: "已在运行"},
+		{name: "stop while stopped", action: "stop", status: "skipped", message: "无需再停服"},
+		{name: "restart while stopped", action: "restart", status: "skipped", message: "没有重启"},
+		{name: "backup waits for restart to finish loading", action: "backup", starting: true, readyAt: 3*time.Minute - time.Second, elapsed: 3 * time.Minute, status: "success", message: "备份"},
+		{name: "backup gives up on endless loading", action: "backup", starting: true, elapsed: 10 * time.Minute, status: "skipped", message: "一直在开服或停服"},
 		{name: "occupied half hour", action: "stop", online: true, players: 1, wait: "30m", elapsed: 30 * time.Minute, status: "skipped", message: "一直有玩家在线"},
 		{name: "occupied two hours", action: "restart", online: true, players: 3, wait: "2h", elapsed: 2 * time.Hour, status: "skipped", message: "一直有玩家在线"},
 		{name: "wait to next trigger", action: "backup", online: true, players: 2, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "一直有玩家在线"},
-		{name: "no observed players", action: "stop", wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "无法确认在线人数"},
+		{name: "starting server never confirms players", action: "stop", starting: true, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "无法确认在线人数"},
+		{name: "stopped counts as empty for backup", action: "backup", wait: "30m", status: "success", message: "备份"},
+		{name: "stopped empty backup waits for busy panel", action: "backup", wait: "30m", claimed: true, releaseAt: 3*time.Minute - time.Second, elapsed: 3 * time.Minute, status: "success", message: "备份"},
+		{name: "stopped empty restart is not needed", action: "restart", wait: "2h", status: "skipped", message: "已停服"},
+		{name: "stopped empty stop is not needed", action: "stop", wait: "24h", status: "skipped", message: "无需再停服"},
+		{name: "loading server is not a stopped one for restart", action: "restart", loading: true, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "无法确认在线人数"},
+		{name: "loading server is not a stopped one for stop", action: "stop", loading: true, wait: "next", elapsed: 4 * time.Minute, status: "skipped", message: "无法确认在线人数"},
+		{name: "occupied one day", action: "backup", online: true, players: 1, wait: "24h", elapsed: 24 * time.Hour, status: "skipped", message: "一直有玩家在线"},
 		{name: "conditional stop", action: "stop", online: true, wait: "30m", elapsed: time.Minute, status: "success", message: "空服停服完成"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, g := testPanel(t)
 			synctest.Test(t, func(t *testing.T) {
 				g.online, g.players = tc.online, tc.players
+				if tc.starting {
+					p.control = startingFixture{g}
+				}
+				if tc.loading {
+					p.control = loadingFixture{g}
+				}
+				if tc.readyAt != 0 {
+					g.onSend = replyTo(p, map[string]string{"save-all flush": "Saved the game"})
+					time.AfterFunc(tc.readyAt, func() { g.mu.Lock(); g.online = true; g.mu.Unlock() })
+				}
 				if tc.failLaunch {
 					g.failLaunches = 1
 				}
@@ -169,6 +193,21 @@ func TestScheduleExecutorClock(t *testing.T) {
 		})
 	}
 }
+
+// 进程已在但还没开好服：有持有者，却读不到人数。
+type startingFixture struct{ *fixtureGame }
+
+func (s startingFixture) Holder(folder string) (string, error) {
+	if folder == s.folder {
+		return "123", nil
+	}
+	return "", nil
+}
+
+// 进程刚启动，还没占用存档。
+type loadingFixture struct{ *fixtureGame }
+
+func (loadingFixture) Session() (bool, error) { return true, nil }
 
 func TestScheduleCommandOrderAndGameThreadCheck(t *testing.T) {
 	p, g := testPanel(t)
@@ -467,4 +506,23 @@ func TestScheduleCreateCannotInheritOrCancelOriginalRun(t *testing.T) {
 			t.Fatal("复制影响了既有任务", copied, p.schedules.tasks[original.ID], g.launches)
 		}
 	})
+}
+
+func TestBrokenScheduleRowDoesNotBlockServer(t *testing.T) {
+	p, _ := testPanel(t)
+	now := time.Now()
+	must(t, p.loadSchedules(now))
+	good := createScheduledFixture(t, p, scheduleSpec{Enabled: true, Action: "stop", Rule: scheduleRule{Type: "daily", Times: []string{"01:00"}}}, now)
+	_, err := p.db.Exec(`INSERT INTO scheduled_tasks(id,data) VALUES('bad','{"id":"bad","action":"explode"}'),('worse','{')`)
+	must(t, err)
+	reopened := newPanel(p.game, p.db, 0, p.control)
+	must(t, reopened.loadSchedules(now))
+	if len(reopened.schedules.tasks) != 1 || reopened.schedules.tasks[good.ID].ID == "" || !strings.Contains(reopened.getProgress(), "2 个") {
+		t.Fatal(reopened.schedules.tasks, reopened.getProgress())
+	}
+	var kept int
+	must(t, p.db.QueryRow("SELECT count(*) FROM scheduled_tasks").Scan(&kept))
+	if kept != 3 {
+		t.Fatal("坏记录应原样保留", kept)
+	}
 }

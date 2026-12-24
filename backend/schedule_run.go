@@ -13,7 +13,29 @@ type scheduleResult struct {
 	Message string    `json:"message"`
 }
 
-var errScheduledCommandOffline = errors.New("服务端已停服，本次指令已跳过")
+// 到点时已经无事可做，不算失败。
+type scheduleSkip string
+
+func (s scheduleSkip) Error() string { return string(s) }
+
+const errScheduledCommandOffline scheduleSkip = "服务端已停服，本次指令已跳过"
+
+// 服主已经手动停服或开服时，定时任务不该留下一条红色的失败记录。
+func scheduleNoop(action string, live bool) error {
+	switch {
+	case action == "start" && live:
+		return scheduleSkip("服务端已在运行，无需再开服")
+	case action == "stop" && !live:
+		return scheduleSkip("服务端已停服，无需再停服")
+	case action == "restart" && !live:
+		return scheduleSkip("服务端已停服，本次没有重启")
+	case action == "command" && !live:
+		return errScheduledCommandOffline
+	}
+	return nil
+}
+
+const scheduleBusyLimit = 10 * time.Minute
 
 func finishedSchedule(status, message string) scheduleResult {
 	return scheduleResult{Status: status, At: time.Now(), Message: message}
@@ -27,6 +49,7 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 	}
 	name := settings["name"]
 	var emptyUntil, busyUntil time.Time
+	busyReason := "面板正忙"
 	var folder, pid string
 	var observation emptyObservation
 	var sawUnknown, sawOccupied, sawEmpty bool
@@ -39,6 +62,8 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			emptyUntil = *next
 		case "2h":
 			emptyUntil = trigger.Add(2 * time.Hour)
+		case "24h":
+			emptyUntil = trigger.Add(24 * time.Hour)
 		default:
 			emptyUntil = trigger.Add(30 * time.Minute)
 		}
@@ -57,7 +82,7 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			return finishedSchedule("skipped", reason)
 		}
 		if !busyUntil.IsZero() && !now.Before(busyUntil) {
-			return finishedSchedule("skipped", "面板正忙")
+			return finishedSchedule("skipped", busyReason)
 		}
 		if s.Action == "command" {
 			live, e := p.control.Session()
@@ -85,11 +110,26 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			if e != nil {
 				return failed(e)
 			}
-			if pid != "" && holder != pid {
+			stopped := !validPID(holder) && !p.busy()
+			if stopped {
+				live, e := p.control.Session()
+				if e != nil {
+					return failed(e)
+				}
+				// 进程已在、还没占用存档，说明正在加载，等它开好再判断人数。
+				stopped = !live
+			}
+			if stopped {
+				// 停服也算空服：备份直接做停服备份，重启和停服已无事可做。
+				if e := scheduleNoop(s.Action, false); e != nil {
+					return finishedSchedule("skipped", e.Error())
+				}
+				pid, observation = "", emptyObservation{}
+			} else if pid != "" && holder != pid {
 				return finishedSchedule("skipped", "游戏进程已切换，原空服任务已跳过")
 			}
-			ready = validPID(holder)
-			if ready {
+			ready = validPID(holder) || stopped
+			if ready && !stopped {
 				if pid == "" {
 					// 先从此进程的日志末端观察，避免旧会话的进服广播影响倒计时。
 					observation.cursor, e = logCursorAt(p.logPath())
@@ -106,7 +146,7 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 				sawUnknown = sawUnknown || !state.Online || !state.PlayersKnown
 				sawEmpty = sawEmpty || state.Online && state.PlayersKnown && state.Count == 0
 				sawOccupied = sawOccupied || state.Online && state.PlayersKnown && state.Count > 0
-			} else {
+			} else if !ready {
 				sawUnknown = true
 			}
 		}
@@ -128,15 +168,23 @@ func (p *panel) runScheduled(ctx context.Context, s scheduleSpec, trigger time.T
 			if errors.Is(e, context.Canceled) {
 				return finishedSchedule("skipped", "等待中的计划已取消")
 			}
-			if errors.Is(e, errScheduledCommandOffline) {
+			if errors.As(e, new(scheduleSkip)) {
 				return finishedSchedule("skipped", e.Error())
+			}
+			// 重启和备份常定在同一时刻。重启一放手，备份就会撞上还在加载的服务端，等它开好再做。
+			if errors.Is(e, errServerSettling) {
+				busyReason = "服务端一直在开服或停服"
+				if busyUntil.IsZero() {
+					busyUntil = now.Add(scheduleBusyLimit)
+				}
+				break
 			}
 			if e != nil {
 				return failed(e)
 			}
 			return finishedSchedule("success", message)
 		case busyUntil.IsZero():
-			busyUntil = now.Add(10 * time.Minute)
+			busyUntil = now.Add(scheduleBusyLimit)
 		}
 		select {
 		case <-ctx.Done():
@@ -151,20 +199,22 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 	if err := p.currentWorld(name); err != nil {
 		return "", err
 	}
-	if s.Action == "command" {
-		live, err := p.control.Session()
-		if err != nil {
-			return "", err
-		}
-		if !live {
-			return "", errScheduledCommandOffline
-		}
+	live, err := p.control.Session()
+	if err != nil {
+		return "", err
+	}
+	if err = scheduleNoop(s.Action, live); err != nil {
+		return "", err
 	}
 	if s.Action == "backup" {
 		if err := p.checkAction("backup-world"); err != nil {
 			return "", err
 		}
-		err := p.backupWorld(name, pid)
+		reason := "scheduled"
+		if pid != "" {
+			reason = "empty"
+		}
+		err := p.backupWorld(name, pid, reason)
 		return p.getProgress(), err
 	}
 	if pid != "" {
@@ -210,13 +260,13 @@ func (p *panel) performScheduled(ctx context.Context, s scheduleSpec, name, pid 
 		}
 		return fmt.Sprintf("已按顺序发送 %d 条指令", len(s.Commands)), nil
 	}
-	err := p.power(name, s.Action+"-server")
+	err = p.power(name, s.Action+"-server")
 	return p.getProgress(), err
 }
 
 // 附条件的标记与无条件的结束标记按序处理。人数突变时只重试尚未发送的整批指令。
 func (p *panel) confirmScheduleEmpty(ctx context.Context) error {
-	f, err := logTail(p.logPath())
+	f, err := followLog(p.logPath())
 	if err != nil {
 		return err
 	}
@@ -238,7 +288,7 @@ func (p *panel) confirmScheduleEmpty(ctx context.Context) error {
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	for {
-		if err = completeLines(f, func(line string) {
+		if err = f.lines(func(line string) {
 			empty = empty || serverSaid(line, "Storage "+marker+" has the following contents: {}")
 			done = done || serverSaid(line, "Storage "+marker+"_end has the following contents: {}")
 		}); err != nil {

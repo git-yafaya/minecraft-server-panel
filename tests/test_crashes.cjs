@@ -2,10 +2,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const {diagnosticTab,crashHash,crashDateLabel,crashExceptionParts} = require('../web/crashes.js');
-test('诊断分页保留旧的卡顿详情，报告标识按原值往返', () => {
-  assert.equal(diagnosticTab(new URLSearchParams('at=123')), 'lag');
+const {diagnosticTab,crashHash,crashDateLabel,crashExceptionParts,crashSizeText} = require('../web/crashes.js');
+test('诊断只分性能和崩溃，旧的卡顿链接归到性能页，报告标识按原值往返', () => {
+  assert.equal(diagnosticTab(new URLSearchParams('at=123')), 'performance');
+  assert.equal(diagnosticTab(new URLSearchParams('tab=lag&at=123')), 'performance');
   assert.equal(diagnosticTab(new URLSearchParams()), 'performance');
+  assert.equal(crashSizeText(2048),'2 KiB'); assert.equal(crashSizeText(3 * 1048576),'3.0 MiB');
+  assert.equal(crashSizeText(undefined),''); assert.equal(crashSizeText(-1),'');
   const id = '中文 & +?/#';
   const params = new URLSearchParams(crashHash(id).split('?')[1]);
   assert.equal(diagnosticTab(params),'crashes');
@@ -113,6 +116,7 @@ test('报告列表到诊断详情可定位模组、跳转设置、展开栈和�
   assert.equal(byId('crashOriginal').open,false); byId('crashOriginal').open = true;
   byId('crashQuery').value = '<raw>'; byId('crashQuery').oninput();
   assert.equal(byId('crashRaw').firstElementChild.tag,'mark'); assert.equal(byId('crashRaw').textContent,detail.raw);
+  assert.equal(byId('crashMatches').textContent,'第 1 处，共 1 处');
   location.hash = '#diagnostics?tab=crashes'; await window.updateCrashView();
   assert.equal(document.focused.href,link.href);
   detail.causes = []; detail.suspectedMods = []; detail.stack = []; detail.exception = '';

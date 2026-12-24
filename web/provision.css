@@ -1,31 +1,31 @@
-#addInstanceChoices { padding-inline-start:16px; }
-#addInstanceChoices button { width:100%; justify-content:flex-start; }
-#setupChoices,.java-setting { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.java-setting { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; min-width:0; }
 .java-setting mc-select { max-width:100%; }
 .provision-dialog { overscroll-behavior:contain; }
-#createDialog { flex-direction:column; height:min(520px,calc(100dvh - 32px)); }
+#createDialog { flex-direction:column; width:min(560px,calc(100vw - 32px)); height:min(600px,calc(100dvh - 32px)); }
 #createDialog[open] { display:flex; }
 #createForm { display:flex; flex:1; flex-direction:column; min-height:0; }
 .provision-body { flex:1; min-height:64px; overflow:auto; margin:-4px; padding:4px; overscroll-behavior:contain; }
 #createDialog :is(.card-head,.provision-steps,.provision-footer) { flex-shrink:0; }
-#instanceLanding { gap:12px; }
-#instanceLanding #panelAbout { width:min(440px,calc(100vw - 32px)); }
 .provision-dialog .card-head { margin-bottom:20px; }
-.provision-steps { display:flex; gap:4px; margin-bottom:24px; list-style:none; }
-.provision-steps li { flex:1; min-width:0; }
-.provision-steps li:nth-child(3) { flex:1.8; }
-.provision-steps button { flex-direction:column; gap:4px; width:100%; min-height:40px; padding:0 2px; font-size:12px; background:transparent; border:0; color:var(--muted); }
+.provision-steps { display:flex; flex-wrap:wrap; gap:4px 16px; margin-bottom:24px; list-style:none; }
+.provision-steps li { min-width:0; }
+.provision-steps button { gap:6px; min-height:28px; padding:0; font-size:13px; background:transparent; border:0; color:var(--faint); font-weight:400; }
 .provision-steps button:disabled { opacity:1; }
-.provision-steps button::before { content:""; width:8px; height:8px; border-radius:50%; border:1px solid var(--muted); }
-.provision-steps button[data-complete]::before { background:var(--muted); }
-.provision-steps [aria-current=step] { font-weight:600; color:var(--accent); }
-.provision-steps [aria-current=step]::before { border-color:var(--accent); background:var(--accent); outline:2px solid var(--accent-soft); outline-offset:2px; }
+.provision-steps button[data-complete] { color:var(--muted); }
+.provision-steps button[data-complete]:hover:not(:disabled) { color:var(--ink); background:transparent; }
+.step-no { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; font-size:11px; font-weight:600; background:var(--surface-2); color:var(--muted); }
+.provision-steps [data-complete] .step-no { background:var(--accent-soft); color:var(--accent); }
+.provision-steps [aria-current=step] { font-weight:600; color:var(--ink); }
+.provision-steps [aria-current=step] .step-no { background:var(--accent); color:var(--accent-ink); }
 .provision-fields,.provision-types { display:grid; gap:12px; }
-.provision-types { gap:4px; }
+.provision-types { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 #createType legend { font-weight:600; margin-bottom:8px; }
-.provision-types label { display:flex; align-items:center; gap:12px; padding:8px 12px; border:1px solid transparent; border-radius:8px; cursor:pointer; }
-.provision-types label:has(:checked) { border-color:var(--line); background:var(--accent-soft); }
-.provision-types input,.provision-agree input { flex:none; margin:0; }
+#createVersionPane { margin-top:20px; }
+#createAdvanced .disclosure-body { padding-top:8px; }
+.provision-types label { display:flex; align-items:flex-start; gap:10px; padding:12px; border:1px solid var(--line); border-radius:10px; cursor:pointer; }
+.provision-types label:has(:checked) { border-color:color-mix(in oklab,var(--accent),var(--line) 40%); background:var(--accent-soft); }
+.provision-agree input { flex:none; margin:0; }
+.provision-types input { flex:none; margin:3px 0 0; }
 .provision-types span { display:grid; gap:2px; }
 .provision-types strong { color:var(--ink); }
 .provision-dialog .instance-path { margin-bottom:4px; }
@@ -47,9 +47,12 @@
 .provision-stages progress::-webkit-progress-bar { background:var(--line); }
 .provision-stages progress::-webkit-progress-value { background:var(--accent); }
 .provision-stages progress::-moz-progress-bar { background:var(--accent); }
+@media (max-width:520px) {
+  .provision-types { grid-template-columns:minmax(0,1fr); }
+}
 @media (hover:hover) {
-  .provision-types label:hover { background:var(--surface-2); }
+  .provision-types label:not(:has(:checked)):hover { background:var(--surface-2); }
 }
 @media (pointer:coarse) {
-  .provision-dialog :is(button,.provision-agree),#setupChoices button,#addInstanceChoices button { min-height:44px; }
+  .provision-dialog :is(button,.provision-agree) { min-height:44px; }
 }

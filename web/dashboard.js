@@ -49,11 +49,19 @@ function dashboardSeverity(key, value) {
   return key === 'tps' && value < 18 ? 'warn' : '';
 }
 
+// 读数旁的一句话结论，不懂 TPS 也能看出服务端卡不卡。
+function metricFlag(key, severity, data) {
+  if (key === 'tps') return severity === 'danger' ? '明显卡顿' : severity ? '有点卡' : '流畅';
+  if (key === 'mspt') return severity ? '过高' : '';
+  const heap = data?.world?.heap?.maxMiB;
+  return key === 'rssMiB' && heap > 0 ? '分配 ' + metricNumber(heap / 1024, heap % 1024 ? 1 : 0) + ' GiB' : '';
+}
+
 function dashboardUptime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return '—';
   const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
-  if (hours >= 24) return Math.floor(hours / 24) + ' 天 ' + hours % 24 + ' 小时';
-  if (hours) return hours + ' 小时 ' + minutes % 60 + ' 分钟';
+  if (hours >= 24) return Math.floor(hours / 24) + ' 天' + (hours % 24 ? ' ' + hours % 24 + ' 小时' : '');
+  if (hours) return hours + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分钟' : '');
   return minutes ? minutes + ' 分钟' : '不足 1 分钟';
 }
 
@@ -61,7 +69,7 @@ function dashboardUptime(seconds) {
   const metrics = Array.from(document.querySelectorAll('[data-metric]'), card => ({
     card, key:card.dataset.metric, value:card.querySelector('strong'), unit:card.querySelector('small'),
     path:card.querySelector('.trend-line'), area:card.querySelector('.trend-area'), dots:card.querySelector('.trend-dots'),
-    note:card.querySelector('.metric-trend span')
+    note:card.querySelector('.metric-trend span'), flag:card.querySelector('.metric-flag')
   }));
   const logList = byId('dashboardLogList'), playerList = byId('dashboardPlayerList');
   const logNodes = new Map(), playerNodes = new Map();
@@ -71,30 +79,34 @@ function dashboardUptime(seconds) {
     if (node.textContent !== value) node.textContent = value;
   }
 
+  // 概览标题与侧栏一致用服务端名称，存档名作为一项资料列在下面，不再把两者混成一个标题。
   function drawIdentity({world, game, identity}) {
     const java = !profile || profile.edition === 'java';
-    setText('overviewKind', java ? '当前存档' : '当前服务端');
-    setText('overviewWorld', (java ? world.name : identity.name) || '—');
+    setText('overviewName', identity.name || 'Minecraft');
+    setText('overviewWorld', (java ? world.name : '') || '—');
+    byId('overviewWorldItem').hidden = !java || !world.name;
     setPlatformVersion(byId('dashboardSoftware'), identity);
     const pack = [identity.packName, identity.packVersion].filter(Boolean).join(' ');
     setText('dashboardPack', pack);
     byId('dashboardPack').hidden = !pack;
     const running = game.online || game.processActive;
     const uptime = running && Number.isFinite(game.uptimeSeconds) && game.uptimeSeconds >= 0;
-    byId('dashboardUptime').hidden = !uptime;
-    setText('dashboardUptime', uptime ? '运行时长 ' + dashboardUptime(game.uptimeSeconds) : '');
-    const hint = game.startFailure || (game.processActive && game.managed === false ? '服务端由其他控制台运行' :
-      game.processActive && !game.online ? '正在等待服务端响应' : '');
-    setText('controlHint', hint);
-    byId('controlHint').hidden = !hint;
-    byId('controlHint').title = !game.startFailure && game.processActive && game.managed === false ? '请在原控制台正常停服，再从面板开服以接管。' : '';
+    const stopped = !game.processActive && game.state !== 'starting';
+    const since = uptime ? '已运行 ' + dashboardUptime(game.uptimeSeconds) :
+      stopped && Number.isFinite(game.stoppedAt) ? '停于' + panelTimeLabel(game.stoppedAt) : '';
+    byId('dashboardUptime').hidden = !since;
+    setText('dashboardUptime', since);
+    const run = stopped ? 'stopped' : game.online ? 'running' : 'starting';
+    const board = byId('overviewName').closest?.('.dashboard');
+    if (board && board.dataset.run !== run) board.dataset.run = run;
+    setText('dashboardLogTitle', stopped ? '上次运行的日志' : '最近日志');
   }
 
   function drawMetrics() {
     const game = current?.game;
     const start = dashboardRunStart(game, series);
     const redraw = game?.online && series && (series !== drawnSeries || start !== drawnStart);
-    for (const {card, key, value, unit, path, area, dots, note} of metrics) {
+    for (const {card, key, value, unit, path, area, dots, note, flag} of metrics) {
       if (redraw) {
         const d = dashboardSparkline(series.samples, key, series.now, series.interval, start);
         for (const [node, shape] of [[path,d.line],[area,d.area],[dots,d.dots]]) {
@@ -108,19 +120,21 @@ function dashboardUptime(seconds) {
       if (valid) {
         if (key === 'players') { number = String(raw); suffix = Number.isFinite(game.limit) ? ' / ' + game.limit : ''; }
         else if (key === 'rssMiB') { number = raw >= 1024 ? metricNumber(raw / 1024, 2) : metricNumber(raw, 0); suffix = raw >= 1024 ? 'GiB' : 'MiB'; }
-        else { number = metricNumber(raw); suffix = key === 'mspt' ? 'ms' : ''; }
+        else { number = metricNumber(raw); suffix = key === 'mspt' ? 'ms' : 'TPS'; }
       }
       write(value, number);
       write(unit, suffix);
       const severity = dashboardSeverity(key, raw);
       if (card.dataset.severity !== severity) card.dataset.severity = severity;
+      // 严重程度写进 DOM，读屏也能读到。
+      write(flag, valid ? metricFlag(key, severity, current) : '');
       const stopped = game && !game.online && game.processActive === false && game.state !== 'starting';
       note.parentElement.hidden = Boolean(stopped);
       const noteText = !game ? '未同步' : stopped ? '' : !game.online ? unavailableGameMessage(game, key === 'players' ? '显示在线玩家' : '显示读数') :
         !valid ? '暂无读数' : plotted ? '' : trendError ? '趋势未同步' : '等待采样';
       write(note, noteText);
       path.ownerSVGElement.toggleAttribute('hidden', !game?.online || !plotted);
-      const meaning = severity ? (key === 'tps' ? 'TPS 偏低' : 'tick 用时偏高') : '';
+      const meaning = severity ? (key === 'tps' ? 'TPS 偏低' : '每刻耗时偏高') : '';
       const source = key === 'players' ? (game?.countSource || '服务端状态协议') :
         game?.performance?.[key === 'rssMiB' ? 'rssSource' : key + 'Source'];
       const period = Number.isFinite(game?.uptimeSeconds) && game.uptimeSeconds < 900 ? '本次开服以来' : '最近 15 分钟';
@@ -183,7 +197,7 @@ function dashboardUptime(seconds) {
 
   function render() {
     if (current) drawIdentity(current);
-    else if (current === null) { byId('dashboardUptime').hidden = true; byId('controlHint').hidden = true; }
+    else if (current === null) byId('dashboardUptime').hidden = true;
     const schedule = current?.nextSchedule, item = byId('dashboardSchedule');
     item.hidden = !schedule;
     if (schedule) {
@@ -234,22 +248,4 @@ function dashboardUptime(seconds) {
   document.addEventListener('visibilitychange', window.updateDashboardView);
   window.updateDashboardView();
 
-  const levels = byId('levelButtons');
-  window.syncConsoleLevel = () => {
-    for (const button of levels.querySelectorAll('button')) {
-      const pressed = String(button.value === byId('level').value);
-      if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
-    }
-  };
-  levels.onclick = event => {
-    const button = event.target.closest('button');
-    if (!button || button.value === byId('level').value) return;
-    byId('level').value = button.value;
-    applyLogFilter();
-  };
-  const toggle = byId('consoleToolsToggle'), tools = byId('consoleTools');
-  toggle.onclick = () => {
-    tools.hidden = !tools.hidden;
-    toggle.setAttribute('aria-expanded', String(!tools.hidden));
-  };
 })();

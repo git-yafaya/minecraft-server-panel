@@ -69,7 +69,14 @@ function fillPlayerTarget(template, name) {
   return template.replace('<玩家>', () => argument);
 }
 
+// 收藏和历史按服务端目录分开保存；旧版单实例接口没有目录时沿用原来的全局键。
 const favoritePrefix = 'mc-panel.favorite:';
+function favoritePrefixFor(scope) {
+  return scope ? 'mc-panel.favorite@' + encodeURIComponent(scope) + ':' : favoritePrefix;
+}
+function historyKeyFor(scope) {
+  return 'mc-panel.history' + (scope ? '@' + encodeURIComponent(scope) : '');
+}
 
 function favoriteText(value) {
   const text = value.trim();
@@ -80,11 +87,11 @@ function favoriteText(value) {
   return text;
 }
 
-function favoriteCommands(store) {
+function favoriteCommands(store, prefix = favoritePrefix) {
   const saved = [];
   for (let i = 0; i < store.length; i++) {
     const key = store.key(i);
-    if (key?.startsWith(favoritePrefix)) saved.push({text:key.slice(favoritePrefix.length), at:Number(store.getItem(key))});
+    if (key?.startsWith(prefix)) saved.push({text:key.slice(prefix.length), at:Number(store.getItem(key))});
   }
   return saved.sort((a, b) => b.at - a.at || a.text.localeCompare(b.text)).map(item => item.text);
 }

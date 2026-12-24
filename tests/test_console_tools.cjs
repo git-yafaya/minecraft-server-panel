@@ -79,6 +79,19 @@ test('favorites preserve command syntax and read only saved panel keys, newest f
   assert.deepEqual(Array.from(browser.favoriteCommands(store)), ['//wand', 'list']);
 });
 
+test('收藏和最近发送按服务端目录分开保存，旧版单实例沿用原来的全局键', () => {
+  const java = browser.favoritePrefixFor('/srv/生存服'), bedrock = browser.favoritePrefixFor('/srv/基岩服');
+  assert.equal(browser.favoritePrefixFor(''), 'mc-panel.favorite:');
+  assert.notEqual(java, bedrock);
+  assert.ok(!java.startsWith('mc-panel.favorite:'), '分服的键不能被旧版全局读取误认');
+  const entries = [['mc-panel.favorite:list', '10'], [java + 'say 你好', '20'], [bedrock + 'kick Steve', '30']];
+  const store = {length:entries.length, key:i => entries[i][0], getItem:key => entries.find(row => row[0] === key)[1]};
+  assert.deepEqual(Array.from(browser.favoriteCommands(store, java)), ['say 你好']);
+  assert.deepEqual(Array.from(browser.favoriteCommands(store, bedrock)), ['kick Steve']);
+  assert.deepEqual(Array.from(browser.favoriteCommands(store)), ['list']);
+  assert.notEqual(browser.historyKeyFor('/srv/生存服'), browser.historyKeyFor('/srv/基岩服'));
+});
+
 test('基岩版日志能筛选级别，导出仍保留原始时间和启动前缀', () => {
   const raw = 'NO LOG FILE! - [2026-12-07 12:34:56:789 WARNING] Could not load pack';
   const row = parseConsoleLine(raw);

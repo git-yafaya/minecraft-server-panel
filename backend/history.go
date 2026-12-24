@@ -50,6 +50,8 @@ func openHistory(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS player_samples(at INTEGER,name TEXT,ms INTEGER,route TEXT,PRIMARY KEY(at,name));
  CREATE TABLE IF NOT EXISTS profiles(at INTEGER PRIMARY KEY,ended INTEGER NOT NULL,report TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS crash_restart(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS timed_bans(list TEXT NOT NULL, target TEXT NOT NULL COLLATE NOCASE, created TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(list,target));
+ CREATE TABLE IF NOT EXISTS backup_policy(id INTEGER PRIMARY KEY CHECK(id=1), keep INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS scheduled_tasks(id TEXT PRIMARY KEY,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS collection_lines(file TEXT,offset INTEGER,sentAt INTEGER,command TEXT,digest BLOB,PRIMARY KEY(file,offset));
  CREATE TABLE IF NOT EXISTS entry_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, settings TEXT);
@@ -222,8 +224,14 @@ func (p *panel) collect(ctx context.Context) {
 	var cursor logCursor
 	index := map[string]logSignature{}
 	for {
+		if e := p.recoverAutosave(); e != nil {
+			log.Printf("恢复自动存盘：%v", e)
+		}
 		m := p.measure()
 		now := time.Now()
+		if e := p.liftExpiredBans(ctx, now); e != nil {
+			log.Printf("解除到期封禁：%v", e)
+		}
 		next, files := cursor, index
 		var rows, archived []logEvent
 		var e error
@@ -347,7 +355,9 @@ func (p *panel) performance(minutes int, now int64) (object, error) {
 }
 func (p *panel) recentDisconnects(now int64) (object, error) {
 	return p.snapshot(func(v *historyView) object {
-		return object{"total": v.number("SELECT count(*) FROM disconnects WHERE at BETWEEN ? AND ?", now-dayMS, now), "events": v.rows("SELECT at,name,reason FROM disconnects WHERE at BETWEEN ? AND ? ORDER BY at DESC,name LIMIT 30", now-dayMS, now)}
+		// 进服记录与离开记录一起返回，玩家页把它们合成一条动态时间线。
+		return object{"total": v.number("SELECT count(*) FROM disconnects WHERE at BETWEEN ? AND ?", now-dayMS, now), "events": v.rows("SELECT at,name,reason FROM disconnects WHERE at BETWEEN ? AND ? ORDER BY at DESC,name LIMIT 30", now-dayMS, now),
+			"joins": v.rows("SELECT at,name FROM player_joins WHERE at BETWEEN ? AND ? ORDER BY at DESC,name LIMIT 30", now-dayMS, now)}
 	})
 }
 func (p *panel) onlineJoins(names []string, startedAt, now int64) (object, error) {

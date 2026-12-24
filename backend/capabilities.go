@@ -20,6 +20,7 @@ type serverCapabilities struct {
 	JoinCheck     bool `json:"joinCheck"`
 	RoutesProbe   bool `json:"routesProbe"`
 	Restore       bool `json:"restore"`
+	TimedBans     bool `json:"timedBans"`
 }
 type serverCompatibility struct {
 	Edition          string             `json:"edition"`
@@ -99,6 +100,7 @@ func (p *panel) compatibilityFor(settings map[string]string, build serverBuild) 
 		c.WorldReason = "当前服务端使用独立存档格式"
 		return c
 	}
+	a.TimedBans = true
 	c.WorldReason = p.worldLayout(settings["name"])
 	if local, ok := p.control.(*localGame); ok && runtime.GOOS == "windows" && c.WorldReason == "" {
 		c.WorldReason = local.observedWorldLock(filepath.Join(p.game, settings["name"]))
@@ -165,14 +167,14 @@ func (p *panel) extensionStates(world string, online, network, rules bool, chunk
 func (p *panel) checkAction(action string) error {
 	// 基础进程操作不依赖世界解析或可选的 Java 数据。
 	switch action {
-	case "start-server", "stop-server", "restart-server", "command", "cancel-empty-restart", "cancel-empty-backup", "cancel-crash-restart", "set-crash-restart":
+	case "start-server", "stop-server", "restart-server", "force-stop-server", "command", "cancel-empty-restart", "cancel-empty-backup", "cancel-crash-restart", "set-crash-restart":
 		return nil
 	}
 	c := p.compatibility()
 	a := c.Capabilities
 	allowed := true
 	switch action {
-	case "backup-world", "new-world":
+	case "backup-world", "new-world", "delete-backup", "set-backup-keep":
 		allowed = a.Worlds
 	case "restore-world":
 		allowed = a.Restore

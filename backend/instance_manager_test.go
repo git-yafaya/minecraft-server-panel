@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInstanceMenuRequestsSavedPlatformOnDemand(t *testing.T) {
@@ -113,5 +114,63 @@ func TestSwitchKeepsPendingWorkAndRejectsPreviousTab(t *testing.T) {
 	must(t, m.activate(a, false))
 	if m.active != a.Dir || store.current() != a.Dir {
 		t.Fatal("switch back was not remembered")
+	}
+}
+
+func TestSlowRequestDoesNotBlockSwitchingOrOtherPages(t *testing.T) {
+	store, err := openInstanceStore(t.TempDir(), 8765)
+	must(t, err)
+	defer store.close()
+	m := &instanceManager{ctx: context.Background(), port: 8765, store: store, sessions: map[string]*managedPanel{}}
+	defer func() {
+		for _, s := range m.sessions {
+			s.close()
+		}
+	}()
+	var dirs []string
+	for _, name := range []string{"A", "B"} {
+		dir := t.TempDir()
+		put(t, filepath.Join(dir, "start.sh"), "exit 0")
+		put(t, filepath.Join(dir, "start.bat"), "exit /b 0")
+		profile, err := inspectInstance(dir)
+		must(t, err)
+		profile.Name = name
+		must(t, m.activate(profile, true))
+		dirs = append(dirs, profile.Dir)
+	}
+	slow := m.sessions[dirs[1]]
+	started, finish, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	slow.handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { close(started); <-finish })
+	go func() {
+		defer close(finished)
+		m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8765/api/state", nil))
+	}()
+	<-started
+	switched := make(chan error, 1)
+	go func() {
+		profile, err := m.inspectDir(dirs[0])
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if err == nil {
+			err = m.activate(profile, false)
+		}
+		switched <- err
+	}()
+	select {
+	case err := <-switched:
+		must(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("慢请求挡住了切换")
+	}
+	if m.sessions[dirs[1]] != slow {
+		t.Fatal("请求没处理完就关掉了实例")
+	}
+	close(finish)
+	<-finished
+	m.mu.Lock()
+	m.releaseIdle()
+	m.mu.Unlock()
+	if m.sessions[dirs[1]] != nil {
+		t.Fatal("请求结束后应释放空闲实例")
 	}
 }

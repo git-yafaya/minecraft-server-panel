@@ -1,6 +1,6 @@
 /* 首屏完成后才启用；原生浮层照常关闭并归还焦点，退出过渡只保留绘制。 */
 @media (prefers-reduced-motion:no-preference) {
-  [data-motion] :is(button,.view-nav a,.dash-more,tbody tr,summary,.rank-choice,.segments label,.dash-player-row,.route-row,#frpClients li,.crash-tags a),
+  [data-motion] :is(button,.view-nav a,.dash-more,tbody tr,summary,.rank-choice,.segments label,.dash-player-row,.crash-tags a),
   [data-motion] mc-select::part(trigger),
   [data-motion] mc-select::part(option) {
     transition:background-color 120ms var(--ease),color 120ms var(--ease),scale 120ms var(--ease);
@@ -11,8 +11,8 @@
   [data-motion] input[role=switch] { transition:background-color 160ms var(--ease); }
   [data-motion] input[role=switch]::before { transition:transform 160ms var(--ease); }
   [data-motion] :is(.view-nav,.segments)::before { transition:transform 180ms var(--ease),width 180ms var(--ease); }
-  [data-motion] :is(.status,.dot,.frp-state,.extension-state),
-  [data-motion] :is(.reading,.extension-state)::before { transition:color 300ms var(--ease),background-color 300ms var(--ease); }
+  [data-motion] :is(.status,.dot,.extension-state),
+  [data-motion] :is(.entry-reading,.extension-state)::before { transition:color 300ms var(--ease),background-color 300ms var(--ease); }
   [data-motion] .status:is([data-state=starting],[data-state=restart-pending])::before,
   [data-motion] .dot:is([data-state=starting],[data-state=restart-pending]) { animation:status-breathe 1.6s var(--ease) infinite; }
 
@@ -47,19 +47,19 @@
   [data-motion] .disclosure-body { min-height:0; }
   [data-motion] summary::before { transition:transform 200ms var(--ease); }
 
-  [data-motion] #workspace>section[data-views] { transition:opacity 180ms var(--ease),transform 180ms var(--ease); }
+  [data-motion] #workspace>section[data-views] { transition:opacity 180ms var(--ease); }
   [data-motion] [data-segment-enter] { animation:segment-in 180ms var(--ease); }
-  [data-motion] :is(#notice,#crashBanner,#connectionIssue) {
+  [data-motion] :is(#notice,#crashBanner,#connectionIssue,#controlHint) {
     transition:opacity 160ms var(--ease),transform 160ms var(--ease),display 160ms var(--ease) allow-discrete;
   }
-  [data-motion] :is(#notice,#crashBanner,#connectionIssue)[hidden] { opacity:0; pointer-events:none; }
+  [data-motion] :is(#notice,#crashBanner,#connectionIssue,#controlHint)[hidden] { opacity:0; pointer-events:none; }
   @starting-style {
     [data-motion] [popover]:popover-open,
     [data-motion] mc-select::part(menu):popover-open { opacity:0; }
     [data-motion] dialog[open] { opacity:0; transform:scale(.98); }
     [data-motion] dialog[open]::backdrop { opacity:0; }
-    [data-motion] #workspace>section[data-views]:not([hidden]) { opacity:0; transform:translateY(4px); }
-    [data-motion] :is(#notice,#crashBanner,#connectionIssue):not([hidden]) { opacity:0; transform:translateY(-4px); }
+    [data-motion] #workspace>section[data-views]:not([hidden]) { opacity:0; }
+    [data-motion] :is(#notice,#crashBanner,#connectionIssue,#controlHint):not([hidden]) { opacity:0; transform:translateY(-4px); }
   }
   @media (max-width:899.98px) {
     [data-motion] .sidebar { transition:transform 180ms var(--ease),visibility 180ms var(--ease); }

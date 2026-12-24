@@ -169,28 +169,41 @@ test('概览、侧栏和设置使用同一短名，重启后图里不残留上�
     }
     assert.ok(cards.every(c => c.querySelector('strong').textContent === '—'));
   }
-  Object.assign(data.game,{managed:false,processActive:false,startFailure:'启动脚本仍在等待输入'});
+  Object.assign(data.game,{managed:false,processActive:false,startFailure:'启动脚本仍在等待输入',lastInactiveAt:Date.now()});
   ctx.window.drawDashboard(data,[]);
-  assert.equal(byId('controlHint').hidden,false);
-  assert.equal(byId('controlHint').textContent,data.game.startFailure);
-  assert.equal(byId('controlHint').title,'');
+  assert.equal(byId('overviewName').textContent,'Minecraft');
+  assert.equal(byId('dashboardLogTitle').textContent,'上次运行的日志');
+  data.game.stoppedAt = Date.now();
+  ctx.window.drawDashboard(data,[]);
+  assert.match(byId('dashboardUptime').textContent,/^停于今天 \d\d:\d\d$/);
+  assert.equal(byId('dashboardUptime').hidden,false);
+  data.game.performance = {tps:12,mspt:60}; Object.assign(data.game,{online:true,processActive:true,startFailure:''});
+  ctx.window.drawDashboard(data,[]);
+  assert.deepEqual(cards.map(c => c.querySelector('.metric-flag').textContent),['','明显卡顿','过高','']);
 });
 
-test('玩家表在人数不变时也会刷新停服、开服中和未响应提示', () => {
-  const {ctx,data,load,byId} = page('paper');
-  load('players');
+test('玩家名单在人数不变时也会刷新停服、开服中和未响应提示', () => {
+  const {ctx,data,load,byId,make} = page('paper');
+  load('world','config','roster','rank_editor','players');
   ctx.profile = {edition:'java'};
+  ctx.initialAvatar = () => make('span');
   ctx.syncMonitorRows = (list, rows) => list.replaceChildren(...rows);
   byId('workspace').dataset.view = 'players';
   Object.assign(data.game,{online:false,count:null});
   for (const [state, message] of [
-    ['unresponsive','服务端未响应'],['offline','开服后显示在线玩家'],
-    ['starting','开服完成后显示在线玩家'],['unresponsive','服务端未响应']
+    ['unresponsive','服务端没有响应。'],['offline','服务端没有开服。'],
+    ['starting','服务端正在开服，完成后显示在线玩家。'],['unresponsive','服务端没有响应。']
   ]) {
     Object.assign(data.game,{state,processActive:state !== 'offline'});
     ctx.drawPlayers(data.game);
-    assert.equal(byId('players').firstElementChild.cells[0].textContent,message);
+    assert.equal(byId('rosterEmptyText').textContent,message);
+    assert.equal(byId('rosterEmpty').hidden,false);
   }
+  Object.assign(data.game,{state:'online',online:true,processActive:true,count:2,names:['Steve','Alex']});
+  ctx.drawPlayers(data.game);
+  assert.deepEqual(byId('rosterList').children.map(item => item.children[0].dataset.player),['Alex','Steve']);
+  assert.equal(byId('rosterEmpty').hidden,true);
+  assert.deepEqual(byId('targetPlayer').children.map(option => option.value),['','Alex','Steve']);
 });
 
 test('诊断图不把停服占位当读数，少量样本按实际首尾绘制和选择', () => {
@@ -206,26 +219,26 @@ test('诊断图不把停服占位当读数，少量样本按实际首尾绘制�
   const paint = samples => {
     ctx.readings = samples; run('trendData = {samples:readings,interval:15,start:0,end:3600000}; drawTrend()');
   };
-  for (const samples of [[],[{at:1000,tps:null}]]) {
+  for (const [samples,message] of [[[],'这段时间服务端没有运行，没有性能记录。'],[[{at:1000,tps:null}],'这段时间没有流畅度读数。']]) {
     paint(samples);
-    assert.equal(byId('trendEmpty').textContent,'所选时段没有记录');
-    for (const id of ['trendPlot','sampleRow','trendStatus']) assert.equal(byId(id).hidden,true,id);
+    assert.equal(byId('trendEmpty').textContent,message);
+    assert.equal(byId('trendPlot').hidden,true);
   }
   paint([{at:1000,tps:null},{at:20000,tps:20}]);
   assert.equal(byId('trendPlot').hidden,false); assert.equal(byId('trendEmpty').hidden,true);
-  assert.match(byId('trendStats').textContent,/1 个样本 · 实际覆盖 0 秒/);
+  assert.match(byId('trendStats').textContent,/只覆盖了 0 秒/); assert.equal(byId('trendStats').title,'1 个样本');
   assert.equal(run('trendScale.x(20000)'),162);
   paint([{at:1000,tps:null},{at:20000,tps:18},{at:35000,tps:null},{at:54000,tps:20},{at:70000,tps:null}]);
-  assert.match(byId('trendStats').textContent,/2 个样本 · 实际覆盖 34 秒/);
+  assert.match(byId('trendStats').textContent,/只覆盖了 34 秒/); assert.equal(byId('trendStats').title,'2 个样本');
   assert.equal(run('trendScale.x(20000)'),36); assert.equal(run('trendScale.x(54000)'),288);
   assert.ok(!run("trendTrace.getAttribute('d')").includes('L'));
   run('trackSample(36)'); assert.equal(run('selectedAt'),20000);
   run('selectSample(1)'); assert.match(byId('trendReading').textContent,/无读数/);
   run('trackSample(288)'); assert.equal(run('selectedAt'),null);
   paint(Array.from({length:5},(_,i) => ({at:20000+i*15000,tps:20})));
-  assert.match(byId('trendStats').textContent,/5 个样本 · 实际覆盖 60 秒/);
+  assert.match(byId('trendStats').textContent,/只覆盖了 60 秒/);
   paint(Array.from({length:6},(_,i) => ({at:20000+i*15000,tps:20})));
-  assert.doesNotMatch(byId('trendStats').textContent,/实际覆盖/);
+  assert.doesNotMatch(byId('trendStats').textContent,/只覆盖/);
   assert.equal(run('trendScale.first'),0); assert.equal(run('trendScale.last'),3600000);
 });
 
@@ -251,10 +264,11 @@ test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的�
     load('addons','workspace','world');
     ctx.showView = () => {}; // 本用例检查绑定更新，随后分别进入扩展和文件列表。
     ctx.applyProfile({edition:'java',capabilities:caps});
-    for (const id of ['worldRules','worldChunky','permissions','newRank','profileCard','joinCheck']) {
+    for (const id of ['worldChunky','playerRankRow','profileCard','joinCheckCard']) {
       assert.equal(byId(id).hasAttribute('data-unavailable'),true,id);
     }
-    for (const id of ['lists','addonsNav','playersNav','propertyPanel','#backups']) {
+    // 没有规则桥接时，游戏规则仍可通过服务端属性修改。
+    for (const id of ['all','addonsNav','playersNav','propertyPanel','worldRules','worldHeap','#backups']) {
       assert.ok(gates.includes(byId(id)),id);
       assert.equal(byId(id).hasAttribute('data-unavailable'),false,id);
     }
@@ -279,14 +293,18 @@ test('裸装 Paper 和 Fabric 的页面按能力隐藏桥接，显示正确的�
     byId('workspace').dataset.view = 'addons';
     ctx.window.updateAddonView(); await new Promise(setImmediate);
     assert.deepEqual(requested,['/api/addons?kind=' + kind]);
-    assert.equal(byId('addonEmpty').textContent,'暂无' + noun + ' JAR');
+    assert.equal(byId('addonEmptyText').textContent,'还没有' + noun + '。把 .jar 文件拖到这里，或点右上角的「上传」。');
     assert.equal(byId('addonRows').children.length,0);
     for (const id of ['addonSearchLabel','addonCheck','addonFilterBar','addonTable']) assert.equal(byId(id).hidden,true,id);
-    for (const id of ['addonToolbar','addonEmpty']) assert.equal(byId(id).hidden,false,id);
+    assert.equal(byId('addonEmpty').hidden,false);
     assert.equal(byId('addonCheck').disabled,true);
     assert.equal(byId('addonUpload').disabled,true);
+    assert.equal(byId('addonNote').hidden,false,'运行中顶部说明为什么不能改');
+    assert.match(byId('addonNoteText').textContent,new RegExp('服务端运行中，' + noun + '只能查看'));
+    assert.equal(byId('addonUploadHint').hidden,true,'不能上传时不提示拖放');
     data.game.online = data.game.processActive = false; ctx.window.paintAddonControls();
     assert.equal(byId('addonUpload').disabled,false);
+    assert.equal(byId('addonNote').hidden,true);
     byId('addonFiles').click = () => requested.push('选择 JAR');
     byId('addonUpload').onclick(); assert.equal(requested.at(-1),'选择 JAR');
     byId('workspace').dataset.view = 'overview'; ctx.window.updateAddonView();
@@ -316,34 +334,63 @@ test('Paper 终端和 Fabric 文件日志按级别着色与筛选，原始行仍
   }
 });
 
-test('两个裸服的白名单、OP、玩家/IP 封禁使用 Java 名单入口，停服与在线字段随状态切换', async () => {
+test('两个裸服把白名单、管理员和封禁合成一张名单，详情里的等级和封禁期限随开停服切换', async () => {
   for (const platform of ['paper','fabric']) {
-    const {ctx,data,load,byId,make} = page(platform);
-    load('world','config');
-    const lists = {'whitelist':[],'ops':[{name:'R5Operator',level:4}],'banned-players':[],'banned-ips':[]};
+    const {ctx,data,load,byId,make,caps,run} = page(platform);
+    caps.operators = true;
+    load('world','config','roster','rank_editor','players');
+    ctx.profile = {edition:'java',capabilities:caps};
+    ctx.initialAvatar = () => make('span');
+    ctx.syncMonitorRows = (list, rows) => list.replaceChildren(...rows);
+    const lists = {whitelist:[{name:'Alex'}],ops:[{name:'R5Operator',level:4}],
+      'banned-players':[{name:'Griefer',reason:'破坏',expires:'forever'}],'banned-ips':[{ip:'192.0.2.9',reason:'刷屏',expires:'forever'}]};
     const response = Object.fromEntries(Object.entries(lists).map(([k,entries]) => [k,{entries,revision:'rev'}]));
     const requests = [];
     ctx.panelRequest = async url => { requests.push(url); return {ok:true,json:async () => response}; };
-    ctx.playerIdentity = name => make('span',name);
     byId('workspace').dataset.view = 'players';
+    Object.assign(data.game,{online:true,processActive:true,managed:true,names:['Steve','Alex'],count:2});
     await ctx.readGameLists();
-    for (const kind of Object.keys(lists)) {
-      ctx.showGameLists(kind);
-      assert.equal(byId('listStatus').textContent,{ops:'1 条记录',whitelist:'白名单暂无玩家','banned-players':'暂无玩家封禁记录','banned-ips':'暂无 IP 封禁记录'}[kind]);
-      assert.equal(byId('listFields').disabled,false);
-      assert.equal(byId('listExpiryRow').hidden,true);
-      assert.equal(byId('listLevelRow').hidden,true);
-      if (kind === 'ops') assert.equal(byId('listRows').children[0].cells[0].firstElementChild.textContent,'R5Operator');
-    }
-    data.game.online = data.game.processActive = false;
-    ctx.showGameLists('banned-ips');
-    assert.equal(byId('listExpiryRow').hidden,false); assert.equal(byId('listTargetLabel').textContent,'IP 地址');
-    ctx.showGameLists('ops'); assert.equal(byId('listLevelRow').hidden,false);
-    assert.deepEqual(requests,['/api/config/lists']);
+    ctx.paintPlayersView();
+    const rows = () => byId('rosterList').children.map(item => item.children[0]);
+    assert.deepEqual(rows().map(row => row.dataset.player),['Alex','Steve'],'运行中默认显示在线玩家');
+    const filter = value => run(`rosterFilter = '${value}'; rosterFilterChosen = true; rosterKey = ''; paintRoster();`);
+    filter('all');
+    assert.deepEqual(rows().map(row => row.dataset.player),['Alex','Steve','Griefer','R5Operator']);
+    const tags = name => rows().find(row => row.dataset.player === name).children[2].children.map(tag => tag.textContent);
+    assert.deepEqual(tags('R5Operator'),['管理员 4 级']);
+    assert.deepEqual(tags('Griefer'),['已封禁']);
+    assert.deepEqual(tags('Alex'),[]);
+    run(`propertyData = {values:{'white-list':'true'}}; rosterKey = ''; paintRoster();`);
+    assert.deepEqual(tags('Steve'),['不在白名单'],'开启白名单时只标出名单外的人');
+    assert.deepEqual(tags('Alex'),[]);
+    run(`propertyData = undefined; rosterKey = '';`);
+    filter('whitelist'); assert.deepEqual(rows().map(row => row.dataset.player),['Alex']);
+    filter('banned'); assert.deepEqual(rows().map(row => row.dataset.player),['Griefer']);
+    filter('banned-ips'); assert.equal(byId('rosterList').children[0].children[0].textContent,'192.0.2.9');
+    filter('ops'); assert.deepEqual(rows().map(row => row.dataset.player),['R5Operator']);
+    const dialog = byId('playerDialog');
+    Object.assign(dialog,{open:true}); dialog.dataset.player = 'Alex';
+    ctx.paintPlayerDialog();
+    assert.equal(byId('playerWhitelist').checked,true);
+    assert.equal(byId('playerOp').textContent,'设为管理员……');
+    assert.equal(byId('playerOpLevel').hidden,true,'运行中只能授予默认等级');
+    assert.equal(byId('playerBanExpiry').disabled,true,'运行中只能永久封禁');
+    assert.equal(byId('playerKick').hidden,false);
+    Object.assign(data.game,{online:false,processActive:false,names:[]});
+    ctx.paintPlayerDialog();
+    assert.equal(byId('playerOpLevel').hidden,false);
+    assert.equal(byId('playerBanExpiry').disabled,false);
+    assert.equal(byId('playerKick').hidden,true);
+    dialog.dataset.player = 'R5Operator'; ctx.paintPlayerDialog();
+    assert.equal(byId('playerOp').textContent,'撤销管理员');
+    assert.match(byId('playerOpHint').textContent,/4 级 · 可以使用全部指令，包括停服/);
+    run(`rosterFilterChosen = false; rosterKey = ''; paintRoster();`);
+    assert.deepEqual(rows().map(row => row.dataset.player),['Alex','Griefer','R5Operator'],'停服时默认显示全部玩家');
+    assert.deepEqual(requests.filter(url => url.endsWith('/lists')),['/api/config/lists']);
   }
 });
 
-test('计划的未来操作按能力筛选，立即执行还核对受管进程，原任务的空服条件不会丢失', async () => {
+test('定时任务按能力筛选操作，立即执行核对受管进程，原任务的等空服条件不会丢失', async () => {
   const {ctx,data,caps,load,byId} = page('fabric');
   let action = 'backup';
   ctx.monitorSegmentValue = () => action;
@@ -360,9 +407,9 @@ test('计划的未来操作按能力筛选，立即执行还核对受管进程�
   await refresh();
   assert.equal(backup.hidden,false); assert.equal(backup.disabled,false);
   assert.equal(byId('saveSchedule').disabled,false); assert.equal(byId('scheduleEmptyOption').hidden,false);
-  const more = byId('scheduleRows').children[0].cells.at(-1).firstElementChild;
+  const more = byId('scheduleRows').children[0].children.at(-1);
   const runNow = byId('scheduleMenu').querySelector('[value=run]');
-  more.onclick(); assert.equal(runNow.disabled,true);
+  more.onclick(); assert.equal(runNow.disabled,true); assert.match(runNow.title,/开服后/);
   data.game.online = data.game.processActive = true;
   more.onclick(); assert.equal(runNow.disabled,false);
   data.game.managed = false;
@@ -377,72 +424,147 @@ test('计划的未来操作按能力筛选，立即执行还核对受管进程�
   await refresh(); assert.equal(byId('scheduleEmptyOption').hidden,true); assert.equal(byId('saveSchedule').disabled,false);
 });
 
-test('备份页保留独立恢复按钮和空服备份，空服维护入口属于计划页', () => {
+test('列表行写清执行条件，已结束的一次性任务单独分组，立即执行影响玩家时先确认', async () => {
   const {ctx,data,load,byId} = page('paper');
-  load('world');
+  ctx.monitorSegmentValue = () => 'daily';
+  load('world','schedules');
+  byId('workspace').dataset.view = 'schedules';
+  const tasks = [
+    {id:'b',name:'每日备份',enabled:true,action:'backup',rule:{type:'daily',times:['04:00']},emptyOnly:true,emptyWait:'30m',
+      nextAt:'2026-12-08T04:00:00Z',last:{status:'skipped',at:'2026-12-07T04:30:00Z',message:'一直有玩家在线'}},
+    {id:'r',name:'周末重启',enabled:true,action:'restart',rule:{type:'weekly',times:['05:00'],weekdays:[6,0]},
+      announcements:[{seconds:300,message:'x'}],nextAt:'2026-12-12T05:00:00Z'},
+    {id:'o',name:'等空服时备份',enabled:false,action:'backup',rule:{type:'once',at:'2026-12-07T08:00'},emptyOnly:true,emptyWait:'24h',
+      last:{status:'success',at:'2026-12-07T08:03:00Z',message:'当前存档已备份'}}
+  ];
+  const requests = [];
+  ctx.panelRequest = async (url,options) => {
+    if (options?.body) requests.push(JSON.parse(options.body));
+    return {ok:true,json:async () => ({now:'2026-12-07T09:00:00Z',timezone:'UTC',tasks})};
+  };
+  const confirms = [];
+  ctx.confirmAction = async (title,message,accept,options = {}) => { confirms.push([title,accept,Boolean(options.danger)]); return true; };
+  ctx.notice = () => {};
+  await ctx.window.updateScheduleView();
+  const [first,second] = byId('scheduleRows').children, [done] = byId('scheduleDoneRows').children;
+  assert.equal(byId('scheduleRows').children.length,2); assert.equal(byId('scheduleDone').hidden,false);
+  assert.equal(first.children[1].children[1].textContent,'备份 · 每天 04:00 · 等空服时，最多等 30 分钟');
+  assert.equal(first.children[1].children[2].textContent,'上次跳过 · 今天 04:30 · 一直有玩家在线');
+  assert.equal(first.children[1].children[2].dataset.status,'skipped');
+  assert.equal(first.children[2].children[1].textContent,'明天 04:00');
+  assert.equal(second.children[1].children[1].textContent,'重启 · 周末 05:00 · 到点执行，提前公告');
+  assert.equal(done.children[0].children[0].hidden,true); assert.equal(done.children[0].children[1].hidden,false);
+  data.game.count = 3;
+  second.children.at(-1).onclick();
+  await byId('scheduleMenu').onclick({target:{closest:() => ({value:'run'})}});
+  assert.deepEqual(confirms,[['立即重启服务端？','立即重启',true]]);
+  first.children.at(-1).onclick();
+  await byId('scheduleMenu').onclick({target:{closest:() => ({value:'run'})}});
+  assert.equal(confirms.length,1);
+  assert.deepEqual(requests.map(r => [r.op,r.id]),[['run','r'],['run','b']]);
+  await byId('clearScheduleDone').onclick({currentTarget:byId('clearScheduleDone')});
+  assert.deepEqual(requests.at(-1),{op:'delete',id:'o'});
+});
+
+test('启用开关各自保存，失败时退回原状态并说明原因', async () => {
+  const {ctx,load,byId} = page('paper');
+  load('world','schedules');
+  byId('workspace').dataset.view = 'schedules';
+  const task = {id:'t',name:'晚间公告',enabled:true,action:'command',commands:['say hi'],rule:{type:'daily',times:['20:00']},nextAt:'2026-12-07T20:00:00Z'};
+  let fail = true;
+  const messages = [];
+  ctx.notice = (text,error) => messages.push([text,error]);
+  ctx.panelRequest = async (url,options) => {
+    if (options?.body && fail) return {ok:false,json:async () => ({error:'数据库暂时不可写'})};
+    return {ok:true,json:async () => ({now:'2026-12-07T09:00:00Z',timezone:'UTC',tasks:[task]})};
+  };
+  await ctx.window.updateScheduleView();
+  const toggle = byId('scheduleRows').children[0].children[0].children[0];
+  toggle.checked = false;
+  await toggle.onchange();
+  assert.equal(toggle.checked,true); assert.equal(toggle.disabled,false);
+  assert.deepEqual(messages,[['数据库暂时不可写',true]]);
+});
+
+test('备份页：立即备份和等空服时备份在工具栏，自动备份摘要链接定时任务，等待中可以取消', async () => {
+  const {ctx,data,load,byId} = page('paper');
+  load('world','schedules','backups');
   const views = web('index.html').split(/<section\b[^>]* data-views="([^"]+)"[^>]*>/);
   const backups = views[views.indexOf('backups') + 1], schedules = views[views.indexOf('schedules') + 1];
-  assert.match(backups,/<th\b[^>]*class="restore-cell"[^>]*aria-label="[^"]+"[^>]*><\/th>/);
-  assert.doesNotMatch(backups,/id="maintenanceCard"/);
-  assert.match(schedules,/id="maintenanceCard"/);
-  Object.assign(data,{emptyBackup:{phase:'idle'},backups:{points:[
-    {id:'split',world:'world',at:1000,reason:'manual',bytes:1024,dimensions:['主世界','下界','末地']},
-    {id:'old',world:'旧世界',at:0,reason:'manual',bytes:512}
+  assert.match(backups,/class="page-toolbar"[\s\S]*id="backupWorld"/);
+  assert.match(schedules,/class="page-toolbar"[\s\S]*id="newSchedule"/);
+  for (const html of [backups,schedules]) assert.doesNotMatch(html,/maintenanceCard|planMaintenance/);
+  for (const name of ['schedules.js','backups.js','world.js']) assert.doesNotMatch(web(name),/schedule-empty-(?:backup|restart)/,name);
+  let tasks = [];
+  const requests = [];
+  ctx.panelRequest = async (url,options) => {
+    if (options?.body) requests.push(JSON.parse(options.body));
+    return {ok:true,json:async () => ({now:'2026-12-07T09:00:10+09:00',timezone:'Asia/Tokyo',tasks})};
+  };
+  ctx.notice = () => {};
+  Object.assign(data,{backups:{points:[
+    {id:'split',world:'world',at:1000,reason:'empty',bytes:1024,dimensions:['主世界','下界','末地']},
+    {id:'old',world:'旧世界',at:0,reason:'manual',bytes:512,dimensions:['主世界']}
   ]}});
+  data.game.managed = true;
   byId('workspace').dataset.view = 'backups';
   ctx.paintWorldViews();
+  await new Promise(setImmediate);
   const [split, old] = byId('backupList').children;
-  assert.equal(split.cells[1].textContent,'world · 主世界、下界、末地');
-  assert.equal(old.cells[1].textContent,'旧世界');
-  const restore = split.cells.at(-1).firstElementChild;
-  assert.equal(restore.textContent,'恢复'); assert.equal(restore.className,'ghost');
-  assert.equal(restore.dataset.point,'split'); assert.match(restore.getAttribute('aria-label'),/world/);
+  assert.equal(split.children[0].children[0].children[1].textContent,'空服时');
+  assert.equal(split.children[0].children[1].hidden,true);
+  assert.equal(old.children[0].children[1].textContent,'来自存档 旧世界 · 只含主世界');
+  assert.deepEqual(split.children[2].children.map(button => [button.textContent,button.dataset.op,button.dataset.point]),[['恢复','restore','split'],['删除','delete','split']]);
+  assert.equal(byId('backupCount').textContent,'共 2 份 · 1.5 KiB');
+  assert.equal(byId('backupAutoText').textContent,'还没有设置自动备份');
+  assert.equal(byId('backupAutoLink').href,'#schedules?new=backup');
   for (const id of ['scheduleBackup','backupWorld']) assert.equal(byId(id).hidden,false,id);
+  await byId('scheduleBackup').onclick({currentTarget:byId('scheduleBackup')});
+  assert.deepEqual(requests.at(-1),{op:'create',task:{name:'等空服时备份',enabled:true,action:'backup',
+    rule:{type:'once',at:'2026-12-07T09:01'},emptyOnly:true,emptyWait:'24h'}});
+  tasks = [{id:'wait',name:'等空服时备份',enabled:false,running:true,action:'backup',emptyOnly:true,emptyWait:'24h',rule:{type:'once',at:'2026-12-07T09:01'}},
+    {id:'daily',name:'每日备份',enabled:true,action:'backup',rule:{type:'daily',times:['04:00']},nextAt:'2026-12-08T04:00:00+09:00'}];
+  await ctx.window.scheduleBook.read();
+  data.game.count = 2;
+  ctx.paintWorldViews();
+  assert.equal(byId('backupPending').hidden,false); assert.match(byId('backupPendingText').textContent,/当前 2 人在线/);
+  assert.equal(byId('scheduleBackup').hidden,true);
+  assert.equal(byId('backupAutoText').textContent,'每天 04:00 自动备份 · 下次 明天 04:00');
+  assert.equal(byId('backupAutoLink').href,'#schedules');
+  await byId('cancelBackup').onclick({currentTarget:byId('cancelBackup')});
+  assert.deepEqual(requests.at(-1),{op:'delete',id:'wait'});
   data.game.online = data.game.processActive = false; ctx.paintWorldViews();
   assert.equal(byId('scheduleBackup').hidden,true);
   assert.equal(byId('backupWorld').hidden,false);
 });
 
-test('计划页能安排一次空服重启、在等待行取消，停服和无能力时不提供创建操作', async () => {
-  const {ctx,data,caps,load,byId} = page('paper');
-  load('world','schedules');
-  byId('workspace').dataset.view = 'schedules';
-  data.maintenance = {phase:'idle'};
-  const requests = [], button = byId('planMaintenance');
-  ctx.panelRequest = async () => ({ok:true,json:async () => ({now:'2026-12-07T09:00:00Z',tasks:[],maintenance:data.maintenance})});
-  ctx.confirmAction = async () => true;
+test('自动备份保留份数：有自动备份才显示，会删掉旧备份时先确认', async () => {
+  const {ctx,data,load,byId} = page('paper');
+  const select = byId('backupKeep');
+  select.options = ['0','5','10'].map(value => ({value})); select.add = option => select.options.push(option); select.value = '0';
+  load('world','schedules','backups');
+  ctx.actionRevision = 0; ctx.refreshState = () => {}; ctx.Option = function(label,value) { return {label,value}; };
+  ctx.panelRequest = async () => ({ok:true,json:async () => ({now:'2026-12-07T09:00:10+09:00',timezone:'Asia/Tokyo',tasks:[]})});
+  byId('workspace').dataset.view = 'backups';
+  const point = (id,reason,world = 'world') => ({id,world,reason,at:1000,bytes:1});
+  data.backups = {points:[point('a','manual')],keep:0};
+  ctx.paintWorldViews(); await new Promise(setImmediate);
+  assert.equal(byId('backupKeepRow').hidden,true,'只有手动备份时不打扰');
+  data.backups = {points:[...Array.from({length:7},(_,i) => point('s' + i,i % 2 ? 'scheduled' : 'empty')),point('m','manual'),point('o','scheduled','旧世界')],keep:12};
+  ctx.paintWorldViews();
+  assert.equal(byId('backupKeepRow').hidden,false); assert.equal(select.value,'12'); assert.equal(select.options.at(-1).label,'最近 12 份');
+  assert.equal(byId('backupList').children.find(row => row.children[2].children[0].dataset.point === 's1').children[0].children[0].children[1].textContent,'定时');
+  const sent = [], asked = [];
+  ctx.postAction = async body => { sent.push(body); return {message:'已保存'}; };
   ctx.notice = () => {};
-  ctx.submitWorld = async body => {
-    requests.push([body.action,body.current]);
-    data.maintenance = {id:'job',phase:'waiting',message:'等待玩家离开'};
-    ctx.paintWorldViews();
-    assert.equal(byId('maintenanceCard').hidden,false);
-    assert.equal(byId('cancelMaintenance').dataset.ticket,'job');
-    return true;
-  };
-  ctx.postAction = async body => {
-    requests.push([body.action,body.id]);
-    data.maintenance = {phase:'cancelled',message:'本次计划已取消'};
-    return {};
-  };
-  ctx.paintWorldViews();
-  assert.equal(button.hidden,false); assert.equal(button.disabled,false);
-  await button.onclick({currentTarget:button});
-  await new Promise(setImmediate);
-  const [row] = byId('scheduleRows').children;
-  assert.equal(byId('newSchedule').hidden,false); assert.equal(byId('scheduleEmpty').hidden,true);
-  assert.equal(row.cells[3].textContent,'仅此一次'); assert.equal(row.cells[4].textContent,'等待玩家离开');
-  assert.equal(byId('maintenanceCard').hidden,true);
-  await row.cells.at(-1).firstElementChild.onclick();
-  await new Promise(setImmediate);
-  ctx.paintWorldViews();
-  assert.deepEqual(requests,[['schedule-empty-restart','world'],['cancel-empty-restart','job']]);
-  assert.equal(byId('scheduleRows').children.length,0); assert.equal(button.hidden,false);
-  assert.equal(byId('newSchedule').hidden,true); assert.equal(byId('scheduleEmpty').hidden,false);
-  data.game.online = data.game.processActive = false; ctx.paintWorldViews();
-  assert.equal(button.hidden,true);
-  caps.players = false; ctx.paintWorldViews();
-  assert.equal(byId('maintenanceCard').hidden,true);
+  let accept = false;
+  ctx.confirmAction = async (title,message) => { asked.push(message); return accept; };
+  select.value = '5'; await select.events.change();
+  assert.equal(sent.length,0); assert.match(asked[0],/最早的 3 份/); assert.equal(select.value,'12','取消后退回原值');
+  accept = true; select.value = '5'; await select.events.change();
+  assert.deepEqual({...sent[0]},{action:'set-backup-keep',current:'world',keep:5}); assert.equal(sent.length,1); assert.equal(select.value,'5');
+  select.value = '10'; await select.events.change();
+  assert.equal(asked.length,2,'不会删东西时直接保存'); assert.equal(sent.at(-1).keep,10);
 });
 
 test('确认接入保存完整路径提示，重选目录沿用完整输入', () => {
@@ -514,6 +636,37 @@ test('自定义程序的停服和重启确认说明实际操作，Java 服务端
   }
 });
 
+test('停服迟迟停不下来才出现强制结束，确认说明后果，已经停好时不再发送', async () => {
+  const {ctx,load,run,byId,data} = page('paper');
+  const powers = ['start-server','restart-server','stop-server'].map(power => Object.assign(ctx.make('button'),{dataset:{power}}));
+  byId('powerActions').querySelectorAll = () => powers;
+  load('console_tools','app');
+  Object.assign(ctx,{state:data,paintWorldViews() {},refreshState() {},profile:{edition:'java'}});
+  run('panelData = state; connected = true; trendData = undefined; paintWorldViews = refreshState = () => {}');
+  const sent = [], notices = [];
+  ctx.postAction = async body => { sent.push(body); return {message:'服务端已强制结束'}; };
+  ctx.notice = text => notices.push(text);
+  let asked;
+  ctx.confirmAction = async (title,message,verb,options) => { asked = {title,message,verb,...options}; return true; };
+  const force = byId('forceStop'), shown = () => powers.filter(button => !button.hidden).map(button => button.dataset.power);
+  Object.assign(data.world,{busy:true,progress:'正在停服'});
+  ctx.paintWorldControls();
+  assert.equal(force.hidden,true); assert.deepEqual(shown(),['restart-server','stop-server']);
+  Object.assign(data.world,{progress:'正在停服，服务端还没停下来，已等 45 秒'}); data.game.stopStalled = true;
+  ctx.paintWorldControls();
+  assert.equal(force.hidden,false); assert.deepEqual(shown(),[]);
+  await force.onclick();
+  assert.deepEqual({...sent[0]},{action:'force-stop-server',current:'world'}); assert.equal(sent.length,1);
+  assert.equal(asked.danger,true); assert.match(asked.items.join(),/进度会丢失[\s\S]*重启或恢复，会接着做完/);
+  // 等满之后操作已经结束，还能再停一次，也还能强制结束。
+  data.world.busy = false; ctx.paintWorldControls();
+  assert.equal(force.hidden,false); assert.deepEqual(shown(),['restart-server','stop-server']);
+  ctx.confirmAction = async () => { delete data.game.stopStalled; return true; };
+  await force.onclick();
+  assert.equal(sent.length,1); assert.match(notices.at(-1),/不用强制结束/);
+  ctx.paintWorldControls(); assert.equal(force.hidden,true);
+});
+
 test('控制台记住采集开关，导出的原文跟随当前选择', async () => {
   const saved = new Map();
   function openConsole() {
@@ -542,7 +695,7 @@ test('控制台记住采集开关，导出的原文跟随当前选择', async ()
   assert.equal(await exported.text(),(ctx.raw + '\n').repeat(2));
 });
 
-test('开服失败后页头显示原因，下一次启动清除旧提示', () => {
+test('开服失败后全局横幅显示原因，下一次启动清除旧提示', () => {
   const {ctx,load,run,byId,data} = page('paper');
   load('console_tools','app','instances');
   Object.assign(ctx,{state:data, trendData:null, paintWorldViews() {}});
@@ -552,11 +705,20 @@ test('开服失败后页头显示原因，下一次启动清除旧提示', () =>
   ctx.paintWorldControls();
   assert.equal(byId('status').textContent,'启动失败');
   assert.equal(byId('status').title,'找不到 Java');
-  assert.equal(byId('worldProgress').textContent,'找不到 Java');
+  assert.equal(byId('controlHint').hidden,false);
+  assert.equal(byId('controlHint').dataset.tone,'danger');
+  assert.equal(byId('controlHintText').textContent,'启动失败：找不到 Java');
+  assert.equal(byId('controlHintLink').hidden,false);
+  assert.equal(byId('worldProgress').textContent,'');
   Object.assign(data.game,{processActive:true,state:'starting',startFailure:''});
   ctx.paintWorldControls();
   assert.equal(byId('status').textContent,'开服中');
   assert.equal(byId('status').title,'');
+  assert.equal(byId('controlHint').hidden,true);
+  Object.assign(data.game,{processActive:true,online:true,managed:false,state:'online'});
+  ctx.paintWorldControls();
+  assert.equal(byId('controlHint').hidden,false);
+  assert.match(byId('controlHintText').textContent,/其他控制台运行/);
 });
 
 test('从面板移除需要停服并输入完整服名', async () => {
@@ -581,7 +743,7 @@ test('从面板移除需要停服并输入完整服名', async () => {
   ctx.reloadInstance = () => { reloads++; };
   const wait = button.onclick({currentTarget:button});
   assert.match(byId('confirmMessage').textContent,/不删除服务端文件和存档/);
-  assert.match(byId('confirmMatchLabel').firstElementChild.textContent,/输入服名 海岛服/);
+  assert.match(byId('confirmMatchLabel').firstElementChild.textContent,/输入服务端名称 海岛服/);
   const field = byId('confirmMatch'), accept = byId('confirmAccept');
   for (const [value,blocked] of [['',true],['海岛',true],['海岛服',false]]) {
     field.value = value; field.oninput(); assert.equal(accept.disabled,blocked);
@@ -706,19 +868,19 @@ test('分段切换丢失结束事件仍会收尾，旧定时、隐藏面板和�
   }
 });
 
-test('网络图深链首屏和刷新保持静态，切换时段只在最新响应已显示时淡入', async () => {
+test('玩家详情的延迟图首屏和刷新保持静态，切换时段只在最新响应已显示时淡入', async () => {
   const {ctx,byId,load} = page('paper');
   const chart = byId('networkChart'), shown = [];
   let minutes = '60', deliver;
-  byId('networkHistory').hidden = true;
+  byId('playerStatusSection').hidden = true;
   ctx.profile = {edition:'java'};
   ctx.hasPlayerNetwork = () => true;
-  ctx.location.hash = '#players?player=Alex&minutes=60';
   ctx.monitorSegmentValue = () => minutes;
   ctx.enterSegment = pane => shown.push(pane === chart && !pane.hidden);
   ctx.panelRequest = () => new Promise(resolve => { deliver = resolve; });
   load('monitor');
-  byId('networkHistory').hidden = false;
+  Object.assign(byId('playerDialog'),{open:true}); byId('playerDialog').dataset.player = 'Alex';
+  byId('playerStatusSection').hidden = false;
   function startRead(value) {
     minutes = value;
     const done = ctx.updatePlayerHistory(), send = deliver;
@@ -739,7 +901,7 @@ test('网络图深链首屏和刷新保持静态，切换时段只在最新响�
   assert.deepEqual(shown,[true]);
 });
 
-test('倒计时和任务状态变化后保留计划行、开关及行菜单按钮', async () => {
+test('倒计时和任务状态变化后保留任务行、开关及行菜单按钮', async () => {
   const {ctx,byId,load} = page('paper');
   byId('workspace').dataset.view = 'schedules';
   const task = {id:'task',name:'保存',action:'command',enabled:true,rule:{type:'daily',times:['08:00']},nextAt:'2026-12-07T09:00:20Z'};
@@ -748,14 +910,14 @@ test('倒计时和任务状态变化后保留计划行、开关及行菜单按�
   load('world','schedules');
   await ctx.window.updateScheduleView();
   const list = byId('scheduleRows'), row = list.firstElementChild;
-  const checkbox = row.cells[0].firstElementChild, menu = row.cells[6].firstElementChild;
-  assert.equal(row.cells[4].textContent,'20 秒后');
+  const checkbox = row.children[0].children[0], menu = row.children[3];
+  assert.equal(row.children[2].children[1].textContent,'20 秒后');
   state.now = '2026-12-07T09:00:05Z';
   state.tasks = [{...task,id:'other',name:'另一任务'}, {...task,name:'新名称',enabled:false}];
   await ctx.window.updateScheduleView();
-  assert.equal(list.children[1],row); assert.equal(row.cells[4].textContent,'15 秒后');
-  assert.equal(row.cells[0].firstElementChild,checkbox); assert.equal(checkbox.checked,false);
-  assert.equal(row.cells[6].firstElementChild,menu); assert.equal(menu.getAttribute('aria-label'),'新名称 的操作');
+  assert.equal(list.children[1],row); assert.equal(row.children[2].children[1].textContent,'已停用');
+  assert.equal(row.children[0].children[0],checkbox); assert.equal(checkbox.checked,false);
+  assert.equal(row.children[3],menu); assert.equal(menu.getAttribute('aria-label'),'「新名称」的操作');
   state.tasks.shift(); await ctx.window.updateScheduleView();
   assert.equal(list.firstElementChild,row);
 });
@@ -787,10 +949,10 @@ test('玩家网络图移动采样窗口时只更新读数和坐标，保留滑�
 // 使用页面脚本实际的表单、任务回调和按钮入口，测试期间不启动系统文件选择器或浏览器。
 function provisionPage() {
   const p = page('paper'), {ctx,byId,make,data,load} = p;
-  const streams = [], stored = new Map(), stepButtons = Array.from({length:5}, () => make('button'));
+  const streams = [], stored = new Map(), stepButtons = Array.from({length:3}, () => make('button')), notices = [];
   Object.assign(ctx, {
     registry:{canProvision:true,canManageJava:true,canBrowse:true}, instanceStale:false, reloadingInstance:false, pageInstance:'/servers/old',
-    profile:{edition:'java'}, enterSegment() {}, setDrawer() {}, notice() {}, dismissNotice() {},
+    profile:{edition:'java'}, enterSegment() {}, setDrawer() {}, notice:text => notices.push(text), dismissNotice() {},
     backupSize:n => n + ' B', localStorage:{getItem:k => stored.get(k),setItem:(k,v) => stored.set(k,v)},
     EventSource:class { constructor(url) { this.url = url; streams.push(this); } close() { this.closed = true; }
       send(job) { this.onmessage({data:JSON.stringify(job)}); } }
@@ -815,11 +977,12 @@ function provisionPage() {
     Object.defineProperty(el, 'selectedIndex', {set(i) { this.value = this.children[i]?.value || ''; }});
   }
   load('provision');
-  return {...p,streams,stored,stepButtons,flush:() => new Promise(setImmediate),submit:() => form.onsubmit({preventDefault() {}})};
+  const chooseType = type => { form.elements.serverType.value = type; form.onchange({target:{name:'serverType'}}); };
+  return {...p,streams,stored,stepButtons,notices,chooseType,flush:() => new Promise(setImmediate),submit:() => form.onsubmit({preventDefault() {}})};
 }
 
-test('四类版本从打开时并发预取，切换后丢弃旧回包，版本和加载器可分别重试', async () => {
-  const {ctx,byId,load,stepButtons,flush,submit} = provisionPage();
+test('四类版本从打开时并发预取，同一步切换类型后丢弃旧回包，版本和加载器可分别重试', async () => {
+  const {ctx,byId,load,flush,chooseType} = provisionPage();
   const waiting = new Map(), requests = [], version = byId('createVersion'), loader = byId('createLoader');
   ctx.panelRequest = url => new Promise(resolve => {
     const endpoint = url.slice('/api/provision/'.length);
@@ -827,10 +990,8 @@ test('四类版本从打开时并发预取，切换后丢弃旧回包，版本�
   });
   load('create_server'); ctx.window.openCreateServer();
   assert.deepEqual(requests.slice().sort(), ['fabric','neoforge','paper','vanilla'].map(type => 'versions?type=' + type));
-  await submit(); assert.equal(version.getAttribute('aria-busy'),'true');
-  const selectType = async type => {
-    stepButtons[0].onclick(); byId('createForm').elements.serverType.value = type; await submit();
-  };
+  assert.equal(version.getAttribute('aria-busy'),'true'); assert.equal(byId('createVersionPane').hidden,false);
+  const selectType = async type => { chooseType(type); await Promise.resolve(); };
   await selectType('fabric');
   waiting.get('versions?type=paper')({versions:['1.19']}); await flush();
   assert.equal(version.value,''); assert.equal(version.getAttribute('aria-busy'),'true');
@@ -932,8 +1093,8 @@ test('向导仅在放弃已修改或已确认的步骤时询问，放弃运行�
   }
 });
 
-test('新建五步保留选择，校验目录和端口，逐项显示下载进度，取消和失败后都可重试', async () => {
-  const {ctx,byId,load,streams,stored,stepButtons,flush,submit} = provisionPage();
+test('新建三步保留选择，校验目录和端口，逐项显示下载进度，取消和失败后都可重试，完成后不再弹回向导', async () => {
+  const {ctx,byId,load,streams,stored,stepButtons,notices,flush,submit,chooseType} = provisionPage();
   const calls = [], completed = [], form = byId('createForm'), next = byId('createNext');
   let jobs = 0;
   stored.set('mc-panel.create-parent','/last');
@@ -954,10 +1115,11 @@ test('新建五步保留选择，校验目录和端口，逐项显示下载进�
   ctx.window.openCreateServer();
   assert.equal(byId('createDialog').open,true);
   assert.equal(form.elements.serverType.value,'paper');
-  await submit(); await flush();
+  await flush();
   assert.equal(byId('createVersion').value,'1.21.4'); assert.equal(byId('createMore').hidden,true);
-  stepButtons[0].onclick(); form.elements.serverType.value = 'fabric';
-  await submit(); await flush();
+  assert.equal(byId('createType').hidden,false); assert.equal(byId('createVersionPane').hidden,false);
+  assert.equal(stepButtons[0].getAttribute('aria-current'),'step'); assert.equal(next.textContent,'下一步');
+  chooseType('fabric'); await flush();
   assert.equal(byId('createMore').hidden,false); assert.equal(byId('createLoader').value,'0.20');
   byId('createVersion').value = '1.21.1'; await byId('createVersion').onchange(); byId('createLoader').value = '0.19';
   await submit(); await flush();
@@ -966,8 +1128,10 @@ test('新建五步保留选择，校验目录和端口，逐项显示下载进�
   const memory = byId('createMemory'), key = key => memory.onkeydown({key,preventDefault() {}});
   key('Home'); key('ArrowDown'); assert.equal(memory.getAttribute('aria-valuenow'),'1');
   key('End'); key('ArrowUp'); assert.equal(memory.getAttribute('aria-valuenow'),'8');
-  await submit(); assert.match(byId('createFeedback').textContent,/25566/);
+  await submit(); assert.match(byId('createFeedback').textContent,/25566/); assert.equal(byId('createAdvanced').open,true);
   byId('createPort').value = 25566; await submit(); assert.equal(next.disabled,true);
+  assert.equal(stepButtons[2].getAttribute('aria-current'),'step'); assert.equal(next.textContent,'创建服务端');
+  assert.equal(stepButtons[0].disabled,false); assert.equal(byId('createLocationPane').hidden,true);
   await submit(); assert.equal(jobs,0);
   byId('createEula').checked = true; byId('createEula').onchange();
   let work = submit(); await flush();
@@ -985,16 +1149,15 @@ test('新建五步保留选择，校验目录和端口，逐项显示下载进�
   work = byId('retryCreate').onclick(); await flush();
   streams[2].send({id:'job3',status:'done',stage:'config',dir:'/games/我的服务器'}); await work;
   assert.deepEqual(completed,['/games/我的服务器']);
-  let starts = 0;
-  const button = ctx.document.querySelector('[data-power="start-server"]');
-  Object.assign(button, {click() { starts++; }, getClientRects:() => [1], closest:() => null});
+  // 重新载入后只提示一次，把焦点给页头的「开服」，不再打开向导。
+  byId('createDialog').close();
+  let focused = 0;
+  byId('[data-power="start-server"]').focus = () => { focused++; };
   ctx.window.history = {state:{createdDir:completed[0]},replaceState(value) { this.state = value; }};
   ctx.pageInstance = completed[0]; ctx.window.focusCreatedServer();
-  assert.equal(byId('createTitle').textContent,'服务端已创建'); assert.equal(next.textContent,'开服');
-  assert.equal(ctx.window.history.state,null); assert.equal(starts,0);
-  await byId('closeCreate').onclick(); assert.equal(starts,0); assert.equal(byId('createDialog').open,false);
-  ctx.window.history.state = {createdDir:completed[0]}; ctx.window.focusCreatedServer();
-  await submit(); assert.equal(starts,1); assert.equal(byId('createDialog').open,false);
+  assert.equal(byId('createDialog').open,false); assert.equal(ctx.window.history.state,null);
+  assert.equal(focused,1); assert.match(notices.at(-1),/已创建「.+」，点「开服」即可启动/);
+  ctx.window.focusCreatedServer(); assert.equal(focused,1);
 });
 
 test('Java 设置显示标记与来源，缺少 Java 时下载后只在原服务端继续开服', async () => {
@@ -1117,14 +1280,14 @@ test('进度推送断线后以原任务编号读取终态，不重复创建任�
   assert.deepEqual(paths,['/api/provision/create','/api/provision/job?id=lost']);
 });
 
-test('支持创建的未绑定面板优先展示新建，指定目录和较旧平台仍进入原接入流程', async () => {
+test('支持创建的未绑定面板优先展示最近使用和新建，指定目录和较旧平台仍进入原接入流程', async () => {
   for (const [canProvision,search,choose] of [[true,'',true],[true,'?setup=1&dir=/from-launcher',false],[false,'',false]]) {
     const {ctx,byId,load} = page('paper'), posts = [];
     Object.assign(ctx,{Headers,setPath() {},setDrawer() {},enableMotionAfterPaint() {}});
     ctx.location.href = 'http://panel.invalid/' + search; ctx.location.origin = 'http://panel.invalid';
     ctx.window.history = {replaceState() {}};
     ctx.fetch = async (url,options) => {
-      if (url === '/api/instances') return Response.json({active:'',recent:[],initialDir:'/suggested',canProvision});
+      if (url === '/api/instances') return Response.json({active:'',recent:[{dir:'/srv/生存服',name:'生存服'}],initialDir:'/suggested',canProvision});
       posts.push([url,options.headers.get('X-MC-Instance')]); return Response.json({ok:true});
     };
     byId('chooseInstance').hidden = byId('setupChoices').hidden = true;
@@ -1132,14 +1295,18 @@ test('支持创建的未绑定面板优先展示新建，指定目录和较旧�
     assert.equal(byId('setupChoices').hidden,!choose); assert.equal(byId('chooseInstance').hidden,choose);
     if (choose) {
       assert.equal(byId('createSetup').hidden,false);
-      assert.match(web('index.html'),/id="setupChoices"[^>]*><button id="createSetup"[^>]*>新建服务端<\/button><button id="openSetup"/);
+      assert.equal(byId('instanceTitle').textContent,'开始使用',byId('instanceFeedback').textContent);
+      assert.equal(byId('recentSetup').hidden,false);
+      assert.equal(byId('recentSetupList').children.length,1);
+      assert.equal(byId('recentSetupList').children[0].children[0].getAttribute('aria-label'),'打开「生存服」');
+      assert.match(web('index.html'),/id="setupChoices"[^>]*>\s*<button id="createSetup"[^>]*>[\s\S]*?新建服务端[\s\S]*?<\/button>\s*<button id="openSetup"/);
       await ctx.panelRequest('/api/provision/validate',{method:'POST'});
       assert.deepEqual(posts,[['/api/provision/validate','']]);
     } else assert.equal(byId('instanceDir').value,search ? '/from-launcher' : '/suggested');
   }
 });
 
-test('关于卡支持空首页和旧接口，能复制真实路径，缺少目录时说明原因', async () => {
+test('设置页的关于面板支持旧接口，能复制真实路径，缺少目录时说明原因；首次接入页只留版本小字', async () => {
   for (const [active,dataDirectory,database] of [['','/panel/data',''],['/server','/panel/data','/panel/history/db'],['/server','','/old/db'],['','',''],[null,'','']]) {
     const {ctx,byId,load} = page('paper'), copies = [];
     byId('settings').append(byId('panelAbout'));
@@ -1149,7 +1316,7 @@ test('关于卡支持空首页和旧接口，能复制真实路径，缺少目�
     ctx.fetch = async () => active === null ? new Response(null,{status:404}) : Response.json({active,recent:[],canProvision:true,dataDirectory,database});
     load('instances'); await ctx.loadInstances();
     const path = dataDirectory || database, button = byId('dataLocation');
-    assert.equal(byId('panelAbout').parentElement,byId(active === '' ? 'instanceLanding' : 'settings'));
+    assert.equal(byId('panelAbout').parentElement,byId('settings'));
     assert.equal(byId(active === '' ? 'instanceLanding' : 'mainContent').hidden,false);
     assert.equal(button.title,path); assert.equal(button.disabled,!path);
     if (path) { await button.onclick(); assert.deepEqual(copies,[path]); }

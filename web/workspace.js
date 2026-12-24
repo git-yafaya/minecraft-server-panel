@@ -55,13 +55,16 @@ function applyProfile(next) {
 function drawInstanceDetails({identity,world}) {
   const name = identity.name || 'Minecraft';
   setText('serverName', name);
+  setText('headServer', name);
   byId('switchInstance').setAttribute('aria-label', '切换服务端，当前为「' + name + '」');
   setPlatformVersion(byId('version'), identity);
   const software = byId('bindingSoftware');
-  software.parentElement.hidden = !setPlatformVersion(software, identity);
+  const known = setPlatformVersion(software, identity);
+  software.parentElement.hidden = !known;
   for (const [id,value] of Object.entries({
     bindingName:name, bindingPack:identity.packName, bindingPackVersion:identity.packVersion,
-    bindingEdition:editionNames[profile?.edition || 'java'],
+    // 类型里已经写了 Paper、Fabric 等具体名称，读不到时才单列 Java 版或基岩版。
+    bindingEdition:known ? '' : editionNames[profile?.edition || 'java'],
     bindingEntry:profile?.entry
   })) {
     setText(id, value || '');
@@ -174,10 +177,19 @@ function showView(focus = false) {
   if (view === 'overview' && params.get('section') === 'setup' || view === 'setup') view = 'settings';
   if (view === 'access') view = 'players';
   if (view === 'world' && params.get('section') === 'backups') view = 'backups';
+  // 联机入口搬到了概览，可选扩展搬到了插件页；旧书签仍落到新位置。
+  const moved = view === 'settings' && {routes:'overview',extensions:'addons'}[params.get('section')];
+  if (moved) { view = moved; window.history.replaceState(null,'','#' + moved + '?section=' + params.get('section')); }
   let link = viewLinks.find(item => item.hash === '#' + view) || viewLinks[0];
-  if (profile !== undefined && (!available(link) || view === 'diagnostics' && diagnosticTab(params) === 'lag' && profile && profile.edition !== 'java')) {
-    link = viewLinks.at(-1); window.history.replaceState(null,'','#settings');
-    notice('当前服务端未提供此功能');
+  // 当前服务端不支持的页面不再跳到设置：整页不适用就回概览，诊断里只有卡顿分区不适用就留在诊断。
+  const edition = editionNames[profile?.edition] || '当前服务端';
+  if (profile !== undefined && !available(link)) {
+    const title = link.querySelector('span').textContent;
+    link = viewLinks[0]; window.history.replaceState(null,'','#overview');
+    notice(edition + '没有「' + title + '」页面，已回到概览');
+  } else if (profile !== undefined && view === 'diagnostics' && diagnosticTab(params) === 'lag' && profile && profile.edition !== 'java') {
+    window.history.replaceState(null,'','#diagnostics');
+    notice(edition + '不提供卡顿分析，已显示性能记录');
   }
   view = link.hash.slice(1);
   const workspace = byId('workspace'), before = workspace.dataset.view;
@@ -207,8 +219,8 @@ function showView(focus = false) {
     window.updateJavaView?.();
   }
   groups.forEach(slide);
-  if (focus && view === 'settings' && params.get('section') === 'routes') byId('routeSettings').scrollIntoView({block:'start'});
-  if (focus && view === 'settings' && params.get('section') === 'extensions') byId('extensionsSection').scrollIntoView({block:'start'});
+  if (focus && view === 'overview' && params.get('section') === 'routes') byId('routeCard')?.scrollIntoView({block:'start'});
+  if (focus && view === 'addons' && params.get('section') === 'extensions') byId('extensionsSection')?.scrollIntoView({block:'start'});
   if (view === 'world') {
     const target = {heap:'worldHeap',properties:'propertyPanel',chunks:'worldChunky',rules:'worldRules'}[params.get('section')];
     const section = target && byId(target);

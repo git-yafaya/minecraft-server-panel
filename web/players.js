@@ -1,13 +1,13 @@
 'use strict';
 
-// 玩家名单、进出服和权限分区共用同一个可直达的玩家页。
-const dropClock = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+// 玩家页：一张名单加筛选，每个玩家一个详情窗口；「动态」把进服、离开和掉线合成一条时间线。
 const flightDisconnect = 'Flying is not enabled on this server';
-const dropLabels = new Map([[flightDisconnect, '悬空过久'], ['Timed out', '连接超时'],
-  ['Disconnected', '连接已关闭'], ['Server closed', '服务端已停服']]);
-let lastDisconnects, disconnectKey, activityKey, playerViewKey, choiceNamesKey, rosterKey;
-let activityItems = new Map();
-let playerMenuAnchor;
+const leaveReason = '离开游戏（日志未提供原因）';
+const dropLabels = new Map([[flightDisconnect, '悬空过久被踢出'], ['Timed out', '连接超时'],
+  ['Disconnected', '主动断开'], ['Server closed', '服务端停服'], [leaveReason, '离开']]);
+const rosterFilterKeys = ['online','all','whitelist','ops','banned','banned-ips'];
+let lastDisconnects, rosterFilter = 'online', rosterFilterChosen = false, activityFilter = 'all', choiceNamesKey, rosterKey, activityKey;
+let playerQuery = null;
 
 function monitorSegmentValue(id) {
   return byId(id).querySelector('button[aria-pressed="true"]')?.value;
@@ -23,169 +23,273 @@ function hasPlayerNetwork() {
   return profile?.capabilities && Object.hasOwn(profile.capabilities, 'playerNetwork')
     ? hasCapability('playerNetwork') : hasCapability('rules');
 }
-function wantsPlayerPermissions() {
-  return byId('workspace').dataset.view === 'players' && !byId('adminCard').hidden && hasCapability('operators');
-}
-function wantsPlayerDisconnects() {
-  return byId('workspace').dataset.view === 'players' && !byId('activityCard').hidden && !byId('disconnectList').hidden && hasCapability('operators');
-}
-function wantsPlayerSessions() {
-  return byId('workspace').dataset.view === 'players' && !byId('onlineCard').hidden && hasCapability('operators') && hasCapability('players');
-}
+function playersPage() { return byId('workspace').dataset.view === 'players'; }
+function javaPlayers() { return hasCapability('operators'); }
+// app.js 按这三项决定状态请求要附带的数据。
+function wantsPlayerPermissions() { return playersPage() && javaPlayers(); }
+function wantsPlayerDisconnects() { return playersPage() && javaPlayers(); }
+function wantsPlayerSessions() { return playersPage() && hasCapability('players'); }
 
 function showPlayersView(view, params) {
-  const network = byId('networkHistory');
   if (view !== 'players') {
-    playerViewKey = '';
-    network.hidden = true;
-    closePlayerMenu();
+    for (const id of ['playerDialog','addPlayerDialog','rankDialog']) if (byId(id).open) byId(id).close();
     return null;
   }
-  const tabs = [...byId('playerTabs').querySelectorAll('button[value]')];
-  const requested = params.get('tab') || (params.get('activity') === 'disconnects' ? 'disconnects' : 'online');
-  const enabled = tabs.filter(button => profile === undefined || available(button));
-  const tab = (enabled.find(button => button.value === requested) || enabled[0])?.value;
-  const player = tab === 'online' && hasPlayerNetwork() && params.get('player');
-  const key = [tab, player || '', hasPlayerNetwork()].join('/');
-  if (key !== playerViewKey) closePlayerMenu();
+  const requested = params.get('tab') === 'activity' || params.get('activity') ? 'activity' : 'roster';
+  const tab = requested === 'activity' && profile !== undefined && !javaPlayers() ? 'roster' : requested;
   markMonitorSegment('playerTabs', tab);
-  byId('onlineCard').hidden = tab !== 'online' || Boolean(player);
-  byId('activityCard').hidden = tab !== 'activity' && tab !== 'disconnects';
-  byId('adminCard').hidden = tab !== 'permissions';
-  byId('listPanel').hidden = tab !== 'lists';
-  if (tab === 'lists') showGameLists(params.get('list'));
-  byId('playerActivity').hidden = tab !== 'activity';
-  byId('disconnectList').hidden = tab !== 'disconnects';
-  network.hidden = !player;
-  if (player) {
-    setText('networkTitle', player + ' 的网络记录');
-    markMonitorSegment('networkWindows', params.get('minutes') === '60' ? '60' : '15');
-  }
-  if (tab === 'activity' || tab === 'disconnects') {
-    setText('activity-title', tab === 'activity' ? '进出服记录' : '掉线原因');
-    drawActivity();
-  }
-  if (tab === 'online' && panelData) drawPlayers(panelData.game);
-  if (key !== playerViewKey && profile !== undefined) {
-    playerViewKey = key;
-    if (wantsPlayerPermissions()) setAccessPending(true);
-    if (wantsPlayerPermissions() || wantsPlayerDisconnects() || wantsPlayerSessions()) refreshState();
-    if (tab !== requested || (params.has('player') && !player)) {
-      notice('当前服务端未提供此玩家功能');
-      window.history.replaceState(null, '', tab && tab !== 'online' ? '#players?tab=' + tab : '#players');
-    }
+  byId('rosterPane').hidden = tab !== 'roster';
+  byId('activityPane').hidden = tab !== 'activity';
+  // 旧链接 #players?tab=lists&list=ops 直接落到对应筛选。
+  const legacy = {whitelist:'whitelist', ops:'ops', 'banned-players':'banned', 'banned-ips':'banned-ips'}[params.get('list')];
+  const filter = params.get('filter') || legacy;
+  if (rosterFilterKeys.includes(filter)) { rosterFilter = filter; rosterFilterChosen = true; }
+  const player = params.get('player');
+  if (player && profile !== undefined) openPlayer(player);
+  if (profile !== undefined) {
+    refreshState();
+    paintPlayersView();
   }
   return player;
 }
 
-function playerHistoryHash(name, minutes = '15') {
-  const params = new URLSearchParams({player:name});
-  if (minutes === '60') params.set('minutes', minutes);
-  return '#players?' + params;
-}
-
-function drawDisconnects() {
-  const history = lastDisconnects;
-  setText('activityHint', history ? '近 24 小时 · ' + history.events.length + ' / ' + history.total + ' 条'
-    : history === null ? '掉线记录读取失败，稍后重试。' : '正在读取掉线历史……');
-  if (!history) return;
-  const key = JSON.stringify(history.events);
-  if (key === disconnectKey) return;
-  disconnectKey = key;
-  const list = byId('disconnectList');
-  const existing = new Map(Array.from(list.children, item => [item.dataset.event, item]));
-  const items = history.events.map(({at, name, reason}) => {
-    const eventKey = JSON.stringify([at, name, reason]);
-    if (existing.has(eventKey)) return existing.get(eventKey);
-    const item = make('li'), details = make('details'), summary = make('summary');
-    item.dataset.event = eventKey;
-    const time = make('time', dropClock.format(at));
-    time.dateTime = new Date(at).toISOString();
-    summary.append(time, make('strong', name), make('span', dropLabels.get(reason) || '其他原因'));
-    const body = make('div', undefined, 'disclosure-body');
-    body.append(make('p', reason, 'disconnect-raw'));
-    details.append(summary, body);
-    if (reason === flightDisconnect && hasCapability('rules')) {
-      const link = make('a', '查看模组飞行设置');
-      link.href = '#world?section=rules';
-      body.append(link);
-    }
-    const comparison = make('div', undefined, 'drop-comparison');
-    body.append(comparison);
-    details.ontoggle = () => { if (details.open) loadDisconnectChart(comparison, at, name); };
-    item.append(details);
-    return item;
-  });
-  if (!items.length) items.push(make('li', '近 24 小时没有掉线记录', 'empty'));
-  syncMonitorRows(list, items);
-}
-
-function drawActivity() {
-  if (byId('workspace').dataset.view !== 'players' || byId('activityCard').hidden) return;
-  if (!byId('disconnectList').hidden) { drawDisconnects(); return; }
-  setText('activityHint', '最近 400 行日志，最多显示 10 条进出服记录。');
-  const recent = entries.filter(row => row.activity).slice(-10).reverse();
-  const key = JSON.stringify([Boolean(entries.length), recent.map(row => row.raw)]);
-  if (key === activityKey) return;
-  activityKey = key;
-  const next = new Map();
-  for (const entry of recent) {
-    let item = activityItems.get(entry);
-    if (!item) {
-      const {time, activity} = entry;
-      item = make('li');
-      const player = make('button', activity.name, 'player-link');
-      player.type = 'button';
-      player.setAttribute('aria-label', '查看 ' + activity.name + ' 的相关日志');
-      player.onclick = () => showPlayerLogs(activity.name);
-      item.append(make('time', time.split('.')[0]), player, make('span', activity.action));
-    }
-    next.set(entry, item);
-  }
-  activityItems = next;
-  const items = [...next.values()];
-  if (!items.length) items.push(make('li', entries.length ? '最近 400 行日志内没有玩家进出记录' : '等待读取日志……', 'empty'));
-  syncMonitorRows(byId('playerActivity'), items);
-}
-
 function playerDuration(joined, now) {
-  if (!Number.isSafeInteger(joined) || joined <= 0 || joined > now) return '—';
+  if (!Number.isSafeInteger(joined) || joined <= 0 || joined > now) return '';
   const minutes = Math.floor((now - joined) / 60000);
-  if (!minutes) return '不足 1 分';
-  if (minutes < 60) return minutes + ' 分';
+  if (!minutes) return '不足 1 分钟';
+  if (minutes < 60) return minutes + ' 分钟';
   return Math.floor(minutes / 60) + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分' : '');
 }
-
 function playerIdentity(name) {
   const who = make('span',undefined,'player-identity');
   who.append(initialAvatar(name),make('span',name));
   return who;
 }
-function makePlayerRow(name) {
-  const row = make('tr'), who = make('th');
-  who.append(playerIdentity(name));
-  row.dataset.player = name;
-  who.scope = 'row';
-  const route = make('td'), latency = make('td', undefined, 'numeric latency');
-  const link = make('a', undefined, 'latency-link');
-  link.href = playerHistoryHash(name);
-  latency.append(link);
-  const menu = make('button', undefined, 'ghost player-more');
-  const dots = monitorSvg('svg', {class:'ui-icon', viewBox:'0 0 24 24', 'aria-hidden':'true'});
-  for (const cx of [4, 12, 20]) dots.append(monitorSvg('circle', {cx, cy:12, r:1}));
-  menu.append(dots);
-  menu.type = 'button';
-  menu.setAttribute('aria-label', name + ' 的更多操作');
-  menu.setAttribute('aria-haspopup', 'menu');
-  menu.setAttribute('aria-controls', 'playerRowMenu');
-  menu.setAttribute('aria-expanded', 'false');
-  menu.onclick = () => openPlayerMenu(menu);
-  const actions = make('td');
-  actions.append(menu);
-  row.append(who, route, latency, make('td', undefined, 'numeric player-duration'), actions);
-  return row;
+function banExpiryText(entry) {
+  if (!entry?.expires || entry.expires === 'forever') return '永久';
+  return '到 ' + String(entry.expires).replace(/:\d\d [+-]\d{4}$/, '').replace(/ [+-]\d{4}$/, '');
 }
 
+// 名单 = 在线 ∪ 白名单 ∪ 管理员 ∪ 封禁 ∪ 指令授权，同名不分大小写合并。
+function rosterPeople() {
+  const game = panelData?.game || {}, people = new Map();
+  const person = name => {
+    const key = name.toLowerCase();
+    if (!people.has(key)) people.set(key, {name, online:false, whitelist:false, opLevel:null, ban:null, commands:null, seen:0});
+    return people.get(key);
+  };
+  if (hasCapability('players') && game.online) for (const name of game.names || []) {
+    Object.assign(person(name), {online:true, link:game.network?.[name], joined:game.joinedAt?.[name]});
+  }
+  if (listData) {
+    for (const row of listData.whitelist.entries) if (row.name) person(row.name).whitelist = true;
+    for (const row of listData.ops.entries) if (row.name) person(row.name).opLevel = Number(row.level) || opDefaultLevel();
+    for (const row of listData['banned-players'].entries) if (row.name) person(row.name).ban = row;
+  } else if (Array.isArray(rankOps)) {
+    for (const row of rankOps) if (row.name) person(row.name).opLevel = Number(row.level) || opDefaultLevel();
+  }
+  if (hasCapability('ranks') && rankState?.members) {
+    for (const member of rankState.members) if (member.name) Object.assign(person(member.name), {commands:member.commands || [], uuid:member.uuid});
+  }
+  for (const [uuid, name] of Object.entries(rankState?.profiles || {})) {
+    const known = people.get(String(name).toLowerCase());
+    if (known) known.uuid ??= uuid;
+  }
+  for (const event of [...(lastDisconnects?.events || []), ...(lastDisconnects?.joins || [])]) {
+    const known = people.get(String(event.name).toLowerCase());
+    if (known) known.seen = Math.max(known.seen, event.at);
+  }
+  return [...people.values()].sort((a, b) => Number(b.online) - Number(a.online) || b.seen - a.seen || a.name.localeCompare(b.name, 'zh-CN'));
+}
+function findPerson(name) {
+  return rosterPeople().find(person => person.name.toLowerCase() === String(name).toLowerCase()) ||
+    {name, online:false, whitelist:false, opLevel:null, ban:null, commands:null, seen:0};
+}
+function inFilter(person, filter) {
+  if (filter === 'online') return person.online;
+  if (filter === 'whitelist') return person.whitelist;
+  if (filter === 'ops') return person.opLevel !== null;
+  if (filter === 'banned') return Boolean(person.ban);
+  return true;
+}
+
+function playerTags(person) {
+  const tags = [];
+  if (person.opLevel !== null) tags.push(['管理员 ' + person.opLevel + ' 级', 'accent']);
+  if (person.ban) tags.push(['已封禁', 'danger']);
+  if (person.commands?.length) tags.push(['指令 ' + person.commands.length + ' 条', '']);
+  // 白名单开启时只标出名单外的人，避免每行都挂同一个标签。
+  const access = accessModeValue(propertyData?.values);
+  if (access && access !== 'everyone' && !person.whitelist && !person.ban) tags.push(['不在白名单', 'warn']);
+  return tags;
+}
+function personMeta(person) {
+  if (person.online) {
+    const stay = playerDuration(person.joined, Date.now()), parts = [stay && '已玩 ' + stay];
+    if (hasPlayerNetwork() && Number.isInteger(person.link?.ms)) parts.push(metricNumber(person.link.ms, 0) + ' ms');
+    return parts.filter(Boolean).join(' · ');
+  }
+  if (person.ban) return (person.ban.reason ? person.ban.reason + ' · ' : '') + banExpiryText(person.ban);
+  return person.seen ? panelTimeLabel(person.seen) + ' 来过' : '';
+}
+function makeRosterRow(person) {
+  const item = make('li'), button = make('button', undefined, 'roster-row');
+  button.type = 'button';
+  button.dataset.player = person.name;
+  const avatar = make('span', undefined, 'roster-avatar');
+  avatar.append(initialAvatar(person.name));
+  if (person.online) avatar.append(make('span', undefined, 'online-dot'));
+  const tags = make('span', undefined, 'roster-tags');
+  for (const [text, tone] of playerTags(person)) tags.append(make('span', text, 'tag' + (tone ? ' ' + tone : '')));
+  const chevron = make('span', undefined, 'roster-chevron');
+  chevron.setAttribute('aria-hidden', 'true');
+  button.append(avatar, make('span', person.name, 'roster-name'), tags, make('span', personMeta(person), 'roster-meta'), chevron);
+  button.setAttribute('aria-label', person.name + (person.online ? '，在线' : '') + playerTags(person).map(([text]) => '，' + text).join('') + '，查看详情');
+  button.onclick = () => openPlayer(person.name);
+  item.append(button);
+  return item;
+}
+function makeIpRow(entry) {
+  const item = make('li', undefined, 'roster-ip');
+  const remove = make('button', '解封', 'ghost danger-text');
+  remove.type = 'button';
+  remove.setAttribute('aria-label', '解封 ' + entry.ip);
+  remove.disabled = Boolean(listWriteBlock()) || changingList;
+  remove.onclick = async () => {
+    if (!await confirmAction('解封 ' + entry.ip + '？', '来自这个地址的连接将可以重新进服。', '解封')) return;
+    try { await changeGameList('banned-ips', 'remove', entry.ip); } catch (error) { notice(error.message, true); }
+  };
+  item.append(make('span', entry.ip, 'mono'), make('span', entry.reason || '未填写原因', 'roster-meta'), make('span', banExpiryText(entry), 'roster-meta'), remove);
+  return item;
+}
+
+function rosterEmpty(filter, query) {
+  const game = panelData?.game || {};
+  if (query) return ['没有找到「' + query + '」。', ''];
+  if (javaPlayers() && !listData && filter !== 'online') return [listError || '正在读取名单……', listError ? 'retry' : ''];
+  if (filter === 'online') {
+    if (!game.online) return [!game.processActive ? '服务端没有开服。' : game.state === 'starting' ? '服务端正在开服，完成后显示在线玩家。' : '服务端没有响应。', javaPlayers() && listData ? 'all' : ''];
+    if (!hasCapability('players')) return ['当前服务端不提供在线名单。', ''];
+    const message = emptyRosterMessage(game);
+    return [message === '暂无在线玩家' ? '现在没有人在线。' : message + '。', ''];
+  }
+  return {all:['还没有玩家记录。', 'add'], whitelist:['白名单还是空的。', 'add'], ops:['还没有管理员。', 'add'],
+    banned:['没有被封禁的玩家。', ''], 'banned-ips':['没有封禁的 IP 地址。', '']}[filter];
+}
+
+function paintRoster() {
+  const game = panelData?.game || {}, java = javaPlayers();
+  byId('rosterFilters').hidden = !java;
+  if (!java) rosterFilter = 'online';
+  else if (!rosterFilterChosen) rosterFilter = game.online ? 'online' : listData ? 'all' : 'online';
+  markMonitorSegment('rosterFilters', rosterFilter);
+  const people = rosterPeople();
+  const counts = {online:people.filter(p => p.online).length, all:people.length, whitelist:people.filter(p => p.whitelist).length,
+    ops:people.filter(p => p.opLevel !== null).length, banned:people.filter(p => p.ban).length, 'banned-ips':listData?.['banned-ips'].entries.length ?? 0};
+  for (const node of byId('rosterFilters').querySelectorAll('[data-count]')) {
+    const value = counts[node.dataset.count];
+    putMonitorText(node, value ? String(value) : '');
+  }
+  const query = byId('rosterSearch').value.trim();
+  byId('rosterSearchLabel').hidden = rosterFilter === 'banned-ips' || people.length < 8 && !query;
+  const list = byId('rosterList');
+  if (rosterFilter === 'banned-ips') {
+    rosterKey = '';
+    list.replaceChildren(...(listData?.['banned-ips'].entries || []).filter(entry => !query || entry.ip.includes(query)).map(makeIpRow));
+  } else {
+    const shown = people.filter(person => inFilter(person, rosterFilter) && (!query || person.name.toLowerCase().includes(query.toLowerCase())));
+    const rowKey = person => JSON.stringify([person.name, person.online, playerTags(person), personMeta(person)]);
+    const key = JSON.stringify([rosterFilter, shown.map(rowKey)]);
+    if (key !== rosterKey) {
+      rosterKey = key;
+      const existing = new Map(Array.from(list.children, item => [item.dataset.key, item]));
+      syncMonitorRows(list, shown.map(person => {
+        const itemKey = rowKey(person);
+        const item = existing.get(itemKey) || makeRosterRow(person);
+        item.dataset.key = itemKey;
+        return item;
+      }));
+    }
+  }
+  const empty = !list.children.length;
+  const [text, action] = empty ? rosterEmpty(rosterFilter, query) : ['', ''];
+  byId('rosterEmpty').hidden = !empty;
+  list.hidden = empty;
+  putMonitorText(byId('rosterEmptyText'), text);
+  const button = byId('rosterEmptyAction');
+  button.hidden = !action;
+  button.dataset.action = action;
+  putMonitorText(button, {all:'查看全部玩家', add:'添加玩家', retry:'重试'}[action] || '');
+}
+
+// 「谁能进服」合并 white-list 和 enforce-whitelist 两个属性。
+function accessModeValue(values) {
+  if (!values) return '';
+  const key = Object.hasOwn(values, 'allow-list') ? 'allow-list' : 'white-list';
+  if (values[key] !== 'true') return 'everyone';
+  return values['enforce-whitelist'] === 'true' ? 'enforce' : 'whitelist';
+}
+let accessSaving = false;
+function paintAccessControl() {
+  const bar = byId('accessBar'), values = propertyData?.values;
+  const available = Boolean(hasGenericProperties() && playersPage() && values && (Object.hasOwn(values, 'white-list') || Object.hasOwn(values, 'allow-list')));
+  bar.hidden = !available;
+  if (!available) return;
+  const select = byId('accessMode'), mode = accessModeValue(values), bedrock = Object.hasOwn(values, 'allow-list');
+  select.querySelector('option[value="enforce"]').hidden = bedrock || !Object.hasOwn(values, 'enforce-whitelist');
+  if (!accessSaving && select.value !== mode) select.value = mode;
+  select.disabled = accessSaving || !connected || Boolean(panelData?.world.busy);
+  const offline = panelData?.game.offlineLogin;
+  const hint = mode === 'everyone' ? (offline ? '离线登录且没有开白名单，任何人都能冒用别人的名字进服。' : '任何有正版账号的人都能进服。') :
+    mode === 'enforce' ? '只有白名单里的玩家能进服，移出名单的在线玩家会被立即踢出。' : '只有白名单里的玩家能进服。' + (offline ? '离线登录时，同名的人仍可冒用身份。' : '');
+  putMonitorText(byId('accessHint'), hint);
+  byId('accessHint').classList.toggle('warn', mode === 'everyone' && Boolean(offline));
+}
+async function saveAccessMode(mode) {
+  const values = propertyData?.values;
+  if (!values) return;
+  const bedrock = Object.hasOwn(values, 'allow-list'), changes = {};
+  changes[bedrock ? 'allow-list' : 'white-list'] = String(mode !== 'everyone');
+  if (!bedrock && Object.hasOwn(values, 'enforce-whitelist')) changes['enforce-whitelist'] = String(mode === 'enforce');
+  for (const [key, value] of Object.entries(changes)) if (values[key] === value) delete changes[key];
+  if (!Object.keys(changes).length) return;
+  if (mode !== 'everyone' && listData && !listData.whitelist.entries.length &&
+      !await confirmAction('白名单还是空的', '开启后，除了管理员谁都进不来。确定要开启吗？', '仍然开启', {danger:true})) { paintAccessControl(); return; }
+  const game = panelData.game, live = !bedrock && game.online && managed(game);
+  accessSaving = true;
+  paintAccessControl();
+  try {
+    await saveProperties(changes);
+    // 白名单开关可以用指令立即生效，服务端会自己把同样的值写回配置文件。
+    if (live && 'white-list' in changes) await postAction({action:'command', command:'whitelist ' + (mode === 'everyone' ? 'off' : 'on')});
+    notice(live ? '已保存，立即生效' + ('enforce-whitelist' in changes ? '；踢出名单外玩家要重启后生效' : '') : game.processActive ? '已保存，重启后生效' : '已保存，下次开服生效');
+    propertyNextRead = 0;
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    accessSaving = false;
+    paintAccessControl();
+  }
+}
+
+// 数据刷新时只更新正在显示的部分。
+function paintPlayersView() {
+  if (!playersPage() || !panelData) return;
+  const java = javaPlayers();
+  if (java) refreshListsIfStale();
+  refreshPropertiesIfStale();
+  byId('addPlayer').hidden = !java;
+  const block = java && listData && connected ? listWriteBlock() : '';
+  byId('playerNote').hidden = !block;
+  putMonitorText(byId('playerNoteText'), block);
+  paintAccessControl();
+  if (!byId('rosterPane').hidden) paintRoster();
+  if (!byId('activityPane').hidden) drawActivity();
+  paintPlayerDialog();
+  paintAddPlayer();
+}
+
+// app.js 每次轮询都会调用；控制台的目标玩家下拉也跟着在线名单变化。
 function drawPlayers(game) {
   const names = hasCapability('players') && game.online ? [...(game.names || [])].sort() : [];
   const namesKey = JSON.stringify(names);
@@ -194,111 +298,256 @@ function drawPlayers(game) {
     target.replaceChildren(new Option('目标玩家……', ''), ...names.map(name => new Option(name, name)));
     if (names.includes(selected)) target.value = selected;
     target.disabled = !names.length;
-    const onlinePlayer = byId('opOnlinePlayer');
-    onlinePlayer.replaceChildren(new Option('选择在线玩家', ''), ...names.map(name => new Option(name, name)));
-    onlinePlayer.hidden = !names.length;
     choiceNamesKey = namesKey;
   }
-  if (byId('workspace').dataset.view !== 'players' || byId('onlineCard').hidden) return;
-  const network = hasPlayerNetwork();
-  const list = byId('players');
-  const message = !names.length ? emptyRosterMessage(game) :
-    names.length < game.count ? '仅显示服务端返回的部分玩家' : '';
-  const key = JSON.stringify([names, network, game.online, game.count, game.limit, message]);
-  if (key !== rosterKey) {
-    rosterKey = key;
-    const count = Number.isFinite(game.count) ? String(game.count) : '—';
-    setText('playerCount', game.online ? count + (game.limit ? ' / ' + game.limit : '') : '—');
-    const existing = new Map([...list.querySelectorAll('[data-player]')].map(row => [row.dataset.player, row]));
-    const rows = names.map(name => existing.get(name) || makePlayerRow(name));
-    for (const row of rows) row.cells[1].hidden = row.cells[2].hidden = !network;
-    for (const th of byId('onlineCard').querySelectorAll('[data-network-column]')) th.hidden = !network;
-    if (message) {
-      const row = make('tr'), cell = make('td', message, 'empty');
-      cell.colSpan = network ? 5 : 3;
-      row.append(cell);
-      rows.push(row);
-    }
-    syncMonitorRows(list, rows);
-    if (playerMenuAnchor && !playerMenuAnchor.isConnected) closePlayerMenu();
+  paintPlayersView();
+}
+
+// 动态：进服、离开、掉线合成一条时间线，掉线可以展开看原因和掉线前的延迟。
+function activityEvents() {
+  const history = lastDisconnects;
+  if (!history) return null;
+  const events = (history.joins || []).map(({at, name}) => ({at, name, kind:'join'}));
+  for (const {at, name, reason} of history.events || []) events.push({at, name, reason, kind:reason === leaveReason || reason === 'Disconnected' ? 'leave' : 'drop'});
+  return events.sort((a, b) => b.at - a.at);
+}
+function activityKeyOf(event) { return JSON.stringify([event.at, event.name, event.kind, event.reason || '']); }
+function makeActivityItem(event) {
+  const item = make('li', undefined, 'activity-item');
+  item.dataset.event = activityKeyOf(event);
+  const time = make('time', panelTimeLabel(event.at));
+  time.dateTime = new Date(event.at).toISOString();
+  const label = event.kind === 'join' ? '进服' : event.kind === 'leave' ? '离开' : dropLabels.get(event.reason) || '掉线';
+  const tag = make('span', label, 'tag' + (event.kind === 'drop' ? ' warn' : event.kind === 'join' ? ' accent' : ''));
+  if (event.kind !== 'drop') {
+    const who = make('button', event.name, 'player-link');
+    who.type = 'button';
+    who.setAttribute('aria-label', '查看 ' + event.name + ' 的详情');
+    who.onclick = () => openPlayer(event.name);
+    item.append(time, who, tag);
+    return item;
   }
-  const now = Date.now();
-  for (const row of list.querySelectorAll('[data-player]')) {
-    const name = row.dataset.player, link = game.network?.[name];
-    const joined = game.joinedAt?.[name];
-    putMonitorText(row.cells[3], playerDuration(joined, now));
-    const hint = Number.isSafeInteger(joined) && joined > 0 ? '加入于 ' + dropClock.format(joined) : '未记录本次进服时间';
-    if (row.cells[3].title !== hint) row.cells[3].title = hint;
-    if (!network) continue;
-    putMonitorText(row.cells[1], link?.route || '—');
-    const reading = Number.isInteger(link?.ms) ? metricNumber(link.ms, 0) + ' ms' : '—';
-    const history = row.cells[2].firstElementChild;
-    if (history.textContent !== reading) {
-      history.textContent = reading;
-      history.setAttribute('aria-label', name + (reading === '—' ? ' 尚无延迟读数' : ' 延迟 ' + reading) + '，查看网络记录');
-    }
+  const details = make('details'), summary = make('summary');
+  summary.append(time, make('strong', event.name), tag);
+  const body = make('div', undefined, 'disclosure-body');
+  body.append(make('p', event.reason, 'disconnect-raw'));
+  if (event.reason === flightDisconnect) {
+    const fix = make('a', '去世界页打开「不踢出悬空的玩家」');
+    fix.href = '#world?section=rules';
+    body.append(fix);
+  }
+  const comparison = make('div', undefined, 'drop-comparison');
+  body.append(comparison);
+  details.ontoggle = () => { if (details.open) loadDisconnectChart(comparison, event.at, event.name); };
+  details.append(summary, body);
+  item.append(details);
+  return item;
+}
+function drawActivity() {
+  if (!playersPage() || byId('activityPane').hidden) return;
+  const events = activityEvents(), list = byId('activityList');
+  const failed = lastDisconnects === null;
+  putMonitorText(byId('activityStatus'), failed ? '动态读取失败。' : !events ? '正在读取动态……' : '');
+  byId('activityRetry').hidden = !failed;
+  if (!events) {
+    if (failed) { list.replaceChildren(); activityKey = ''; }
+    return;
+  }
+  const shown = events.filter(event => activityFilter === 'all' || (activityFilter === 'drops' ? event.kind === 'drop' : event.kind !== 'drop'));
+  const key = JSON.stringify([activityFilter, shown]);
+  if (key === activityKey) return;
+  activityKey = key;
+  const existing = new Map(Array.from(list.children, item => [item.dataset.event, item]));
+  const items = shown.map(event => existing.get(activityKeyOf(event)) || makeActivityItem(event));
+  if (!items.length) items.push(make('li', activityFilter === 'drops' ? '最近 24 小时没有人掉线。' : '最近 24 小时没有玩家进出。', 'empty'));
+  syncMonitorRows(list, items);
+}
+
+// 详情窗口：状态、身份、处置和快捷查询都在这里。
+function openPlayer(name) {
+  const dialog = byId('playerDialog');
+  dialog.dataset.player = name;
+  playerQuery = null;
+  byId('playerOutput').hidden = true;
+  byId('playerReason').value = '';
+  byId('playerBanLength').value = '';
+  byId('playerBanExpiry').value = '';
+  byId('playerOpLevel').value = '';
+  byId('playerCommand').selectedIndex = 0;
+  byId('preparePlayer').disabled = true;
+  byId('playerAvatar').replaceChildren(initialAvatar(name));
+  setText('playerTitle', name);
+  markMonitorSegment('networkWindows', '15');
+  if (!dialog.open) dialog.showModal();
+  byId('playerTitle').focus({preventScroll:true});
+  paintPlayerDialog();
+  refreshState();
+  updatePlayerHistory();
+}
+function paintPlayerDialog() {
+  const dialog = byId('playerDialog');
+  if (!dialog.open || !panelData) return;
+  const person = findPerson(dialog.dataset.player), game = panelData.game, name = person.name;
+  const java = javaPlayers(), block = java ? listWriteBlock() : '', running = listRunning(), busy = Boolean(block) || changingList || !listData;
+  const duration = playerDuration(person.joined, Date.now());
+  const latency = hasPlayerNetwork() && Number.isInteger(person.link?.ms) ? '延迟 ' + metricNumber(person.link.ms, 0) + ' ms' : '';
+  putMonitorText(byId('playerSummary'), person.online ? ['在线', duration && '已在线 ' + duration, latency].filter(Boolean).join(' · ') :
+    person.ban ? '已封禁' : person.seen ? '离线 · ' + panelTimeLabel(person.seen) + ' 来过' : '离线');
+  byId('playerBlocked').hidden = !(block && listData);
+  putMonitorText(byId('playerBlocked'), block);
+  const status = byId('playerStatusSection'), showStatus = Boolean(person.online && hasPlayerNetwork());
+  if (status.hidden === showStatus) { status.hidden = !showStatus; updatePlayerHistory(); }
+
+  const access = accessModeValue(propertyData?.values), whitelist = byId('playerWhitelist');
+  if (!whitelist.hasAttribute('aria-busy')) whitelist.checked = person.whitelist;
+  whitelist.disabled = busy;
+  putMonitorText(byId('playerWhitelistHint'), access === 'everyone' ? '白名单没有开启，加入名单暂时不影响进服' : person.whitelist ? '可以进服' : '开启白名单后，名单外的人进不来');
+
+  const op = byId('playerOp'), level = byId('playerOpLevel'), isOp = person.opLevel !== null;
+  putMonitorText(op, isOp ? '撤销管理员' : '设为管理员……');
+  op.className = isOp ? 'danger-text' : '';
+  op.disabled = busy || op.hasAttribute('aria-busy');
+  level.hidden = isOp || running;
+  level.disabled = busy;
+  putMonitorText(byId('playerOpHint'), isOp ? person.opLevel + ' 级 · ' + opLevelNotes[person.opLevel] :
+    running ? '运行中授予服务端默认的 ' + opDefaultLevel() + ' 级，停服后可以选等级' : '管理员可以使用作弊和管理指令');
+
+  const rank = byId('newRank'), rankReady = Boolean(hasCapability('ranks') && rankState?.ready && !rankBusy);
+  const uuid = person.uuid || Object.entries(rankState?.profiles || {}).find(([, n]) => String(n).toLowerCase() === name.toLowerCase())?.[0];
+  rank.disabled = !rankReady || !uuid;
+  rank.dataset.uuid = uuid || '';
+  putMonitorText(byId('playerRankHint'), !hasCapability('ranks') ? '' : !rankState?.ready ? rankState?.message || '等待权限桥接同步' :
+    !uuid ? '这位玩家进过服后才能授权' : (person.commands?.length ? '已授权 ' + person.commands.length + ' 条指令' : '只开放几条指令，不必给管理员') +
+    (isOp ? '；改为按指令授权会撤销管理员' : ''));
+
+  byId('playerBannedRow').hidden = !person.ban;
+  if (person.ban) putMonitorText(byId('playerBannedText'), '已封禁 · ' + (person.ban.reason ? '原因：' + person.ban.reason + ' · ' : '') + banExpiryText(person.ban));
+  byId('playerPardon').disabled = busy;
+  byId('playerDisciplineForm').hidden = Boolean(person.ban);
+  const canKick = Boolean(person.online && game.online && managed(game));
+  byId('playerKick').hidden = !canKick;
+  byId('playerKick').disabled = !connected || Boolean(pendingWorld);
+  byId('playerBan').disabled = busy;
+  paintBanLength('playerBanLength', 'playerBanExpiry');
+
+  const queries = java && canKick;
+  byId('playerQuerySection').hidden = !queries;
+  for (const button of byId('playerQueries').querySelectorAll('button')) button.disabled = !queries || button.hasAttribute('aria-busy');
+  if (playerQuery) paintPlayerQuery();
+}
+
+// 查询结果来自日志：只取发送之后几秒内出现的几行。
+function paintPlayerQuery() {
+  const output = byId('playerOutput'), mark = playerQuery;
+  const start = mark.after ? entries.lastIndexOf(mark.after) + 1 : 0;
+  const rows = start > 0 || !mark.after ? entries.slice(start) : [];
+  const lines = rows.filter(row => !row.panel && !row.collection).slice(0, 4).map(row => row.message);
+  const waiting = Date.now() - mark.at < 6000;
+  output.hidden = false;
+  putMonitorText(output, lines.length ? lines.join('\n') : waiting ? '等待服务端回复……' : '没有收到回复，可以到控制台查看。');
+}
+async function sendPlayerQuery(button) {
+  const name = byId('playerDialog').dataset.player;
+  const text = button.dataset.playerQuery.replaceAll('{name}', name);
+  if (!connected || !panelData?.game.online || button.disabled) return;
+  const mark = {at:Date.now(), after:entries.at(-1)};
+  if (await submit({action:'command', command:text}, button, null, '查询中……')) {
+    playerQuery = mark;
+    paintPlayerQuery();
+    refreshState();
+    setTimeout(() => { if (playerQuery === mark) paintPlayerQuery(); }, 6500);
   }
 }
 
-function closePlayerMenu() {
-  if (!playerMenuAnchor) return;
-  const menu = byId('playerRowMenu');
-  if (menu.matches(':popover-open')) menu.hidePopover();
-  playerMenuAnchor.setAttribute('aria-expanded', 'false');
-  playerMenuAnchor = null;
-}
-function positionPlayerMenu() {
-  if (!playerMenuAnchor) return;
-  const menu = byId('playerRowMenu'), rect = playerMenuAnchor.getBoundingClientRect();
-  if (rect.bottom < 0 || rect.top > innerHeight || !playerMenuAnchor.isConnected) { closePlayerMenu(); return; }
-  positionPanelMenu(menu,playerMenuAnchor);
-}
-function openPlayerMenu(button) {
-  const same = playerMenuAnchor === button;
-  closePlayerMenu();
-  if (same) return;
-  playerMenuAnchor = button;
-  const menu = byId('playerRowMenu');
-  button.setAttribute('aria-expanded', 'true');
-  menu.showPopover({source:button});
-  positionPlayerMenu();
-  byId('playerMenuLogs').focus({preventScroll:true});
+async function playerListAction(kind, action, button, extra = {}) {
+  button.setAttribute('aria-busy', 'true');
+  try { await changeGameList(kind, action, byId('playerDialog').dataset.player, extra); }
+  catch (error) { notice(error.message, true); }
+  finally { button.removeAttribute('aria-busy'); paintPlayerDialog(); }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   byId('playerTabs').onclick = event => {
     const button = event.target.closest('button[value]');
-    if (button) location.hash = button.value === 'online' ? '#players' : '#players?tab=' + button.value;
+    if (!button || button.getAttribute('aria-pressed') === 'true') return;
+    const activity = button.value === 'activity';
+    window.history.replaceState(null, '', activity ? '#players?tab=activity' : '#players');
+    showPlayersView('players', new URLSearchParams(activity ? 'tab=activity' : ''));
   };
-  const menu = byId('playerRowMenu');
-  menu.addEventListener('toggle', () => {
-    if (!menu.matches(':popover-open')) closePlayerMenu();
+  byId('rosterFilters').onclick = event => {
+    const button = event.target.closest('button[value]');
+    if (!button) return;
+    rosterFilter = button.value;
+    rosterFilterChosen = true;
+    rosterKey = '';
+    paintRoster();
+  };
+  byId('rosterSearch').oninput = () => { rosterKey = ''; paintRoster(); };
+  byId('rosterEmptyAction').onclick = event => {
+    const action = event.currentTarget.dataset.action;
+    if (action === 'all') { rosterFilter = 'all'; rosterFilterChosen = true; rosterKey = ''; paintRoster(); }
+    if (action === 'add') openAddPlayer({whitelist:'whitelist', ops:'ops'}[rosterFilter] || 'whitelist');
+    if (action === 'retry') void readGameLists(true);
+  };
+  byId('accessMode').onchange = event => saveAccessMode(event.currentTarget.value);
+  byId('activityFilters').onclick = event => {
+    const button = event.target.closest('button[value]');
+    if (!button) return;
+    activityFilter = button.value;
+    markMonitorSegment('activityFilters', activityFilter);
+    drawActivity();
+  };
+  byId('activityRetry').onclick = () => { lastDisconnects = undefined; drawActivity(); refreshState(); };
+
+  const dialog = byId('playerDialog');
+  dialog.addEventListener('close', () => {
+    playerQuery = null;
+    updatePlayerHistory();
+    const params = new URLSearchParams(location.hash.split('?')[1]);
+    if (playersPage() && params.get('player') === dialog.dataset.player) window.history.replaceState(null, '', '#players');
   });
-  menu.onkeydown = event => {
-    if (event.key === 'Escape' || event.key === 'Tab') {
-      if (event.key === 'Escape') event.preventDefault();
-      const button = playerMenuAnchor;
-      closePlayerMenu();
-      button?.focus({preventScroll:true});
+  byId('playerWhitelist').onchange = async event => {
+    const box = event.currentTarget, name = dialog.dataset.player, add = box.checked, access = accessModeValue(propertyData?.values);
+    box.checked = !add;
+    if (!add && !await confirmAction('将 ' + name + ' 移出白名单？', access === 'everyone' ? '白名单现在没有开启，移出后暂时不影响进服。' :
+      name + ' 将不能再进服' + (access === 'enforce' ? '，在线的话会被立即踢出。' : '。'), '移出白名单', {danger:true})) return;
+    box.checked = add;
+    await playerListAction('whitelist', add ? 'add' : 'remove', box);
+  };
+  byId('playerOp').onclick = async event => {
+    const button = event.currentTarget, name = dialog.dataset.player, person = findPerson(name);
+    if (person.opLevel !== null) {
+      if (await confirmAction('撤销 ' + name + ' 的管理员？', name + ' 将不能再使用管理员指令。', '撤销管理员', {danger:true})) await playerListAction('ops', 'remove', button);
       return;
     }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const items = [...menu.querySelectorAll('button')].filter(button => button.getClientRects().length);
-    const index = items.indexOf(document.activeElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-      : (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
-    items[next]?.focus();
+    const chosen = !listRunning() && byId('playerOpLevel').value ? Number(byId('playerOpLevel').value) : 0, level = chosen || opDefaultLevel();
+    if (!await confirmAction('把 ' + name + ' 设为管理员？', name + ' 将获得 ' + level + ' 级权限，' + opLevelNotes[level] + '。只把管理员给信得过的人。', '设为管理员', {danger:true})) return;
+    await playerListAction('ops', 'add', button, chosen ? {level:chosen} : {});
   };
-  menu.onclick = event => {
-    const action = event.target.closest('button');
-    if (!action || !playerMenuAnchor) return;
-    const button = playerMenuAnchor, name = button.closest('tr').dataset.player;
-    closePlayerMenu();
-    button.focus({preventScroll:true});
-    if (action.id === 'playerMenuLogs') showPlayerLogs(name);
-    else openPlayerTools(name);
+  byId('newRank').onclick = event => { if (event.currentTarget.dataset.uuid) openRankEditor(event.currentTarget.dataset.uuid); };
+  byId('playerKick').onclick = async event => {
+    const button = event.currentTarget, name = dialog.dataset.player, reason = byId('playerReason').value.trim();
+    if (!await confirmAction('踢出 ' + name + '？', name + ' 会立即断开连接，之后仍可以重新进服。', '踢出', {danger:true})) return;
+    await submit({action:'command', command:'kick ' + name + (reason ? ' ' + reason : '')}, button);
+    refreshState();
   };
-  window.addEventListener('resize', positionPlayerMenu);
-  document.addEventListener('scroll', positionPlayerMenu, {capture:true, passive:true});
+  byId('playerBan').onclick = async event => {
+    const button = event.currentTarget, name = dialog.dataset.player, extra = {}, reason = byId('playerReason').value.trim();
+    if (reason) extra.reason = reason;
+    const {expires, error} = readBanLength('playerBanLength', 'playerBanExpiry');
+    if (error) { notice(error, true); byId('playerBanExpiry').focus(); return; }
+    if (expires) extra.expires = expires;
+    if (!await confirmAction('封禁 ' + name + '？', name + ' 会被立即踢出，并且不能再进服' + (extra.expires ? '，直到 ' + panelTimeLabel(expires) : '') + '。', '封禁', {danger:true})) return;
+    await playerListAction('banned-players', 'add', button, extra);
+  };
+  byId('playerPardon').onclick = async event => {
+    const name = dialog.dataset.player;
+    if (await confirmAction('解除 ' + name + ' 的封禁？', name + ' 将可以重新进服。', '解除封禁')) await playerListAction('banned-players', 'remove', event.currentTarget);
+  };
+  byId('playerBanLength').addEventListener('change', () => paintBanLength('playerBanLength', 'playerBanExpiry'));
+  byId('playerCommand').addEventListener('change', event => { byId('preparePlayer').disabled = !event.currentTarget.value; });
+  byId('playerQueries').onclick = event => {
+    const button = event.target.closest('button[data-player-query]');
+    if (button) void sendPlayerQuery(button);
+  };
 });

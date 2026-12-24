@@ -59,24 +59,33 @@ func openInstanceStore(home string, port int) (*instanceStore, error) {
 	if err = os.MkdirAll(home, 0700); err != nil {
 		return nil, err
 	}
-	path := filepath.ToSlash(filepath.Join(home, "instances.sqlite3"))
+	db, _, err := openRepaired(filepath.Join(home, "instances.sqlite3"), []string{"instances", "panels"}, openInstanceTables)
+	if err != nil {
+		return nil, err
+	}
+	s := &instanceStore{home, port, db}
+	if err = s.migrateLegacy(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func openInstanceTables(path string) (*sql.DB, error) {
+	path = filepath.ToSlash(path)
 	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "_busy_timeout=5000&_txlock=immediate"}
 	db, err := sql.Open("sqlite3", u.String())
 	if err != nil {
 		return nil, err
 	}
-	s := &instanceStore{home, port, db}
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS instances(
 		dirKey TEXT PRIMARY KEY, dir TEXT NOT NULL, name TEXT NOT NULL, db TEXT NOT NULL, backups TEXT NOT NULL, lastUsed INTEGER NOT NULL);
 		CREATE TABLE IF NOT EXISTS panels(port INTEGER PRIMARY KEY, dirKey TEXT NOT NULL);`)
-	if err == nil {
-		err = s.migrateLegacy()
-	}
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return s, nil
+	return db, nil
 }
 
 func (s *instanceStore) close() error { return s.db.Close() }

@@ -13,6 +13,21 @@ func detachSupervisor(cmd *exec.Cmd)                 { cmd.SysProcAttr = &syscal
 func serverCommand(args []string) (*exec.Cmd, error) { return exec.Command(args[0], args[1:]...), nil }
 func windowsPausePrompt() *launcherPrompt            { return nil }
 
+// 启动脚本和它带起的 Java 同在一个进程组，强制结束时才能一起收掉。
+func groupServerProcess(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Setpgid = true
+}
+
+func killServerProcess(cmd *exec.Cmd) error {
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != syscall.ESRCH {
+		return err
+	}
+	return nil
+}
+
 func configureInstallerProcess(cmd *exec.Cmd) {
 	detachSupervisor(cmd)
 	// 安装器及其派生工具处在独立进程组，取消后才能安全清理暂存目录。

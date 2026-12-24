@@ -1,0 +1,127 @@
+/* 玩家页：名单、详情窗口和动态时间线。 */
+.players-view { min-width:0; }
+
+/* 标签和计数在玩家、模组页通用。 */
+.tag { display:inline-flex; align-items:center; height:20px; padding:0 6px; border-radius:6px; font-size:12px; font-weight:500; color:var(--muted); background:var(--surface-2); white-space:nowrap; }
+.tag.accent { color:var(--accent); background:var(--accent-soft); }
+.tag.danger { color:var(--danger); background:color-mix(in oklab,var(--danger) 10%,var(--surface)); }
+.tag.warn { color:var(--warn); background:color-mix(in oklab,var(--warn) 12%,var(--surface)); }
+.segments .count { margin-inline-start:4px; color:var(--muted); font-weight:400; font-variant-numeric:tabular-nums; }
+.segments .count:empty { display:none; }
+.icon-button { width:32px; padding:0; flex:none; }
+.chip { min-height:28px; padding:0 10px; border-radius:999px; font-size:13px; font-weight:400; }
+:is(.players-view,.player-dialog,.world-view,.addons-view,#addonDetail) input[role=switch]:disabled { opacity:.4; cursor:not-allowed; }
+
+.roster-card { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.access-bar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-bottom:16px; border-bottom:1px solid var(--line); }
+.access-copy { display:grid; gap:2px; min-width:0; }
+.access-copy strong { font-size:14px; }
+.access-copy small { color:var(--muted); font-size:13px; }
+.access-copy small.warn { color:var(--warn); }
+#accessMode { width:min(260px,100%); flex:none; }
+.roster-tools { display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; }
+.roster-filters { overflow-x:auto; scrollbar-width:none; }
+.roster-filters button { flex:none; }
+.roster-filters::-webkit-scrollbar { display:none; }
+.roster-search input { width:200px; }
+.roster-list { display:grid; margin-inline:-8px; }
+.roster-row { width:100%; display:grid; grid-template-columns:auto minmax(0,max-content) minmax(0,1fr) auto 8px; align-items:center; gap:12px; min-height:48px; padding:6px 8px; border:0; border-radius:8px; background:transparent; color:var(--ink); text-align:start; font-size:14px; font-weight:400; }
+.roster-row:hover:not(:disabled) { background:var(--surface-2); }
+.roster-row:focus-visible { outline-offset:-2px; }
+.roster-avatar { position:relative; display:grid; }
+.roster-avatar .dash-avatar { width:28px; height:28px; border-radius:8px; font-size:13px; }
+.online-dot { position:absolute; right:-3px; bottom:-3px; width:10px; height:10px; border-radius:50%; background:var(--ok); border:2px solid var(--surface); }
+.roster-name { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.roster-tags { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
+.roster-meta { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:end; font-variant-numeric:tabular-nums; }
+.roster-chevron { width:7px; height:7px; border:solid var(--faint); border-width:1.5px 1.5px 0 0; transform:rotate(45deg); }
+.roster-ip { display:grid; grid-template-columns:minmax(120px,max-content) minmax(0,1fr) auto auto; align-items:center; gap:12px; min-height:48px; padding:0 8px; }
+.roster-ip .roster-meta:nth-child(2) { text-align:start; }
+.roster-ip + .roster-ip { border-top:1px solid var(--line); }
+.roster-empty { display:grid; justify-items:start; gap:12px; padding:24px 0 8px; color:var(--muted); font-size:14px; }
+
+.activity-card { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.activity-card .card-head { margin:0; flex-wrap:wrap; }
+.activity-list>li:not(.empty):not(:has(details)),.activity-list summary { display:flex; align-items:center; gap:12px; min-height:44px; }
+.activity-list>li:not(.empty):not(:has(details)) { padding-inline-end:18px; }
+.activity-list>li+li { border-top:1px solid var(--line); }
+.activity-list time { flex:none; width:96px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.activity-list .player-link,.activity-list strong { flex:1; min-width:0; justify-content:flex-start; min-height:32px; padding:0; color:var(--ink); font-size:14px; font-weight:500; text-align:start; overflow-wrap:anywhere; }
+.activity-list strong { display:flex; align-items:center; }
+.activity-list .player-link { border:0; }
+.activity-list .tag { flex:none; margin-inline-start:auto; }
+.activity-list summary::before { order:9; color:var(--faint); }
+.activity-list .disclosure-body { display:grid; gap:8px; padding:0 0 16px 108px; }
+.activity-list .empty { padding:20px 0; }
+.activity-list .disconnect-raw { margin:0; color:var(--muted); overflow-wrap:anywhere; font:12px/1.6 var(--mono); }
+.activity-foot { display:flex; align-items:center; gap:8px; }
+.activity-foot:not(:has(.hint:not(:empty))) { display:none; }
+
+/* 玩家详情窗口：头部、分组，每组一行一项。 */
+.player-dialog { width:min(560px,calc(100vw - 32px)); padding:0; }
+.player-dialog>* { padding-inline:24px; }
+.player-head { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; padding-block:20px 16px; }
+#playerAvatar .dash-avatar { width:40px; height:40px; border-radius:10px; font-size:16px; }
+.player-head h2 { font-size:16px; overflow-wrap:anywhere; }
+.player-dialog .player-head p { margin:2px 0 0; color:var(--muted); font-size:13px; }
+.player-dialog .player-blocked { margin:0 0 12px; color:var(--warn); font-size:13px; }
+.player-section { display:grid; gap:4px; padding-block:12px 16px; border-top:1px solid var(--line); }
+.player-section h3 { color:var(--muted); font-size:12px; font-weight:500; }
+.player-section-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.player-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:48px; }
+.player-row>span,.world-switch>span { display:grid; gap:2px; min-width:0; }
+.player-row small { color:var(--muted); font-size:12px; font-weight:400; }
+.player-row .row { flex:none; }
+.player-dialog .world-switch { padding-block:8px; color:var(--ink); font-size:14px; }
+.player-dialog .world-switch+.player-row,.player-row+.player-row { border-top:1px solid var(--line); }
+#playerOpLevel { width:132px; }
+.player-banned { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; color:var(--danger); font-size:14px; }
+.player-discipline { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; margin-top:4px; }
+.player-discipline label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
+.ban-length { display:grid; gap:4px; min-width:0; }
+.ban-length>input { width:100%; }
+.ban-length small { color:var(--muted); font-size:12px; }
+.player-discipline .row { grid-column:1/-1; justify-content:flex-end; }
+.player-queries { display:flex; flex-wrap:wrap; gap:6px; }
+.player-output { margin:8px 0 0; padding:8px 12px; border-radius:8px; background:var(--surface-2); color:var(--ink); font:12px/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:8rem; overflow:auto; }
+.player-command { margin-top:8px; }
+.player-command mc-select { flex:1; min-width:0; }
+.network-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#playerLogs { justify-content:flex-start; margin:0 0 16px; padding-inline:24px; min-height:40px; color:var(--accent); font-weight:400; }
+#playerStatusSection .drop-comparison { margin-top:4px; gap:6px; }
+/* 详情里只看玩家自己的延迟走势；完整对照（TPS、取样滑块）留给掉线详情。 */
+#playerStatusSection :is(.drop-series.tps,.drop-scrubber,.drop-note,.drop-chart-head,.drop-series-head) { display:none; }
+#playerStatusSection .network-warnings:not(:has(a)) { display:none; }
+#playerStatusSection .drop-graph svg { height:56px; }
+#playerStatusSection .drop-graph { margin-top:0; }
+
+#addPlayerDialog { width:min(520px,calc(100vw - 32px)); }
+#addPlayerDialog :is(.card-head,.confirm-actions) { margin:0; }
+#addPlayerAction { justify-self:start; max-width:100%; overflow-x:auto; }
+.player-suggestions { display:flex; flex-wrap:wrap; gap:6px; margin-top:-8px; }
+#addPlayerDialog .field-error:empty,#addPlayerDialog .world-note[hidden] { display:none; }
+#addPlayerDialog p { margin:0; }
+
+@media (max-width:640px) {
+  .access-bar { flex-direction:column; align-items:stretch; gap:8px; }
+  #accessMode { width:100%; }
+  .roster-search,.roster-search input { width:100%; }
+  .roster-row { grid-template-columns:auto minmax(0,1fr) auto 8px; grid-template-areas:"avatar name meta chevron" "avatar tags tags chevron"; row-gap:2px; }
+  .roster-avatar { grid-area:avatar; }
+  .roster-name { grid-area:name; }
+  .roster-tags { grid-area:tags; }
+  .roster-tags:empty { display:none; }
+  .roster-meta { grid-area:meta; }
+  .roster-chevron { grid-area:chevron; }
+  .roster-ip { grid-template-columns:minmax(0,1fr) auto; }
+  .roster-ip .roster-meta:nth-child(3) { display:none; }
+  .activity-list time { width:72px; }
+  .activity-list>li:not(.empty):not(:has(details)),.activity-list summary { gap:8px; }
+  .activity-list .disclosure-body { padding-inline-start:0; }
+  .player-dialog>* { padding-inline:16px; }
+  #playerLogs { padding-inline:16px; }
+  .player-discipline { grid-template-columns:minmax(0,1fr); }
+}
+@media (pointer:coarse) {
+  .roster-row { min-height:52px; }
+}

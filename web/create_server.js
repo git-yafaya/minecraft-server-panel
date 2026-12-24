@@ -1,10 +1,12 @@
 'use strict';
 
-// 新建向导只在第五步创建文件，前四步的输入可往返修改。
+// 新建向导三步：类型与版本、名称与位置、确认并创建。只在第三步点「创建服务端」后才写文件，前面的输入可往返修改。
+// 第四个面板是创建进度，它占用第三步的位置，不单独算一步。
 (() => {
   const dialog = byId('createDialog'), form = byId('createForm');
   const steps = [...byId('createSteps').querySelectorAll('button')];
-  const panes = ['createType','createVersionPane','createLocationPane','createEulaPane','createProgress'].map(byId);
+  const panes = [['createType','createVersionPane'],['createLocationPane'],['createEulaPane'],['createProgress']].map(ids => ids.map(byId));
+  const progressStep = 3;
   const version = byId('createVersion'), loader = byId('createLoader'), more = byId('createMore');
   const name = byId('createName'), parent = byId('createParent'), port = byId('createPort'), eula = byId('createEula');
   const next = byId('createNext'), previous = byId('createBack'), retry = byId('retryCreate'), cancel = byId('cancelCreate');
@@ -14,46 +16,45 @@
   const java8Reason = '需要 Java 8，当前系统无法自动安装';
   const versionHint = byId('createVersionHint'), catalogs = new Map();
   const typeNames = {paper:'Paper', fabric:'Fabric', neoforge:'NeoForge', vanilla:'原版'};
-  let step, opener, reader, retryAction, task, completed = false, dirty = false, leaveOnCancel = false;
+  let step, opener, reader, retryAction, task, dirty = false, leaveOnCancel = false;
   let prefetch, defaults, memory, versionType, loaderKey;
-  const startButton = () => document.querySelector('[data-power="start-server"]');
   function message(text, error = false) {
     const field = byId('createFeedback');
     field.classList.toggle('field-error', error);
     putMonitorText(field, text);
   }
   function paintControls() {
+    const shown = Math.min(step, progressStep - 1);
     steps.forEach((button, i) => {
-      button.disabled = !!task || completed || i >= step;
-      button.toggleAttribute('data-complete', i < step);
-      if (i === step) button.setAttribute('aria-current','step'); else button.removeAttribute('aria-current');
+      button.disabled = !!task || step === progressStep || i >= shown;
+      button.toggleAttribute('data-complete', i < shown);
+      if (i === shown) button.setAttribute('aria-current','step'); else button.removeAttribute('aria-current');
     });
-    previous.hidden = step === 0 || completed || !!task;
+    previous.hidden = step === 0 || step === progressStep || !!task;
     retry.hidden = !retryAction;
     cancel.hidden = !task;
     byId('closeCreate').hidden = !!task;
-    next.hidden = step === 4 && !completed;
-    next.textContent = completed ? '开服' : step === 3 ? '创建服务端' : '下一步';
-    next.disabled = completed ? !connected || startButton().disabled || startButton().hidden :
-      !!reader || step === 1 && (!version.value || usesLoader() && !loader.value) || step === 2 && !defaults || step === 3 && !eula.checked;
-    panes[2].inert = !!reader;
+    next.hidden = step === progressStep;
+    next.textContent = step === 2 ? '创建服务端' : '下一步';
+    next.disabled = !!reader || step === 0 && (!version.value || usesLoader() && !loader.value) || step === 1 && !defaults || step === 2 && !eula.checked;
+    panes[1][0].inert = !!reader;
     form.setAttribute('aria-busy', String(!!reader || !!task));
-    version.setAttribute('aria-busy', String(step === 1 && !!reader && type() !== versionType));
-    loader.setAttribute('aria-busy', String(step === 1 && !!reader && usesLoader() && type() + '/' + version.value !== loaderKey));
+    version.setAttribute('aria-busy', String(step === 0 && !!reader && type() !== versionType));
+    loader.setAttribute('aria-busy', String(step === 0 && !!reader && usesLoader() && type() + '/' + version.value !== loaderKey));
   }
   function setStep(index, focus = true) {
     reader?.abort(); reader = null; retryAction = null; step = index;
-    panes.forEach((pane, i) => { pane.hidden = i !== step; });
+    panes.forEach((group, i) => group.forEach(pane => { pane.hidden = i !== step; }));
     message(''); paintControls();
     if (focus) {
-      (step === 0 ? form.querySelector('input:checked') : panes[step]).focus();
-      enterSegment(panes[step]);
+      (step === 0 ? form.querySelector('input:checked') : panes[step][0]).focus();
+      enterSegment(panes[step][0]);
     }
-    if (step === 1) void loadVersions();
-    if (step === 2 && !defaults) void loadDefaults();
-    if (step === 3) showSummary();
+    if (step === 0) void loadVersions();
+    if (step === 1 && !defaults) void loadDefaults();
+    if (step === 2) showSummary();
   }
-  async function readForm(hint, work, onRetry) {
+  async function readForm(hint, work, onRetry, onError) {
     reader?.abort();
     const request = new AbortController();
     reader = request; retryAction = null; message(hint); paintControls();
@@ -61,7 +62,7 @@
       const result = await work(request.signal);
       if (reader === request) message(result || '');
     } catch (error) {
-      if (reader === request) { retryAction = onRetry; message(error.message, true); }
+      if (reader === request) { retryAction = onRetry; message(error.message, true); onError?.(error); }
     } finally { if (reader === request) { reader = null; paintControls(); } }
   }
   function catalogFor(platform) {
@@ -164,14 +165,14 @@
   }
   function showSummary() {
     const software = [typeNames[type()], version.value, usesLoader() && loader.value].filter(Boolean).join(' · ');
-    const choices = [['服务端', name.value.trim()], ['版本', software], ['目录', targetPath()], ['内存与端口', memory + ' GiB · ' + port.value]];
+    const choices = [['名称', name.value.trim()], ['类型与版本', software], ['位置', targetPath()], ['内存', memory + ' GiB'], ['端口', String(port.value)]];
     byId('createSummary').replaceChildren(...choices.flatMap(([label,value]) => [make('dt',label), make('dd',value)]));
   }
   async function create() {
     if (task || !eula.checked) return;
-    setStep(4); cancel.disabled = false;
+    setStep(progressStep); cancel.disabled = false;
     message('正在创建服务端……');
-    task = startProvisionTask('create', payload(), panes[4], ['server','java','install','config'], message);
+    task = startProvisionTask('create', payload(), panes[progressStep][0], ['server','java','install','config'], message);
     paintControls();
     try {
       const result = await task.done;
@@ -194,20 +195,26 @@
     catch (error) { if (task === pending) { leaveOnCancel = false; cancel.disabled = false; message(error.message, true); } }
   }
   cancel.onclick = () => cancelTask();
-  form.oninput = form.onchange = () => { dirty = true; };
+  form.oninput = () => { dirty = true; };
+  // 类型和版本在同一步：换类型时就地读取该类型的版本列表。
+  form.onchange = event => {
+    dirty = true;
+    if (event?.target?.name === 'serverType' && step === 0) void loadVersions();
+  };
   form.onsubmit = async event => {
     event.preventDefault();
     if (next.disabled || task) return;
-    if (completed) { dialog.close(); startButton().click(); return; }
-    if (step === 4) return;
-    if (step === 3) { await create(); return; }
-    if (step !== 2) { dirty = true; setStep(step + 1); return; }
-    for (const input of [name, parent, port]) if (!input.reportValidity()) return;
+    if (step === progressStep) return;
+    if (step === 2) { await create(); return; }
+    if (step === 0) { dirty = true; setStep(1); return; }
+    for (const input of [name, parent, port]) {
+      if (!input.reportValidity()) { if (input === port) byId('createAdvanced').open = true; return; }
+    }
     await readForm('正在检查目录和端口……', async signal => {
       await provisionRequest('validate', payload(), signal);
       try { localStorage.setItem(parentKey, parent.value.trim()); } catch { /* 可继续使用当前目录。 */ }
-      setStep(3);
-    });
+      setStep(2);
+    }, null, error => { if (/端口/.test(error.message)) byId('createAdvanced').open = true; });
   };
   version.onchange = loadVersions;
   eula.onchange = paintControls;
@@ -224,7 +231,7 @@
   previous.onclick = () => { if (!task && step > 0) setStep(step - 1); };
   retry.onclick = () => retryAction?.();
   async function requestClose() {
-    if (completed || !dirty) { dialog.close(); return; }
+    if (!dirty) { dialog.close(); return; }
     const pending = task;
     if (pending && cancel.disabled) return;
     const detail = pending ? '将取消正在执行的创建任务。' : '关闭后，已填写的内容会丢失。';
@@ -236,7 +243,7 @@
   dialog.oncancel = event => { event.preventDefault(); void requestClose(); };
   dialog.onclose = () => {
     if (dialog.open) return;
-    reader?.abort(); reader = null; prefetch?.abort(); catalogs.clear(); completed = false;
+    reader?.abort(); reader = null; prefetch?.abort(); catalogs.clear();
     if (opener?.getClientRects().length && !opener.closest('[inert]')) opener.focus();
     else if (hasPanelInstance()) byId('menuButton').focus();
   };
@@ -244,23 +251,20 @@
   window.openCreateServer = trigger => {
     if (!registry?.canProvision || dialog.open || task || instanceStale) return;
     closeInstanceMenu(); setDrawer(false);
-    opener = trigger; form.reset(); defaults = null; dirty = completed = false; versionType = loaderKey = '';
+    opener = trigger; form.reset(); defaults = null; dirty = false; versionType = loaderKey = '';
+    byId('createAdvanced').open = false;
     prefetch?.abort(); catalogs.clear(); prefetch = new AbortController();
     Object.keys(typeNames).forEach(catalogFor);
     setText('createTitle','新建服务端');
     byId('browseCreate').hidden = !registry.canBrowse;
     setStep(0, false); dialog.showModal(); form.querySelector('input:checked').focus();
   };
+  // 创建完成后面板会重新载入并绑定新服务端。这里不再重新弹出向导，焦点交给页头的「开服」。
   window.focusCreatedServer = () => {
     if (!pageInstance || window.history.state?.createdDir !== pageInstance) return;
     window.history.replaceState(null, '', location.href);
-    completed = true; opener = startButton();
-    setText('createTitle','服务端已创建');
-    setStep(4, false);
-    makeProvisionProgress(panes[4], ['server','java','install','config'])({status:'done',stage:'config'});
-    message('已接入「' + (panelData?.identity?.name || pageInstance) + '」');
-    dialog.showModal();
-    (next.disabled ? byId('closeCreate') : next).focus();
+    notice('已创建「' + (panelData?.identity?.name || pageInstance) + '」，点「开服」即可启动');
+    const start = document.querySelector('[data-power="start-server"]');
+    (start.hidden || start.disabled ? byId('viewTitle') : start).focus();
   };
-  window.updateCreatedStart = () => { if (completed && dialog.open) paintControls(); };
 })();

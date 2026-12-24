@@ -7,10 +7,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func worldSettings(props map[string]string) (map[string]string, error) {
@@ -191,7 +193,7 @@ func (p *panel) saveRules(body object) error {
 			return maps.Equal(r.Rules, expected) && r.SavedFlight != nil && *r.SavedFlight == rules["allowFlight"], nil
 		})
 	} else if len(changed) > 0 {
-		f, err := logTail(p.logPath())
+		f, err := followLog(p.logPath())
 		if err != nil {
 			return err
 		}
@@ -206,7 +208,7 @@ func (p *panel) saveRules(body object) error {
 		}
 		saved := false
 		e = waitFor(45*time.Second, "未确认全部规则生效并落盘", func() (bool, error) {
-			err := completeLines(f, func(l string) { saved = saved || serverSaid(l, "Saved the game") })
+			err := f.lines(func(l string) { saved = saved || worldSaved(l) })
 			return saved && maps.Equal(p.readWorld(name, since).Rules, expected), err
 		})
 	}
@@ -223,6 +225,50 @@ func (p *panel) saveRules(body object) error {
 var errPlayersJoined = errors.New("玩家已进服，重新等待空服")
 
 const emptyStopCommand = "execute unless entity @a run stop"
+
+// 大型整合包存盘可能要几分钟。等得太短会让重启停在停服，恢复也会半途而废。
+const stopLimit = 10 * time.Minute
+
+// 超过这么久还没停下来，页面才给出强制结束。
+const stopPatience = 30 * time.Second
+
+func (p *panel) waitStopped(check func() (bool, error)) error {
+	began := time.Now()
+	p.stopStalled.Store(false)
+	return waitFor(stopLimit, "服务端 10 分钟内没有停下来，请到控制台查看日志，也可以强制结束", func() (bool, error) {
+		done, err := check()
+		if !done && err == nil && p.closing.Load() {
+			return false, errors.New("面板已退出，服务端会自行停服，之后的操作没有执行")
+		}
+		if waited := time.Since(began); !done && err == nil && waited >= stopPatience {
+			p.stopStalled.Store(true)
+			p.setProgress(fmt.Sprintf("正在停服，服务端还没停下来，已等 %d 秒", int(waited.Seconds())))
+		}
+		if done {
+			p.stopStalled.Store(false)
+		}
+		return done, err
+	})
+}
+
+type forceStopper interface{ Kill() error }
+
+// 停服卡住时的最后手段，不排队等操作槽。正在等停服的重启会接着开服。
+func (p *panel) forceStop() error {
+	game, ok := p.control.(forceStopper)
+	if !ok {
+		return invalid("当前服务端不支持强制结束")
+	}
+	if err := game.Kill(); err != nil {
+		return err
+	}
+	p.stopStalled.Store(false)
+	if !p.busy() {
+		p.setProgress("服务端已强制结束")
+	}
+	p.forgetObserved()
+	return nil
+}
 
 func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 	before, e := requireFolder(folder)
@@ -248,7 +294,7 @@ func (p *panel) stopWorld(folder string, onlyEmpty bool) error {
 	if e = p.control.Send(cmd); e != nil {
 		return e
 	}
-	e = waitFor(120*time.Second, "停服超时，请到控制台查看日志", func() (bool, error) {
+	e = p.waitStopped(func() (bool, error) {
 		live, e := p.control.Session()
 		if e != nil {
 			return false, e
@@ -283,6 +329,7 @@ func (p *panel) launchWorld(folder string) error {
 }
 
 func (p *panel) launchWorldAttempt(folder string) (func() error, error) {
+	p.stopStalled.Store(false)
 	p.clearCrashRestartWait()
 	if err := p.resetCrashStreak(); err != nil {
 		return nil, err
@@ -350,7 +397,7 @@ func (p *panel) stopLaunchedWorld(id string) error {
 			return err
 		}
 	}
-	return waitFor(120*time.Second, "本次启动的游戏进程尚未退出", func() (bool, error) {
+	return p.waitStopped(func() (bool, error) {
 		live, err := p.control.Session()
 		return !live, err
 	})
@@ -376,10 +423,13 @@ func (p *panel) performPower(name, action string, automatic bool) error {
 		if live {
 			return errors.New("游戏进程仍在运行")
 		}
-	} else {
-		if !live {
-			return errors.New("当前服务端没有可控制的运行进程")
+	} else if !live {
+		// 页面还没刷新时服务端可能刚崩溃。点停服就是已经停好了，点重启就直接开服，不能只把自动重启取消掉。
+		if action == "stop-server" {
+			p.setProgress("服务端已停服")
+			return nil
 		}
+	} else {
 		cmd := "stop"
 		if g, ok := p.control.(*localGame); ok {
 			cmd = g.stopCommand
@@ -388,7 +438,7 @@ func (p *panel) performPower(name, action string, automatic bool) error {
 		if err = p.control.Send(cmd); err != nil {
 			return err
 		}
-		err = waitFor(120*time.Second, "停服超时，请到控制台查看日志", func() (bool, error) { live, err := p.control.Session(); return !live, err })
+		err = p.waitStopped(func() (bool, error) { live, err := p.control.Session(); return !live, err })
 		if err != nil {
 			return err
 		}
@@ -403,6 +453,7 @@ func (p *panel) performPower(name, action string, automatic bool) error {
 		}
 	}
 	p.setProgress("正在开服")
+	p.stopStalled.Store(false)
 	p.startFailure.Store(nil)
 	if err = p.control.Launch(p.game); err != nil {
 		reason := err.Error()
@@ -490,7 +541,52 @@ func (p *panel) restartSettings(name string, updates map[string]string, heap *he
 	p.setProgress("启动设置已保存，服务端已开服")
 	return nil
 }
-func (p *panel) newWorld(name string, retire func(string) error) (result error) {
+
+// saveStartupOnly 只写入启动内存和区块距离，不改变服务端的运行状态。
+func (p *panel) saveStartupOnly(name string, updates map[string]string, heap *heapConfig) error {
+	if !p.claim() {
+		return errors.New("已有存档操作正在进行，请稍后保存")
+	}
+	defer p.release()
+	if _, e := p.folder(name); e != nil {
+		return e
+	}
+	if heap != nil {
+		file, e := p.readStartupHeap(heap)
+		if e != nil {
+			return e
+		}
+		if !bytes.Equal(file.before, file.next) {
+			if e = p.writeHeap(file, false); e != nil {
+				return e
+			}
+		}
+	}
+	if len(updates) != 0 {
+		return p.properties(updates)
+	}
+	return nil
+}
+
+// worldSeed 接受空值或一行不超过 64 个字符的种子。
+func worldSeed(v any) (string, error) {
+	if v == nil {
+		return "", nil
+	}
+	seed, ok := v.(string)
+	seed = strings.TrimSpace(seed)
+	if !ok || len([]rune(seed)) > 64 || strings.ContainsFunc(seed, func(c rune) bool { return unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) }) {
+		return "", invalid("种子须为一行，最多 64 个字符")
+	}
+	return seed, nil
+}
+
+func (p *panel) newWorld(name string, retire func(string) error) error {
+	return p.newWorldWithSeed(name, "", retire)
+}
+
+// newWorldWithSeed 在运行中先停服；停服时直接生成新档，失败时只恢复原配置而不开服。
+func (p *panel) newWorldWithSeed(name, seed string, retire func(string) error) (result error) {
 	folders, e := p.worldFolders(name)
 	if e != nil {
 		return e
@@ -506,6 +602,12 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 	if e = p.checkWorldOwners(folders, pid); e != nil {
 		return e
 	}
+	offline := pid == ""
+	props, e := p.serverProperties()
+	if e != nil {
+		return e
+	}
+	previousSeed := props["level-seed"]
 	targetName := time.Now().Format("world_20060102_150405")
 	target := filepath.Join(p.game, targetName)
 	for _, dim := range worldDimensions {
@@ -513,8 +615,10 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 			return errors.New("新存档名已存在或无法访问：" + targetName + dim.suffix)
 		}
 	}
-	if e = p.stopWorld(old, false); e != nil {
-		return e
+	if !offline {
+		if e = p.stopWorld(old, false); e != nil {
+			return e
+		}
 	}
 	switched, savedNew := false, false
 	var stopNew func() error
@@ -545,19 +649,25 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 				return err
 			}
 			if switched {
-				if err := p.properties(map[string]string{"level-name": name}); err != nil {
+				if err := p.properties(map[string]string{"level-name": name, "level-seed": previousSeed}); err != nil {
 					return err
 				}
+			}
+			if offline {
+				return nil
 			}
 			return p.launchWorld(old)
 		}
 		if err := restartOriginal(); err != nil {
 			result = wrap("新档未就绪，请核对原存档和进程", errors.Join(result, err))
+		} else if offline {
+			result = wrap("新档未就绪，已恢复原存档设置", result)
 		} else {
 			result = wrap("新档未就绪，已重新载入原存档", result)
 		}
 	}()
-	if e = p.properties(map[string]string{"level-name": targetName}); e != nil {
+	// 种子留空也要写入，否则会沿用上次的种子，生成同一张地图。
+	if e = p.properties(map[string]string{"level-name": targetName, "level-seed": seed}); e != nil {
 		return e
 	}
 	switched = true
@@ -566,24 +676,7 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 		return e
 	}
 	p.setProgress("正在设置死亡不掉落并保存新档")
-	f, e := logTail(p.logPath())
-	if e != nil {
-		return e
-	}
-	defer f.Close()
-	for _, cmd := range []string{"gamerule keepInventory true", "save-all flush"} {
-		if e = p.control.Send(cmd); e != nil {
-			return e
-		}
-	}
-	rule, saved := false, false
-	e = waitFor(90*time.Second, "尚未确认新档规则和落盘，已保留旧档", func() (bool, error) {
-		e := completeLines(f, func(line string) {
-			rule = rule || serverSaid(line, "Gamerule keepInventory is now set to: true")
-			saved = saved || serverSaid(line, "Saved the game")
-		})
-		return rule && saved && exists(filepath.Join(target, "level.dat")), e
-	})
+	kept, e := p.prepareNewWorld(target)
 	if e != nil {
 		return e
 	}
@@ -603,6 +696,47 @@ func (p *panel) newWorld(name string, retire func(string) error) (result error) 
 	if e = p.retireWorldFolders(name, folders, retire); e != nil {
 		return wrap("新档已开启，旧档归档未完成", e)
 	}
-	p.setProgress("新档已开启，旧档位置：" + retiredLocation)
+	message := "新档已开启，旧档位置：" + retiredLocation
+	if !kept {
+		message += "。没能确认死亡不掉落已打开，可以在游戏规则里再开一次"
+	}
+	p.setProgress(message)
 	return nil
+}
+
+// 1.21.11 起游戏规则改用下划线命名，旧名会被拒绝。
+var keepInventoryNames = []string{"keepInventory", "keep_inventory"}
+var keepInventoryOn = regexp.MustCompile(`^Gamerule (?:minecraft:)?(?:keepInventory|keep_inventory) is now set to: true$`)
+
+// 落盘才算新档就绪。规则没设上只提醒，不为它丢掉已经生成好的世界。
+func (p *panel) prepareNewWorld(target string) (bool, error) {
+	f, e := followLog(p.logPath())
+	if e != nil {
+		return false, e
+	}
+	defer f.Close()
+	kept := false
+	for _, name := range keepInventoryNames {
+		for _, cmd := range []string{"gamerule " + name + " true", "save-all flush"} {
+			if e = p.control.Send(cmd); e != nil {
+				return false, e
+			}
+		}
+		saved := false
+		// 游戏按顺序执行，看到存盘回执时规则的回执必然已经出来。
+		e = waitFor(90*time.Second, "尚未确认新档已落盘，已保留旧档", func() (bool, error) {
+			e := f.lines(func(line string) {
+				if saved {
+					return
+				}
+				kept = kept || serverSaidMatch(line, keepInventoryOn)
+				saved = worldSaved(line)
+			})
+			return saved && exists(filepath.Join(target, "level.dat")), e
+		})
+		if e != nil || kept {
+			return kept, e
+		}
+	}
+	return kept, nil
 }
