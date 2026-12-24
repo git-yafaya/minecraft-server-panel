@@ -45,7 +45,7 @@ if (typeof document !== 'undefined') (() => {
   function createRow(entry) {
     const el = make('div', undefined, 'entry-row'), caption = make('div', undefined, 'entry-caption');
     const row = {el, name:make('strong'), provider:make('span','','ops-tag'), relay:make('span','','entry-relay-state'),
-      address:make('code'), copy:make('button','复制','ghost entry-copy'), reading:make('button','','ghost entry-reading probe'),
+      address:make('code'), copy:make('button','复制地址','entry-copy'), reading:make('button','','ghost entry-reading probe'),
       note:make('p', '', 'entry-note'), abort:new AbortController(), timer:0, result:null, probing:false};
     el.dataset.route = entry.id;
     row.copy.type = row.reading.type = 'button';

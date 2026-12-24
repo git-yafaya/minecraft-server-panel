@@ -97,8 +97,11 @@ func retireWorld(path string) error {
 	return err
 }
 
+// 存档和备份不在同一个 APFS 卷上时，cp 会退回逐字节复制，几十 GB 要等很久。
+const worldCopyLimit = 30 * time.Minute
+
 func cloneWorld(source, dest string, _ map[string]fileMark) error {
-	_, err := run("", 120*time.Second, "/bin/cp", "-cRp", source, dest)
+	_, err := run("", worldCopyLimit, "/bin/cp", "-cRp", source, dest)
 	return err
 }
 

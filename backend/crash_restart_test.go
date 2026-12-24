@@ -47,6 +47,8 @@ func fixtureExit(t *testing.T, p *panel, id string, now time.Time, code int, sto
 func TestCrashRestartExitReasons(t *testing.T) {
 	const ready = "[12:00:00] [Server thread/INFO]: Done (1.0s)! For help, type \"help\"\n"
 	const stopped = "[12:00:04] [Server thread/INFO]: Stopping the server\n"
+	const stoppedByPlayer = "[12:00:04] [Server thread/INFO]: [Alex: Stopping the server]\n"
+	const crashed = "[12:00:04] [Server thread/ERROR]: Encountered an unexpected exception\n[12:00:04] [Server thread/INFO]: Stopping server\n"
 	for _, c := range []struct {
 		name, command, output string
 		code                  int
@@ -57,10 +59,14 @@ func TestCrashRestartExitReasons(t *testing.T) {
 		{"运行中崩溃生成报告", "", ready, 5, true, true},
 		{"游戏内正常停服", "", ready + stopped, 0, false, false},
 		{"提前退出码零且有原生报告", "", "", 0, true, false},
+		{"原版游戏线程崩溃后以退出码零结束", "", ready + crashed, 0, true, true},
+		{"运行中写过报告后由玩家停服", "", ready + stoppedByPlayer, 0, true, false},
 		{"面板停服或普通计划重启", "stop", ready, 9, true, false},
 		{"控制台命名空间停服", "minecraft:stop", ready, 0, false, false},
 		{"空服维护及仅空服计划", emptyStopCommand, ready + stopped, 9, true, false},
 		{"空服条件未满足随即崩溃", emptyStopCommand, ready + "[12:00:04] [Server thread/INFO]: <Alex> Stopping the server\n", 9, false, true},
+		{"空服条件未满足，之后崩溃以退出码零结束", emptyStopCommand, ready + crashed, 0, true, true},
+		{"空服停服没有回执也没有报告", emptyStopCommand, ready, 0, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, g := restartFixture(t)
@@ -321,5 +327,70 @@ func TestCrashRestartManualRecoveryStartsNewStreak(t *testing.T) {
 				t.Fatal("新一串从第 1 次开始，原有操作记录仍须保留", n)
 			}
 		})
+	}
+}
+
+func TestCrashRestartRetriesWhenProcessCannotStart(t *testing.T) {
+	p, g := restartFixture(t)
+	ctx, now := context.Background(), time.Now()
+	id := strings.Repeat("e", 32)
+	fixtureExit(t, p, id, now, 1, crashStopIntent{}, "", "")
+	g.failLaunches = 1
+	at := now.Add(crashRestartDelay)
+	if err := p.crashRestartTick(ctx, at); err == nil || g.launches != 1 {
+		t.Fatal(err, g.launches)
+	}
+	if status := p.crashRestartStatus(at); status["id"] != id || status["remainingMs"] != crashRestartDelay.Milliseconds() || !strings.Contains(p.getProgress(), "稍后再试") {
+		t.Fatal(status, p.getProgress())
+	}
+	must(t, p.crashRestartTick(ctx, at.Add(crashRestartDelay-time.Second)))
+	must(t, p.crashRestartTick(ctx, at.Add(crashRestartDelay)))
+	if g.launches != 2 || !g.online {
+		t.Fatal(g.launches, p.getProgress())
+	}
+	g.online = false
+	must(t, p.resetCrashStreak())
+	fixtureExit(t, p, strings.Repeat("f", 32), now, 1, crashStopIntent{}, "", "")
+	g.failLaunches, g.launches = 9, 0
+	for i := range 6 {
+		_ = p.crashRestartTick(ctx, now.Add(time.Duration(i+1)*crashRestartDelay))
+	}
+	if status := p.crashRestartStatus(now); g.launches != crashRestartLimit || status["limited"] != true || status["id"] != nil {
+		t.Fatal(g.launches, status)
+	}
+}
+
+func TestStoppedAtUsesRealExitTime(t *testing.T) {
+	p, g := restartFixture(t)
+	exit := time.Now().Add(-time.Hour)
+	must(t, os.Chtimes(filepath.Join(g.folder, "session.lock"), exit.Add(-time.Hour), exit.Add(-time.Hour)))
+	fixtureExit(t, p, strings.Repeat("a", 32), exit, 0, crashStopIntent{direct: true}, "", "")
+	must(t, p.crashRestartTick(context.Background(), time.Now()))
+	game := func() object {
+		state, err := p.state(nil)
+		must(t, err)
+		return state["game"].(object)
+	}
+	if got := game()["stoppedAt"]; got != exit.UnixMilli() {
+		t.Fatal(got)
+	}
+	// 之后在面板外又开过服，旧时间就不准了。
+	must(t, os.Chtimes(filepath.Join(g.folder, "session.lock"), time.Now(), time.Now()))
+	if got := game()["stoppedAt"]; got != nil {
+		t.Fatal(got)
+	}
+}
+
+func TestPowerButtonsRightAfterCrash(t *testing.T) {
+	for action, online := range map[string]bool{"restart-server": true, "stop-server": false} {
+		p, g := restartFixture(t)
+		now := time.Now()
+		fixtureExit(t, p, strings.Repeat("c", 32), now, 1, crashStopIntent{}, "", "")
+		must(t, p.crashRestartTick(context.Background(), now))
+		must(t, p.power("world", action))
+		must(t, p.crashRestartTick(context.Background(), now.Add(crashRestartDelay)))
+		if g.online != online || p.crashRestartStatus(now)["id"] != nil {
+			t.Fatal(action, g.online, g.launches)
+		}
 	}
 }

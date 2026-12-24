@@ -120,6 +120,36 @@ test('两版服务端属性都有中文名，未知键和口令仍可编辑，�
   }
 });
 
+test('封禁时长可选天数，自定时才读取到期时间，运行中要面板支持才能限时', () => {
+  const fields = {len:{value:''},exp:{value:'2028-02-29 04:00'}};
+  let timed = false;
+  const ctx = {byId:id => fields[id],document:{addEventListener() {}},Date,hasCapability:key => key === 'timedBans' && timed};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/roster.js'),'utf8'),ctx);
+  let running = false; ctx.listRunning = () => running;
+  const read = value => { fields.len.value = value; return JSON.parse(JSON.stringify(ctx.readBanLength('len','exp'))); };
+  assert.deepEqual(read(''),{});
+  const week = Date.parse(read('7').expires) - Date.now();
+  assert.ok(Math.abs(week - 7 * 86400000) < 5000);
+  assert.deepEqual(read('custom'),{expires:new Date(2028,1,29,4).toISOString()});
+  fields.exp.value = '明天'; assert.match(read('custom').error,/2027-01-31 20:00/);
+  running = true; assert.deepEqual(read('7'),{});
+  timed = true; assert.ok(read('7').expires);
+  Object.assign(fields,{expHint:{textContent:''}});
+  fields.len.value = '7'; ctx.paintBanLength('len','exp');
+  assert.equal(fields.len.disabled,false); assert.match(fields.expHint.textContent,/到期由面板解封/);
+  fields.len.value = ''; ctx.paintBanLength('len','exp');
+  assert.equal(fields.expHint.hidden,true);
+});
+
+test('运行中备份也能改名单，停服时要等存档操作完成', () => {
+  const ctx = {document:{addEventListener() {}},connected:true,pendingWorld:'',managed:game => game.managed};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/roster.js'),'utf8'),ctx);
+  ctx.panelData = {world:{busy:true},game:{online:true,processActive:true,managed:true}};
+  assert.equal(ctx.listWriteBlock(),'');
+  ctx.panelData.game = {online:false,processActive:false};
+  assert.match(ctx.listWriteBlock(),/存档操作/);
+});
+
 test('封禁到期时间保留本地分钟，并拒绝无效日期和时刻', () => {
   const {ctx} = editor('java');
   assert.equal(ctx.parseBanExpiry('2028-02-29 04:00'),new Date(2028,1,29,4).toISOString());

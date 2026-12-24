@@ -32,11 +32,11 @@ function setPlatformVersion(element, identity) {
   return label;
 }
 
-// 全站统一的短时间：今天 19:10、昨天 19:10、12 月 19 日 19:10，悬停处另给完整时间。
-function panelTimeLabel(at, now = Date.now()) {
+// 全站统一的短时间：今天 19:10、昨天 19:10、12 月 19 日 19:10，悬停处另给完整时间。卡顿等需要区分先后的地方带秒。
+function panelTimeLabel(at, now = Date.now(), seconds = false) {
   const date = new Date(at), today = new Date(now);
   if (!Number.isFinite(date.getTime())) return '—';
-  const clock = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+  const clock = [date.getHours(), date.getMinutes(), ...(seconds ? [date.getSeconds()] : [])].map(n => String(n).padStart(2, '0')).join(':');
   const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const diff = Math.round((day(today) - day(date)) / 86400000);
   if (diff === 0) return '今天 ' + clock;

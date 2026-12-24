@@ -49,11 +49,19 @@ function dashboardSeverity(key, value) {
   return key === 'tps' && value < 18 ? 'warn' : '';
 }
 
+// 读数旁的一句话结论，不懂 TPS 也能看出服务端卡不卡。
+function metricFlag(key, severity, data) {
+  if (key === 'tps') return severity === 'danger' ? '明显卡顿' : severity ? '有点卡' : '流畅';
+  if (key === 'mspt') return severity ? '过高' : '';
+  const heap = data?.world?.heap?.maxMiB;
+  return key === 'rssMiB' && heap > 0 ? '分配 ' + metricNumber(heap / 1024, heap % 1024 ? 1 : 0) + ' GiB' : '';
+}
+
 function dashboardUptime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return '—';
   const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
-  if (hours >= 24) return Math.floor(hours / 24) + ' 天 ' + hours % 24 + ' 小时';
-  if (hours) return hours + ' 小时 ' + minutes % 60 + ' 分钟';
+  if (hours >= 24) return Math.floor(hours / 24) + ' 天' + (hours % 24 ? ' ' + hours % 24 + ' 小时' : '');
+  if (hours) return hours + ' 小时' + (minutes % 60 ? ' ' + minutes % 60 + ' 分钟' : '');
   return minutes ? minutes + ' 分钟' : '不足 1 分钟';
 }
 
@@ -83,12 +91,11 @@ function dashboardUptime(seconds) {
     byId('dashboardPack').hidden = !pack;
     const running = game.online || game.processActive;
     const uptime = running && Number.isFinite(game.uptimeSeconds) && game.uptimeSeconds >= 0;
-    byId('dashboardUptime').hidden = !uptime;
-    setText('dashboardUptime', uptime ? '运行时长 ' + dashboardUptime(game.uptimeSeconds) : '');
     const stopped = !game.processActive && game.state !== 'starting';
-    const stoppedAt = Number.isFinite(game.lastInactiveAt) ? '，停于 ' + panelTimeLabel(game.lastInactiveAt, Date.now()) : '';
-    byId('dashboardStopped').hidden = !stopped;
-    setText('dashboardStopped', stopped ? (game.startFailure ? '启动失败' : '已停服') + stoppedAt : '');
+    const since = uptime ? '已运行 ' + dashboardUptime(game.uptimeSeconds) :
+      stopped && Number.isFinite(game.stoppedAt) ? '停于' + panelTimeLabel(game.stoppedAt) : '';
+    byId('dashboardUptime').hidden = !since;
+    setText('dashboardUptime', since);
     const run = stopped ? 'stopped' : game.online ? 'running' : 'starting';
     const board = byId('overviewName').closest?.('.dashboard');
     if (board && board.dataset.run !== run) board.dataset.run = run;
@@ -113,21 +120,21 @@ function dashboardUptime(seconds) {
       if (valid) {
         if (key === 'players') { number = String(raw); suffix = Number.isFinite(game.limit) ? ' / ' + game.limit : ''; }
         else if (key === 'rssMiB') { number = raw >= 1024 ? metricNumber(raw / 1024, 2) : metricNumber(raw, 0); suffix = raw >= 1024 ? 'GiB' : 'MiB'; }
-        else { number = metricNumber(raw); suffix = key === 'mspt' ? 'ms' : ''; }
+        else { number = metricNumber(raw); suffix = key === 'mspt' ? 'ms' : 'TPS'; }
       }
       write(value, number);
       write(unit, suffix);
       const severity = dashboardSeverity(key, raw);
       if (card.dataset.severity !== severity) card.dataset.severity = severity;
       // 严重程度写进 DOM，读屏也能读到。
-      write(flag, !severity ? '' : key === 'tps' ? (severity === 'danger' ? '过低' : '偏低') : severity === 'danger' ? '过高' : '偏高');
+      write(flag, valid ? metricFlag(key, severity, current) : '');
       const stopped = game && !game.online && game.processActive === false && game.state !== 'starting';
       note.parentElement.hidden = Boolean(stopped);
       const noteText = !game ? '未同步' : stopped ? '' : !game.online ? unavailableGameMessage(game, key === 'players' ? '显示在线玩家' : '显示读数') :
         !valid ? '暂无读数' : plotted ? '' : trendError ? '趋势未同步' : '等待采样';
       write(note, noteText);
       path.ownerSVGElement.toggleAttribute('hidden', !game?.online || !plotted);
-      const meaning = severity ? (key === 'tps' ? 'TPS 偏低' : 'tick 用时偏高') : '';
+      const meaning = severity ? (key === 'tps' ? 'TPS 偏低' : '每刻耗时偏高') : '';
       const source = key === 'players' ? (game?.countSource || '服务端状态协议') :
         game?.performance?.[key === 'rssMiB' ? 'rssSource' : key + 'Source'];
       const period = Number.isFinite(game?.uptimeSeconds) && game.uptimeSeconds < 900 ? '本次开服以来' : '最近 15 分钟';

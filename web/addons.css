@@ -9,7 +9,7 @@
 .addon-table .numeric { text-align:end; }
 .addon-name { display:flex; gap:12px; align-items:center; }
 .addon-name>.dash-avatar,.addon-name img { flex:none; width:32px; height:32px; border-radius:8px; object-fit:contain; }
-.addon-label { display:grid; gap:2px; text-align:start; justify-items:start; min-width:0; }
+.addon-label { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; text-align:start; min-width:0; }
 .addon-label strong { overflow-wrap:anywhere; }
 .addon-label small { display:flex; flex-wrap:wrap; gap:4px; }
 .addon-version { color:var(--muted); font-weight:400; }
@@ -40,7 +40,7 @@
 .addon-status { display:flex; align-items:center; gap:8px; }
 .addon-status p { margin:0; }
 .addon-empty { padding:32px 16px; text-align:center; color:var(--muted); font-size:14px; border:1px dashed var(--line); border-radius:8px; }
-.addon-upload-hint { margin:0; color:var(--faint); font-size:12px; }
+.addon-upload-hint { margin:0; color:var(--muted); font-size:12px; }
 .addon-switch-cell { width:1%; text-align:center; }
 .addon-table tr.addon-off .addon-name>:first-child { opacity:.5; }
 .addon-table tr.addon-off strong { color:var(--muted); }

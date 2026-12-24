@@ -706,6 +706,9 @@ func (p *panel) resident(folder string) *float64 {
 	}
 	return p.rss
 }
+
+var errServerSettling = errors.New("服务端正在开服或停服，请稍后重试")
+
 func (p *panel) runtimePID(folder string) (string, error) {
 	if _, real := p.control.(*localGame); real && runtime.GOOS == "windows" {
 		st, err := os.Lstat(filepath.Join(folder, "session.lock"))
@@ -729,7 +732,7 @@ func (p *panel) runtimePID(folder string) (string, error) {
 		return pid, nil
 	}
 	if online || session || pid != "" {
-		return "", fmt.Errorf("服务端正在开服或停服，请稍后重试")
+		return "", errServerSettling
 	}
 	if g, ok := p.control.(*localGame); ok {
 		if err := g.checkGamePort(); err != nil {

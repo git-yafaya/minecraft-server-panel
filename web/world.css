@@ -11,7 +11,6 @@
 .world-pair label { display: grid; align-content: start; gap: 6px; min-width: 0; color: var(--ink); font-size: 13px; }
 .world-pair input, .world-pair mc-select { width: 100%; min-width: 0; }
 .world-pair input { font-variant-numeric: tabular-nums; }
-.world-memory { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(80px, .6fr); }
 .chunky-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .world-switches { display: grid; }
 .world-switch, .extension-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 12px; }
@@ -28,16 +27,7 @@
 .world-error { font-size: 13px; }
 .world-danger .world-danger-button { border-color: color-mix(in oklab, var(--danger) 38%, var(--line)); }
 .world-savebar { position: sticky; z-index: 3; bottom: max(12px, env(safe-area-inset-bottom)); padding: 12px 16px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }
-.world-savebar .row, .backup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.backup-table { width: 100%; border-collapse: collapse; color: var(--ink); font-size: 13px; }
-.backup-table th, .backup-table td { padding: 12px 8px; text-align: start; font-variant-numeric: tabular-nums; }
-.backup-table th { color: var(--muted); font-size: 12px; font-weight: 400; }
-.backup-table th:first-child, .backup-table td:first-child { padding-inline-start: 0; }
-.backup-table th:last-child, .backup-table td:last-child { text-align: end; padding-inline-end: 0; }
-.backup-table tr + tr td, .backup-table tbody tr:first-child td { border-block-start: 1px solid var(--line); }
-.backup-table td { overflow-wrap: anywhere; }
-.backup-table .backup-time, .backup-table td:nth-child(3), .backup-table td:nth-child(4) { white-space: nowrap; }
-.backup-table[data-can-restore="false"] .restore-cell { display: none; }
+.world-savebar .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .extension-row:first-child { padding-top: 0; }
 .extension-state { flex-shrink: 0; color: var(--muted); font-size: 12px; }
 .extension-state[data-state="connected"] { color: var(--ok); }
@@ -48,14 +38,12 @@
 .world-guide p { margin: 8px 0; }
 .world-guide ul { padding-inline-start: 20px; }
 /* 世界页：一列从上到下按常用程度排列，整页一条保存栏。 */
-.world-view { max-width: 880px; }
 .world-current { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; }
 .world-current strong { font-size: 14px; font-weight: 600; }
 .world-timing { flex-shrink: 0; font-size: 12px; }
 .world-switch > span small, .property-note { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.5; }
 .world-switches .world-switch:first-child { padding-top: 4px; }
 #rules[disabled] .world-switch, #propertyFields[disabled] .world-switch { cursor: default; }
-.world-memory { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(88px, .5fr); }
 #heapHint:empty, #distanceHint[hidden] { display: none; }
 .world-advanced { padding: 0; }
 .world-advanced > summary { min-height: 52px; padding: 0 16px; color: var(--ink); font-weight: 600; }
@@ -68,23 +56,11 @@
 #newWorldDialog p { margin: 0; }
 .world-savebar #worldDraftStatus { font-variant-numeric: tabular-nums; }
 @media (max-width: 620px) {
-  .world-pair, .world-memory, .chunky-fields { gap: 12px; }
-  .world-memory { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .world-memory label:last-child { max-width: 112px; }
+  .world-pair, .chunky-fields { gap: 12px; }
   .chunky-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .world-action-line { flex-wrap: wrap; gap: 8px; }
   .world-savebar { align-items: flex-start; gap: 8px; }
   .world-savebar .row { flex-wrap: nowrap; }
-  .backup-table { display: block; }
-  .backup-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-  .backup-table tbody, .backup-table tr { display: grid; }
-  .backup-table tr { grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; padding: 12px 0; }
-  .backup-table tbody tr + tr { border-top: 1px solid var(--line); }
-  .backup-table td, .backup-table tr + tr td, .backup-table tbody tr:first-child td { height: auto; padding: 0; border: 0; }
-  .backup-table td:nth-child(2) { grid-row: 2; color: var(--muted); }
-  .backup-table td:nth-child(3) { grid-row: 3; color: var(--muted); }
-  .backup-table td:nth-child(4) { grid-column: 2; grid-row: 1; align-self: start; text-align: end; }
-  .backup-table .restore-cell { grid-column: 2; grid-row: 2 / 4; align-self: center; }
 }
 @media (max-width: 380px) {
   .world-savebar { flex-wrap: wrap; }
@@ -92,7 +68,7 @@
 }
 
 .config-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
-.config-grid > :is(label, .property-secret) { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.config-grid > :is(label,.property-secret) { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .property-caption { display: block; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
 .property-caption code { white-space: pre-wrap; }
 .property-key { display: block; color: var(--muted); font-size: 11px; line-height: 1.5; }
@@ -100,20 +76,13 @@
 .config-grid label:has(textarea) { grid-column: 1 / -1; }
 .config-grid textarea { width: 100%; min-height: 48px; resize: vertical; }
 .config-grid input[readonly], .config-grid small { color: var(--muted); }
-.config-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 32px; }
-.config-switches .world-switch { border-top: 1px solid var(--line); padding-block: 8px; }
+.config-switches { display: grid; }
 .config-list-scroll { overflow: auto; }
 .config-list-scroll:has(> table[hidden]) { display: none; }
-#gameList { width: 100%; }
-#gameList td { overflow-wrap: anywhere; }
-#gameList td:last-child { text-align: end; width: 1%; }
-@media (max-width: 560px) {
-  #gameList thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
-  #gameList,#gameList tbody { display:block; }
-  #gameList tr { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:8px 0; }
-  #gameList tr+tr { border-top:1px solid var(--line); }
-  #gameList td { border:0; height:auto; padding:0; min-width:0; }
-  #gameList td[data-label] { color:var(--muted); }
-  #gameList td[data-label]::before { content:attr(data-label) " "; font-size:12px; white-space:nowrap; }
-  #gameList td:last-child { width:auto; margin-inline-start:auto; }
+/* 宽屏时标题在左、内容在右：每组占满整行，和页头右侧对齐，标题连成一列方便找。 */
+@container workspace (min-width: 760px) {
+  .world-view .world-group { grid-template-columns: 176px minmax(0, 1fr); gap: 0 32px; padding: 20px; }
+  .world-view .world-group > * { grid-column: 2; }
+  .world-view .world-group > .card-head + * ~ * { margin-top: 16px; }
+  .world-view .world-group > .card-head { grid-column: 1; grid-row: 1 / span 9; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; }
 }

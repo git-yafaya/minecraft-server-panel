@@ -1,11 +1,11 @@
 'use strict';
 
 // 备份页：立即备份、等空服时备份（一次性定时任务）、自动备份摘要、备份记录。
-const backupTags = {empty:'空服时','before-restore':'恢复前自动备份'};
+const backupTags = {manual:'手动',scheduled:'定时',empty:'空服时','before-restore':'恢复前自动备份'};
 const backupFullTime = new Intl.DateTimeFormat('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const backupClock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const backupRows = new Map(), backupParts = new Map();
-let backupListKey, backupWorldName, backupSnapshot, backupTarget, backupMenuAnchor, backupBookRead = 0, backupBookLoading = false;
+let backupListKey, backupWorldName, backupSnapshot, backupBookRead = 0, backupBookLoading = false;
 
 function backupStamp(at) {
   const date = new Date(at);
@@ -43,6 +43,10 @@ function backupAutoSummary(tasks, nowIso) {
   return {text:scheduleDescription(first.rule) + ' 自动备份' + (auto.length > 1 ? '，另有 ' + (auto.length - 1) + ' 个备份任务' : '') +
     ' · 下次 ' + scheduleWhen(first.nextAt,nowIso)};
 }
+// 面板自己做的备份才受保留份数管，换过的旧存档不算。
+function automaticBackups(points, world) {
+  return (points || []).filter(point => point.world === world && ['scheduled','empty'].includes(point.reason));
+}
 function pendingEmptyBackups(tasks) {
   return (tasks || []).filter(t => t.action === 'backup' && t.emptyOnly && t.rule?.type === 'once' && (t.enabled || t.running));
 }
@@ -56,11 +60,12 @@ function showWorldAction(id, visible, busy) {
 function backupRow(point) {
   const row = make('li',undefined,'backup-row'), main = make('div',undefined,'backup-main'), line = make('div',undefined,'backup-line');
   const when = make('time'), tag = make('span','','ops-tag'), scope = make('small','','backup-scope');
-  const size = make('span','','backup-size'), more = make('button','⋯','ghost task-more');
-  more.type = 'button'; more.setAttribute('aria-haspopup','menu'); more.setAttribute('aria-expanded','false');
-  more.dataset.point = point.id;
-  line.append(when,tag); main.append(line,scope); row.append(main,size,more);
-  backupParts.set(row,{when,tag,scope,size,more});
+  const size = make('span','','backup-size'), actions = make('div',undefined,'backup-actions');
+  const restore = make('button','恢复'), remove = make('button','删除','ghost');
+  for (const [button, op] of [[restore,'restore'],[remove,'delete']]) Object.assign(button.dataset,{point:point.id,op}), button.type = 'button';
+  actions.append(restore,remove);
+  line.append(when,tag); main.append(line,scope); row.append(main,size,actions);
+  backupParts.set(row,{when,tag,scope,size,restore,remove});
   return row;
 }
 
@@ -75,14 +80,15 @@ function drawRecoveryPoints(points, current) {
   const rows = points.map(point => {
     let row = backupRows.get(point.id);
     if (!row) { row = backupRow(point); backupRows.set(point.id,row); }
-    const {when,tag,scope,size,more} = backupParts.get(row);
+    const {when,tag,scope,size,restore,remove} = backupParts.get(row);
     putMonitorText(when,backupWhen(point.at));
     when.title = backupStamp(point.at);
     if (Number.isFinite(point.at)) when.dateTime = new Date(point.at).toISOString();
     putMonitorText(tag,backupTags[point.reason] || ''); tag.hidden = !backupTags[point.reason];
     putMonitorText(scope,backupScope(point,current)); scope.hidden = !scope.textContent;
     putMonitorText(size,backupSize(point.bytes));
-    more.setAttribute('aria-label',backupWhen(point.at) + ' 的备份的操作');
+    restore.setAttribute('aria-label','恢复到 ' + backupWhen(point.at) + ' 的备份');
+    remove.setAttribute('aria-label','删除 ' + backupWhen(point.at) + ' 的备份');
     return row;
   });
   syncMonitorRows(list,rows);
@@ -104,7 +110,20 @@ function paintBackupBook() {
   const link = byId('backupAutoLink');
   putMonitorText(link,auto ? '管理' : '设置自动备份');
   link.href = auto ? '#schedules' : '#schedules?new=backup';
+  paintBackupKeep(Boolean(auto));
   return pending.length > 0;
+}
+
+// 还没有自动备份时不出现。确认和保存期间不重画，免得把刚选的值改回去。
+let savingBackupKeep = false;
+function paintBackupKeep(scheduled) {
+  const keep = backupSnapshot?.keep, select = byId('backupKeep'), row = byId('backupKeepRow');
+  row.hidden = !Number.isInteger(keep) || !scheduled && !keep && !automaticBackups(backupSnapshot.points,backupWorldName).length;
+  if (row.hidden || savingBackupKeep) return;
+  const value = String(keep);
+  if (!Array.from(select.options).some(option => option.value === value)) select.add(new Option('最近 ' + value + ' 份',value));
+  if (select.value !== value) select.value = value;
+  select.disabled = !connected;
 }
 
 async function refreshBackupBook(force = false) {
@@ -127,18 +146,18 @@ function drawBackupsPage(data) {
   opsNote('backupPlanStatus', note || '');
   showWorldAction('backupWorld',supported,busy || !canBackup);
   byId('backupWorld').title = game.online ? '会先让游戏保存玩家和区块，可能短暂卡顿' : '';
+
+  if (backupWorldName !== world.name) { backupWorldName = world.name; backupSnapshot = undefined; }
+  if (Object.hasOwn(data,'backups')) backupSnapshot = data.backups;
   void refreshBackupBook();
   const pending = paintBackupBook();
   const canWait = connected && supported && hasCapability('players') && game.online && managed(game);
   showWorldAction('scheduleBackup',canWait && !pending,busy || !window.scheduleBook?.latest());
-
-  if (backupWorldName !== world.name) { backupWorldName = world.name; backupSnapshot = undefined; }
-  if (Object.hasOwn(data,'backups')) backupSnapshot = data.backups;
   const points = supported ? backupSnapshot?.points || [] : [];
   drawRecoveryPoints(points,world.name);
   const list = byId('backupList'), restore = hasCapability('restore');
   list.hidden = !points.length;
-  list.dataset.canRestore = String(restore);
+  for (const row of list.children) backupParts.get(row).restore.hidden = !restore;
   for (const button of list.querySelectorAll('button')) button.disabled = !canBackup || Boolean(busy);
   const total = points.reduce((sum, point) => sum + (Number.isFinite(point.bytes) ? point.bytes : 0), 0);
   opsNote('backupCount', points.length ? '共 ' + points.length + ' 份 · ' + backupSize(total) : '');
@@ -154,30 +173,13 @@ function drawBackupsPage(data) {
 function drawMaintenancePlan() {}
 
 if (typeof document !== 'undefined') (() => {
-  const menu = byId('backupMenu');
-  function closeBackupMenu() {
-    if (menu.matches(':popover-open')) menu.hidePopover();
-    backupMenuAnchor?.setAttribute('aria-expanded','false');
-  }
-  menu.addEventListener('toggle', () => { if (!menu.matches(':popover-open')) backupMenuAnchor?.setAttribute('aria-expanded','false'); });
-  menu.onkeydown = e => {
-    const buttons = [...menu.querySelectorAll('button:not(:disabled):not([hidden])')];
-    if (e.key === 'Escape') { e.preventDefault(); closeBackupMenu(); backupMenuAnchor?.focus(); }
-    if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
-    e.preventDefault();
-    buttons[(buttons.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
-  };
-  byId('backupList').onclick = event => {
+  byId('backupList').onclick = async event => {
     const button = event.target.closest('button[data-point]');
     if (!button || button.disabled || pendingWorld) return;
-    backupTarget = backupSnapshot?.points.find(item => item.id === button.dataset.point);
-    if (!backupTarget) return;
-    closeBackupMenu(); backupMenuAnchor = button;
-    const restore = menu.querySelector('[value=restore]');
-    restore.hidden = !hasCapability('restore');
-    menu.showPopover({source:button}); button.setAttribute('aria-expanded','true');
-    positionPanelMenu(menu,button);
-    menu.querySelector('button:not([hidden])').focus();
+    const point = backupSnapshot?.points.find(item => item.id === button.dataset.point);
+    if (!point) return;
+    if (button.dataset.op === 'restore') await restorePoint(point);
+    else await deletePoint(point);
   };
   async function restorePoint(point) {
     const current = panelData.world.name, wasOnline = panelData.game.online;
@@ -206,13 +208,24 @@ if (typeof document !== 'undefined') (() => {
     } catch (error) { notice(error.message,true); }
     refreshState();
   }
-  menu.onclick = async event => {
-    const op = event.target.closest('button')?.value, point = backupTarget;
-    if (!op || !point) return;
-    closeBackupMenu(); backupMenuAnchor?.focus();
-    if (op === 'restore') await restorePoint(point);
-    if (op === 'delete') await deletePoint(point);
-  };
+  byId('backupKeep').addEventListener('change',async () => {
+    const select = byId('backupKeep'), keep = Number(select.value), extra = automaticBackups(backupSnapshot?.points,backupWorldName).length - keep;
+    savingBackupKeep = true;
+    try {
+      // 换算成这次选择真正会删掉几份，再让人决定。
+      if (keep && extra > 0 && !await confirmAction('只保留最近 ' + keep + ' 份自动备份？',
+        '下次自动备份完成后，会从磁盘上删除最早的 ' + (extra + 1) + ' 份自动备份，删除后无法找回。手动备份和恢复前自动备份不受影响。','只保留 ' + keep + ' 份',{danger:true})) return;
+      const current = panelData.world.name, result = await postAction({action:'set-backup-keep',current,keep});
+      // 下一次刷新前重画也要显示新值。
+      if (panelData.world.name === current && panelData.backups) panelData.backups.keep = keep;
+      actionRevision++;
+      notice(result.message);
+    } catch (error) { notice(error.message,true); }
+    finally {
+      savingBackupKeep = false;
+      if (panelData) drawBackupsPage(panelData);
+    }
+  });
   byId('backupWorld').onclick = async event => {
     const button = event.currentTarget, current = panelData?.world.name;
     if (button.disabled || !current) return;
@@ -245,4 +258,4 @@ if (typeof document !== 'undefined') (() => {
   };
 })();
 
-if (typeof module !== 'undefined') module.exports = {backupWhen,backupSize,backupScope,backupAutoSummary,pendingEmptyBackups};
+if (typeof module !== 'undefined') module.exports = {backupWhen,backupSize,backupScope,backupAutoSummary,automaticBackups,pendingEmptyBackups};

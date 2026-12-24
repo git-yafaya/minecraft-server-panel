@@ -3,7 +3,6 @@
 package main
 
 import (
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -66,22 +65,4 @@ func cloneWorld(source, dest string, files map[string]fileMark) error {
 		}
 	}
 	return nil
-}
-
-func copyWorldFile(root *os.Root, name, target string) error {
-	src, err := root.Open(name)
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-	dst, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	_, copyErr := io.Copy(dst, src)
-	closeErr := dst.Close()
-	if copyErr != nil {
-		return copyErr
-	}
-	return closeErr
 }

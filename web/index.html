@@ -138,7 +138,7 @@
     <div class="head-title"><button id="menuButton" class="ghost icon-button" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#i-menu"></use></svg></button><span id="headServer" class="head-server" aria-hidden="true"></span><h1 id="viewTitle" tabindex="-1">概览</h1></div>
     <div class="global-controls"><span id="status" class="status" role="status"></span><button type="button" id="cancelCrashRestart" hidden>取消重启</button>
       <div id="powerActions" role="group" aria-label="服务端控制">
-        <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" class="danger-outline" hidden>停服</button>
+        <button type="button" data-power="start-server" class="primary" disabled>开服</button><button type="button" data-power="restart-server" hidden>重启</button><button type="button" data-power="stop-server" class="danger-outline" hidden>停服</button><button type="button" id="forceStop" class="danger-outline" aria-haspopup="dialog" aria-controls="confirmDialog" hidden>强制结束</button>
       </div>
     </div>
   </div></header>
@@ -151,21 +151,14 @@
     </div>
 <section class="dashboard" data-views="overview" data-run="running" aria-label="服务端概览">
   <div class="dash-hero">
-    <div class="dash-world-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 0 8 9 5 9-5V8M12 13v8"/></svg>
+    <h2 id="overviewName">—</h2>
+    <div class="dash-meta">
+      <span id="dashboardUptime" hidden></span>
+      <span id="overviewWorldItem">存档 <span id="overviewWorld">—</span></span>
+      <span id="dashboardPack" hidden></span>
+      <span id="dashboardSchedule" hidden><a href="#schedules"></a></span>
+      <span id="dashboardSoftware" class="dash-software">—</span>
     </div>
-    <div class="dash-identity">
-      <h2 id="overviewName">—</h2>
-      <div class="dash-meta">
-        <span id="dashboardSoftware" class="dash-software">—</span>
-        <span id="overviewWorldItem"><span id="overviewKind">存档</span> <span id="overviewWorld">—</span></span>
-        <span id="dashboardPack" hidden></span>
-        <span id="dashboardUptime" title="本次运行时长" hidden></span>
-        <span id="dashboardStopped" hidden></span>
-        <span id="dashboardSchedule" hidden><a href="#schedules"></a></span>
-      </div>
-    </div>
-    <button type="button" id="overviewStart" class="primary" hidden>开服</button>
   </div>
   <div class="dash-metrics">
     <div class="dash-metric" data-metric="players" data-capability="players">
@@ -174,12 +167,12 @@
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟在线玩家人数"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
     <div class="dash-metric" data-metric="tps">
-      <h3 title="每秒实际执行的游戏刻数，满值为 20">TPS<span class="metric-flag"></span></h3>
+      <h3 title="TPS 是游戏每秒推进的次数，满值 20，越接近 20 越流畅">流畅度<span class="metric-flag"></span></h3>
       <div class="metric-value"><strong id="gameTps">—</strong><small></small></div>
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟 TPS"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
     <div class="dash-metric" data-metric="mspt">
-      <h3 title="每个游戏刻平均用时，低于 50 毫秒才不会卡顿">每刻耗时<span class="metric-flag"></span></h3>
+      <h3 title="MSPT 是游戏每推进一次用的时间，不超过 50 毫秒就不会卡">每刻耗时<span class="metric-flag"></span></h3>
       <div class="metric-value"><strong id="tickTime">—</strong><small></small></div>
       <div class="metric-trend"><svg viewBox="0 0 240 32" preserveAspectRatio="none" role="img" aria-label="本次运行近 15 分钟每刻耗时"><path class="trend-area"/><path class="trend-line"/><path class="trend-dots"/></svg><span></span></div>
     </div>
@@ -386,7 +379,7 @@
           <label id="ruleDifficultyRow">难度<mc-select id="ruleDifficulty" name="ruleDifficulty" aria-label="难度"></mc-select></label>
         </div>
         <div class="world-switches">
-          <label class="world-switch" data-world-rule="allowFlight"><span>允许持续悬空<small>关闭时，生存模式下悬空过久会被踢出</small></span><input type="checkbox" role="switch" name="allowFlight"></label>
+          <label class="world-switch" data-world-rule="allowFlight"><span>不踢出悬空的玩家<small>用飞行类模组时打开，否则悬空太久会被当成作弊踢出</small></span><input type="checkbox" role="switch" name="allowFlight"></label>
           <label class="world-switch" data-world-rule="keepInventory"><span>死亡不掉落<small>死亡后保留物品和经验</small></span><input type="checkbox" role="switch" name="keepInventory"></label>
           <label class="world-switch" data-world-rule="doFireTick"><span>火焰自然蔓延<small>关闭后火不会烧到别的方块</small></span><input type="checkbox" role="switch" name="doFireTick"></label>
           <label class="world-switch" data-world-rule="mobGriefing"><span>生物改动地形<small>苦力怕炸坑、末影人搬方块等</small></span><input type="checkbox" role="switch" name="mobGriefing"></label>
@@ -406,10 +399,9 @@
     <section id="worldHeap" class="card world-group" data-capability="startup properties" aria-labelledby="worldHeapTitle">
       <div class="card-head"><h2 id="worldHeapTitle" tabindex="-1">性能</h2><small class="world-timing" id="perfTiming"></small></div>
       <fieldset id="heapFields" class="world-fields" aria-labelledby="worldHeapTitle">
-        <div class="world-pair world-memory" id="heapRow">
-          <label for="heapMax">最大内存<input id="heapMax" name="heapMax" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
-          <label for="heapInitial">初始内存<input id="heapInitial" name="heapInitial" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
-          <label for="heapUnit">单位<mc-select id="heapUnit" aria-label="内存单位"><option value="GiB">GiB</option><option value="MiB">MiB</option></mc-select></label>
+        <div class="world-pair" id="heapRow">
+          <label for="heapMax">最大内存（GiB）<input id="heapMax" name="heapMax" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
+          <label for="heapInitial">初始内存（GiB）<input id="heapInitial" name="heapInitial" type="number" step="any" min="0" aria-describedby="heapHint heapError"></label>
         </div>
         <small id="heapHint" class="world-caption"></small>
         <p id="heapError" class="world-error" role="status" hidden></p>
@@ -473,7 +465,7 @@
     <div class="row"><button type="button" id="addonCheck" hidden>检查更新</button><button type="button" id="addonUpload" class="primary" aria-describedby="addonUploadHint"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg>上传</button>
       <input type="file" id="addonFiles" multiple accept=".jar" hidden></div>
   </div>
-  <div class="page-note" id="addonNote" hidden><span id="addonNoteText" role="status"></span><button type="button" id="addonStop" hidden>停服</button></div>
+  <div class="page-note" id="addonNote" hidden><span id="addonNoteText" role="status"></span></div>
   <section class="card addon-card" id="addonDrop" aria-label="文件列表">
     <div class="addon-filters" id="addonFilterBar" hidden><div class="segments" id="addonFilters" aria-controls="addonRows" role="group" aria-label="筛选文件">
       <button type="button" value="all" aria-pressed="true">全部<span class="count" id="addonTotal">0</span></button>
@@ -493,7 +485,7 @@
     <p id="extensionStatus" class="world-note" role="status"></p>
     <div id="extensionList">
       <div class="extension-row" data-extension="network"><div><strong>玩家网络</strong><small>玩家延迟和入口</small></div><span class="extension-state"></span></div>
-      <div class="extension-row" data-extension="rules"><div><strong>游戏规则</strong><small>在线修改游戏规则，读取 TPS 和每 tick 用时</small></div><span class="extension-state"></span></div>
+      <div class="extension-row" data-extension="rules"><div><strong>游戏规则</strong><small>在线修改游戏规则，读取流畅度和每刻耗时</small></div><span class="extension-state"></span></div>
       <div class="extension-row" data-extension="ranks"><div><strong>FTB Ranks 指令授权</strong><small>只给玩家开放几条指令</small></div><span class="extension-state"></span></div>
       <div class="extension-row" data-extension="chunky"><div><strong>Chunky 预生成</strong><small>在世界页预生成主世界地图</small></div><span class="extension-state"></span></div>
     </div>
@@ -523,14 +515,12 @@
   <p class="page-note" id="backupPlanStatus" role="status" hidden></p>
   <section class="card ops-card" aria-labelledby="recoveryTitle">
     <div class="card-head"><h2 id="recoveryTitle">备份记录</h2><small id="backupCount" class="ops-count"></small></div>
-    <div class="ops-auto" id="backupAuto" hidden><span id="backupAutoText"></span><a id="backupAutoLink" href="#schedules"></a></div>
+    <div class="ops-auto" id="backupAuto" hidden><span id="backupAutoText"></span><a id="backupAutoLink" href="#schedules"></a>
+      <div class="backup-keep" id="backupKeepRow" hidden><label for="backupKeep">自动备份保留</label><mc-select id="backupKeep" aria-label="自动备份保留几份"><option value="0">全部</option><option value="5">最近 5 份</option><option value="10">最近 10 份</option><option value="20">最近 20 份</option><option value="50">最近 50 份</option></mc-select><small>只清理「定时」和「空服时」的备份</small></div></div>
     <p id="recoveryStatus" class="ops-empty-text" role="status"></p>
     <ul id="backupList" class="ops-list backup-list" aria-labelledby="recoveryTitle"></ul>
     <p id="restoreHint" class="hint" hidden></p>
   </section>
-  <div id="backupMenu" class="player-row-menu" role="menu" aria-label="备份操作" popover="auto">
-    <button role="menuitem" type="button" value="restore">恢复到这份备份…</button><button role="menuitem" type="button" value="delete" class="danger-text">删除…</button>
-  </div>
 </section>
 
 <section class="stack ops-page" data-views="schedules" aria-label="定时任务" hidden>
@@ -631,8 +621,8 @@
     <div class="card-head">
       <h2 id="trendTitle" tabindex="-1">性能趋势</h2>
       <div class="metric-tabs" id="trendMetrics" aria-controls="trendChart trendStats" role="group" aria-label="指标">
-        <button type="button" value="tps" aria-pressed="true" data-edition="java">TPS</button>
-        <button type="button" value="mspt" aria-pressed="false" data-edition="java">每 tick 用时</button>
+        <button type="button" value="tps" aria-pressed="true" data-edition="java">流畅度</button>
+        <button type="button" value="mspt" aria-pressed="false" data-edition="java">每刻耗时</button>
         <button type="button" value="rssMiB" aria-pressed="false">内存</button>
       </div>
     </div>
@@ -649,7 +639,7 @@
     <div class="card-head"><h2 id="lagTitle">卡顿</h2><span class="ops-count" id="lagCount">—</span></div>
     <p class="ops-empty-text" id="lagEmpty" hidden></p>
     <table class="monitor-table" id="lagTable" aria-labelledby="lagTitle">
-      <thead><tr><th scope="col">时间</th><th scope="col" class="numeric">落后时长</th><th scope="col" class="numeric">落后 tick</th></tr></thead>
+      <thead><tr><th scope="col">时间</th><th scope="col" class="numeric">卡住多久</th></tr></thead>
       <tbody id="lagRows"></tbody>
     </table>
   </section>
@@ -660,12 +650,12 @@
     <div id="incidentLines" role="region" tabindex="0" aria-labelledby="incidentLogTitle"></div>
   </section>
   <section id="profileCard" class="card ops-card profile-card" data-capability="profile" aria-labelledby="profileTitle">
-    <div class="card-head"><h2 id="profileTitle">性能采样</h2><button type="button" id="profileServer" disabled>采样 10 秒</button></div>
+    <div class="card-head"><h2 id="profileTitle">什么在占用服务端</h2><button type="button" id="profileServer" disabled>分析 10 秒</button></div>
     <p class="ops-empty-text" id="profileHint" role="status"></p>
-    <div class="profile-choice" id="profileChoice" hidden><mc-select id="profileSelect" aria-label="查看哪一次采样"></mc-select></div>
+    <div class="profile-choice" id="profileChoice" hidden><mc-select id="profileSelect" aria-label="查看哪一次分析"></mc-select></div>
     <div id="profileReport" class="stack" hidden>
       <p id="profileStats"></p><p class="hint" id="profileTiming"></p>
-      <table class="monitor-table"><caption>游戏线程耗时分布</caption><thead><tr><th scope="col">耗时环节</th><th scope="col" class="numeric">占 tick 工作时间</th></tr></thead><tbody id="profileRows"></tbody></table>
+      <table class="monitor-table"><thead><tr><th scope="col">在忙什么</th><th scope="col" class="numeric">占忙碌时间</th></tr></thead><tbody id="profileRows"></tbody></table>
     </div>
   </section>
 </section>
@@ -674,8 +664,8 @@
     <div class="group-head"><h2 id="settingsBasicTitle">基本信息</h2><button id="editInstance" type="button" class="ghost" hidden>编辑</button></div>
     <dl class="binding-data settings-panel">
       <div class="setting-row"><dt>服务端名称</dt><dd id="bindingName">—</dd></div>
-      <div class="setting-row"><dt>服务端类型</dt><dd id="bindingEdition">—</dd></div>
-      <div class="setting-row" hidden><dt>运行端</dt><dd id="bindingSoftware"></dd></div>
+      <div class="setting-row" hidden><dt>服务端类型</dt><dd id="bindingSoftware"></dd></div>
+      <div class="setting-row" hidden><dt>游戏版本</dt><dd id="bindingEdition"></dd></div>
       <div class="setting-row" hidden><dt>启动入口</dt><dd id="bindingEntry"></dd></div>
       <div class="setting-row" hidden><dt>整合包</dt><dd id="bindingPack"></dd></div>
       <div class="setting-row" hidden><dt>整合包版本</dt><dd id="bindingPackVersion"></dd></div>
@@ -781,7 +771,7 @@
     <div class="player-banned" id="playerBannedRow" hidden><span id="playerBannedText"></span><button type="button" id="playerPardon">解除封禁</button></div>
     <div class="player-discipline" id="playerDisciplineForm">
       <label for="playerReason">原因<input id="playerReason" maxlength="256" placeholder="可选，会显示给玩家" autocomplete="off"></label>
-      <label for="playerBanExpiry" id="playerBanExpiryRow">封禁到期<input id="playerBanExpiry" type="text" placeholder="YYYY-MM-DD HH:MM" autocomplete="off" aria-describedby="playerBanExpiryHint"><small id="playerBanExpiryHint">本地时间，留空为永久封禁</small></label>
+      <div class="ban-length"><label for="playerBanLength">封禁多久<mc-select id="playerBanLength" aria-label="封禁多久"><option value="">永久</option><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="custom">自定到期时间……</option></mc-select></label><input id="playerBanExpiry" type="text" aria-label="到期时间" placeholder="2027-01-31 20:00" autocomplete="off" aria-describedby="playerBanExpiryHint" hidden><small id="playerBanExpiryHint" hidden></small></div>
       <div class="row"><button type="button" id="playerKick" class="danger-text">踢出</button><button type="button" id="playerBan" class="danger">封禁……</button></div>
     </div>
   </section>
@@ -812,7 +802,7 @@
     <div class="player-suggestions" id="addPlayerSuggestions" role="group" aria-label="在线和最近的玩家"></div>
     <label for="addPlayerLevel" id="addPlayerLevelRow" hidden>管理员等级<mc-select id="addPlayerLevel" aria-label="管理员等级"><option value="">服务端默认等级</option><option value="1">1 级 · 可以无视出生点保护</option><option value="2">2 级 · 可以用作弊指令和命令方块</option><option value="3">3 级 · 可以踢出、封禁玩家</option><option value="4">4 级 · 全部指令，包括停服</option></mc-select></label>
     <label for="addPlayerReason" id="addPlayerReasonRow" hidden>原因<input id="addPlayerReason" maxlength="256" placeholder="可选" autocomplete="off"></label>
-    <label for="addPlayerExpiry" id="addPlayerExpiryRow" hidden>封禁到期<input id="addPlayerExpiry" type="text" placeholder="YYYY-MM-DD HH:MM" autocomplete="off" aria-describedby="addPlayerExpiryHint"><small id="addPlayerExpiryHint">本地时间，留空为永久封禁</small></label>
+    <div class="ban-length" id="addPlayerExpiryRow" hidden><label for="addPlayerLength">封禁多久<mc-select id="addPlayerLength" aria-label="封禁多久"><option value="">永久</option><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="custom">自定到期时间……</option></mc-select></label><input id="addPlayerExpiry" type="text" aria-label="到期时间" placeholder="2027-01-31 20:00" autocomplete="off" aria-describedby="addPlayerExpiryHint" hidden><small id="addPlayerExpiryHint" hidden></small></div>
     <p class="world-note" id="addPlayerWarning" hidden></p>
     <p class="field-error" id="addPlayerFeedback" role="status"></p>
     <div class="world-actions confirm-actions"><button type="button" id="addPlayerCancel">取消</button><button type="submit" id="addPlayerSubmit" class="primary">加入白名单</button></div>
@@ -828,7 +818,7 @@
   </form></dialog>
 <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
   <form method="dialog" id="confirmForm">
-    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p><ul id="confirmItems" aria-label="待更新文件" tabindex="0" hidden></ul>
+    <h2 id="confirmTitle"></h2><p id="confirmMessage"></p><ul id="confirmItems" aria-labelledby="confirmMessage" tabindex="0" hidden></ul>
     <label id="confirmMatchLabel" hidden><span></span><input id="confirmMatch" type="text" autocomplete="off" spellcheck="false"></label>
     <div class="world-actions confirm-actions"><button type="button" id="confirmCancel" autofocus>取消</button>
       <button type="submit" id="confirmAccept" value="accept"></button></div>

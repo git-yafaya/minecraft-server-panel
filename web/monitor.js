@@ -1,12 +1,12 @@
 'use strict';
 
 const trendMetrics = {
-  tps: {label:'TPS', unit:'TPS', divisor:1, digits:1, step:5, baseline:20},
-  mspt: {label:'每 tick 用时', unit:'ms', divisor:1, digits:1, step:10, baseline:50},
+  tps: {label:'流畅度', unit:'TPS', divisor:1, digits:1, step:5, baseline:20},
+  mspt: {label:'每刻耗时', unit:'ms', divisor:1, digits:1, step:10, baseline:50},
   rssMiB: {label:'内存占用', unit:'GiB', divisor:1024, digits:2, step:1, baseline:1}
 };
 const trendClock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
-const trendDate = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+const trendDate = {format:at => panelTimeLabel(at, Date.now(), true)};
 const chart = byId('trendChart'), point = byId('trendPoint');
 let trendData, trendUrl, trendRequest, trendTimer, trendError = '', selectedAt = null;
 
@@ -40,7 +40,7 @@ function syncNetworkWarnings(parent, events, render, title) {
 function makeNetworkSeries(box, key, selectTime) {
   const latency = key === 'ms', label = latency ? '玩家延迟' : '服务端 TPS';
   const section = make('div', undefined, 'drop-series ' + key), head = make('div', undefined, 'drop-series-head'), value = make('span');
-  const missing = make('p', latency ? '这次连接没有延迟读数' : '这个时段没有 TPS 读数', 'drop-missing');
+  const missing = make('p', latency ? '这次连接没有延迟读数' : '这个时段没有流畅度读数', 'drop-missing');
   const graph = make('div', undefined, 'drop-graph'), axis = make('div', undefined, 'drop-y');
   const max = make('span'), plot = monitorSvg('svg', {viewBox:'0 0 300 42', preserveAspectRatio:'none', role:'img'});
   const trace = monitorSvg('path', {class:'drop-line'}), cursor = monitorSvg('line', {y1:0, y2:42, class:'drop-cursor'});
@@ -245,6 +245,14 @@ byId('networkWindows').onclick = event => {
   updatePlayerHistory();
 };
 
+// 图上方直接给结论：这段时间流不流畅、卡了几次。读不到 TPS 的服务端仍叫「性能趋势」。
+function trendVerdict(data) {
+  const readings = (data?.samples || []).map(row => row.tps).filter(Number.isFinite);
+  if (!readings.length || data.warning) return '性能趋势';
+  const slow = readings.filter(value => trendBand('tps', value)).length / readings.length, count = data.warningCount ?? data.warnings?.length ?? 0;
+  const times = count ? '，卡顿 ' + count + ' 次' : '';
+  return (slow > .25 ? '这段时间明显卡顿' : slow > .05 ? '这段时间有时会卡' : count || slow ? '这段时间大体流畅' : '这段时间一直流畅') + times;
+}
 function trendBand(key, value) {
   if (!Number.isFinite(value)) return '';
   if ((key === 'tps' && value < 15) || (key === 'mspt' && value > 50)) return 'danger';
@@ -258,7 +266,7 @@ const trendCursor = monitorSvg('line', {class:'trend-cursor'});
 const trendDot = monitorSvg('circle', {class:'trend-dot', r:4});
 chart.append(trendAxes, trendTrace, trendCaution, trendDanger, trendCursor, trendDot);
 let trendPlotKey, trendScale;
-const trendNouns = {tps:' TPS 读数', mspt:' tick 用时读数', rssMiB:'内存读数'};
+const trendNouns = {tps:'流畅度读数', mspt:'每刻耗时读数', rssMiB:'内存读数'};
 
 // 读数只显示在图的右上角一处；键盘焦点落在覆盖整张图的滑杆上，左右键移动读数。
 function updateTrendSelection() {
@@ -392,7 +400,7 @@ function drawWarnings(data) {
     link.setAttribute('aria-label', '查看 ' + trendDate.format(event.at) + ' 的卡顿详情');
     link.append(time);
     const cell = make('td'); cell.append(link);
-    row.append(cell, make('td', metricNumber(event.behindMs / 1000, 2) + ' 秒'), make('td', String(event.ticks)));
+    row.append(cell, make('td', metricNumber(event.behindMs / 1000, 1) + ' 秒'));
     return row;
   });
   syncMonitorRows(body, rows);
@@ -427,8 +435,8 @@ function drawIncidentLog(center = false) {
 
 let selectedProfile = '', drawnProfile;
 function drawEmptyProfileHint(focused) {
-  const next = !focused && !byId('profileServer').disabled ? '觉得卡的时候点「采样 10 秒」，看看游戏线程在忙什么。' : '';
-  putMonitorText(byId('profileHint'), focused ? '这次卡顿没有性能采样。' : '这段时间还没有性能采样。' + next);
+  const next = !focused && !byId('profileServer').disabled ? '觉得卡的时候点「分析 10 秒」，看看时间花在哪里。' : '';
+  putMonitorText(byId('profileHint'), focused ? '这次卡顿没有做过分析。' : '这段时间还没有分析过。' + next);
 }
 function drawProfiles(reports, focused) {
   const select = byId('profileSelect'), hint = byId('profileHint');
@@ -450,20 +458,19 @@ function drawProfiles(reports, focused) {
   const reportKey = JSON.stringify([focused, report]);
   if (drawnProfile === reportKey) return;
   drawnProfile = reportKey;
-  hint.textContent = trendDate.format(report.at) + ' · 采样 ' + metricNumber(report.durationMs / 1000, 1) + ' 秒，' + report.ticks + ' 个 tick';
+  hint.textContent = trendDate.format(report.at) + ' · 分析了 ' + metricNumber(report.durationMs / 1000, 0) + ' 秒';
   const avg = report.durationMs * report.tickPct / 100 / report.ticks;
-  byId('profileStats').textContent = '平均每 tick ' + metricNumber(avg, 2) + ' ms' +
-    (report.longestMs == null ? '' : '，最长一次 ' + metricNumber(report.longestMs, 2) + ' ms（含等待）');
-  byId('profileTiming').textContent = '游戏线程工作 ' + metricNumber(report.tickPct, null) + '%' + (report.idlePct == null ? '' : '，等待 ' + metricNumber(report.idlePct, null) + '%');
-  const names = {levels:'维度', unspecified:'未细分', entities:'实体', chunkSource:'区块管理', tickingBlockEntities:'方块实体'};
+  byId('profileStats').textContent = '服务端有 ' + metricNumber(report.tickPct, null) + '% 的时间在忙' + (report.idlePct == null ? '' : '，' + metricNumber(report.idlePct, null) + '% 空闲');
+  byId('profileTiming').textContent = '平均每刻 ' + metricNumber(avg, 1) + ' ms，超过 50 ms 就会卡' + (report.longestMs == null ? '' : '。最长一次 ' + metricNumber(report.longestMs, 0) + ' ms');
+  const names = {levels:'世界运算', unspecified:'未细分', entities:'生物和掉落物', chunkSource:'区块加载', tickingBlockEntities:'熔炉、漏斗等机器'};
   const rows = report.hot.map(item => {
-    const row = make('tr'), path = make('td', item.path.map(part => names[part] || part).join(' › '));
+    const row = make('tr'), path = make('td', item.path.filter((part, i, all) => part !== 'levels' || i === all.length - 1).map(part => names[part] || part).join(' › '));
     path.title = item.path.join(' / ');
     row.append(path, make('td', metricNumber(item.share) + '%'));
     return row;
   });
   if (!rows.length) {
-    const row = make('tr'), empty = make('td', '游戏没有细分这次 tick 的工作');
+    const row = make('tr'), empty = make('td', '游戏没有细分这段时间的工作');
     empty.colSpan = 2; row.append(empty); rows.push(row);
   }
   byId('profileRows').replaceChildren(...rows);
@@ -502,7 +509,7 @@ async function updateMonitorView() {
     selectedProfile = '';
     drawProfiles([], focused);
     byId('profileHint').textContent = '正在读取……';
-    byId('trendTitle').textContent = focused ? '卡顿详情' : '性能趋势';
+    byId('trendTitle').textContent = focused ? '卡顿详情' : trendVerdict(trendData);
     if (focused) byId('trendTitle').focus({preventScroll:true});
     byId('incidentSummary').hidden = !focused;
     byId('incidentSummary').textContent = '';
@@ -540,12 +547,13 @@ async function updateMonitorView() {
     drawTrend();
     if (focused) {
       const event = data.warning;
-      setText('incidentSummary', trendDate.format(event.at) + '，游戏落后 ' + metricNumber(event.behindMs / 1000, 2) + ' 秒（' + event.ticks + ' 个 tick）。下面是前后各 ' + (data.end - event.at) / 60000 + ' 分钟的曲线。');
+      setText('incidentSummary', trendDate.format(event.at) + '，游戏落后 ' + metricNumber(event.behindMs / 1000, 2) + ' 秒。下面是前后各 ' + (data.end - event.at) / 60000 + ' 分钟的曲线。');
       repeat = data.now < data.end;
       setText('trendStatus', repeat ? '后续采样会自动补上' : '');
       drawIncidentLog(firstLog);
     } else {
       drawWarnings(data);
+      setText('trendTitle', trendVerdict(data));
       if (returnAt) byId('lagRows').querySelector('a[data-at="' + returnAt + '"]')?.focus({preventScroll:true});
       const latest = data.samples.at(-1);
       const stale = latest && data.now - latest.at > data.interval * 3000;

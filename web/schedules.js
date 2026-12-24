@@ -243,7 +243,7 @@ if (typeof document !== 'undefined') (() => {
     badge.hidden = !task.running;
     putMonitorText(meta,[scheduleActions[task.action],scheduleDescription(task.rule),scheduleCondition(task)].filter(Boolean).join(' · '));
     const result = task.last;
-    putMonitorText(last,result ? '上次' + scheduleResults[result.status] + ' · ' + scheduleWhen(result.at,nowIso) + (result.message ? ' · ' + result.message : '') : '');
+    putMonitorText(last,result ? '上次' + scheduleResults[result.status] + ' · ' + scheduleWhen(result.at,nowIso) + (result.message && result.status !== 'success' ? ' · ' + result.message : '') : '');
     last.title = result?.message || '';
     last.dataset.status = result?.status || '';
     last.hidden = !result;

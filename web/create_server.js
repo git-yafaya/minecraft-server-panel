@@ -259,12 +259,12 @@
     byId('browseCreate').hidden = !registry.canBrowse;
     setStep(0, false); dialog.showModal(); form.querySelector('input:checked').focus();
   };
-  // 创建完成后面板会重新载入并绑定新服务端。这里不再重新弹出向导，改由停服状态的概览给出「开服」。
+  // 创建完成后面板会重新载入并绑定新服务端。这里不再重新弹出向导，焦点交给页头的「开服」。
   window.focusCreatedServer = () => {
     if (!pageInstance || window.history.state?.createdDir !== pageInstance) return;
     window.history.replaceState(null, '', location.href);
     notice('已创建「' + (panelData?.identity?.name || pageInstance) + '」，点「开服」即可启动');
-    const start = byId('overviewStart');
+    const start = document.querySelector('[data-power="start-server"]');
     (start.hidden || start.disabled ? byId('viewTitle') : start).focus();
   };
 })();

@@ -1,4 +1,4 @@
-/* 概览：运行中是「现在 → 联机与在线 → 日志」，停服时只留身份、开服和联机入口。 */
+/* 概览：运行中是「现在 → 联机与在线 → 日志」，停服时只留现状和联机入口。 */
 .dashboard { display:grid; gap:16px; grid-template-columns:minmax(0,2fr) minmax(0,1fr);
   grid-template-areas:"hero hero" "metrics metrics" "routes routes" "logs roster"; align-items:start; }
 .dash-columns { display:contents; }
@@ -8,28 +8,23 @@
 .dash-logs,.dash-roster { align-self:stretch; }
 .dashboard[data-run=stopped] { grid-template-areas:"hero hero" "routes routes" "logs logs"; }
 .dashboard[data-run=stopped] :is(.dash-metrics,.dash-roster) { display:none; }
-.dash-hero { display:flex; align-items:center; gap:16px; padding:4px 0 8px; }
-.dash-world-icon { display:grid; place-items:center; flex:none; width:48px; height:48px; background:var(--accent-soft); border-radius:12px; color:var(--accent); }
-.dash-world-icon svg { width:26px; height:26px; }
-.dash-identity { min-width:0; flex:1; }
-#overviewName { font-size:22px; overflow-wrap:anywhere; }
-.dash-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin-top:6px; color:var(--muted); font-size:13px; }
+/* 标题下一行小字说清现状。服务端名称和版本在侧栏里已经有，侧栏收起的窄屏才在这里补上。 */
+.dash-hero { min-width:0; margin-top:-8px; }
+#overviewName,.dash-software { display:none; }
+/* 每项前面都带分隔点，行首那个被裁掉，换行后就不会以点开头。 */
+.dash-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 0; margin-inline-start:-18px; clip-path:inset(-4px -4px -4px 14px); color:var(--muted); font-size:13px; }
 .dash-meta span { overflow-wrap:anywhere; }
-.dash-meta > span:not(:first-child)::before { content:"·"; margin-right:8px; color:var(--faint); }
+.dash-meta>span { position:relative; margin-inline-start:18px; }
+.dash-meta>span::before { content:"·" / ""; position:absolute; inset-inline-start:-11px; color:var(--faint); }
 .dash-meta a { color:inherit; }
 .dash-meta a:hover { color:var(--accent); }
-.dash-software { color:var(--ink); font-weight:500; }
-#overviewKind { color:var(--faint); }
-#dashboardStopped { color:var(--ink); }
-#overviewStart { flex:none; min-height:40px; padding:0 20px; font-size:14px; }
-.dashboard[data-run=stopped] .dash-hero { padding:24px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
-.dashboard[data-run=stopped] .dash-world-icon { background:var(--surface-2); color:var(--muted); }
 /* 四个读数放在同一条面板里，靠细分隔线区分，不再四张卡片并排。 */
 .dash-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr)); background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
 .dash-metric { display:grid; gap:6px; padding:14px 16px 0; min-width:0; overflow:hidden; box-shadow:-1px 0 0 var(--line); }
 .dash-metric:has(.metric-trend[hidden]) { padding-bottom:16px; }
 .dash-metric h3 { display:flex; justify-content:space-between; gap:8px; color:var(--muted); font-size:12px; font-weight:500; }
-.metric-flag { font-size:11px; font-weight:500; }
+.metric-flag { font-size:12px; font-weight:400; }
+.dash-metric[data-metric=tps] .metric-flag { color:var(--ok); font-weight:500; }
 .dash-metric[data-severity=warn] .metric-flag { color:var(--warn); }
 .dash-metric[data-severity=danger] .metric-flag { color:var(--danger); }
 .metric-value { display:flex; align-items:baseline; gap:4px; }
@@ -46,16 +41,20 @@
 .metric-trend .trend-dots { stroke-width:4; }
 .metric-trend span:not(:empty) { position:absolute; inset-inline-start:16px; color:var(--muted); background:var(--surface); padding-right:4px; font-size:12px; }
 .dash-more { display:inline-flex; align-items:center; flex:none; gap:4px; min-height:28px; margin:-4px -4px -4px 0; padding:2px 4px; border-radius:6px; color:var(--muted); font-size:12px; }
-.dash-more svg,.console-workspace :is(.console-toolbar,.terminal-head,#logBottom) svg { flex:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+.dash-more svg,.console-workspace :is(.console-toolbar,#logBottom) svg { flex:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
 .dash-more svg { width:12px; height:12px; }
 .dash-empty { color:var(--muted); font-size:13px; padding-block:8px; }
 .dash-log-list { min-width:0; }
-.dash-log-list .entry { display:grid; grid-template-columns:8ch 5ch minmax(0,1fr); align-items:center; gap:8px; min-height:28px; font:12px/1.5 var(--mono); }
+.dash-log-list .entry { display:flex; align-items:center; gap:8px; min-height:28px; font:12px/1.5 var(--mono); }
 .dash-log-list .entry:not(:last-child) { border-bottom:1px solid var(--line); }
 .dash-log-list :is(time,b) { font-size:11px; font-weight:400; color:var(--muted); white-space:nowrap; overflow:hidden; }
+/* 平常的信息不标级别，有警告和错误时才跳出来。 */
+.dash-log-list b:not(.warn,.error,.fatal) { display:none; }
+.dash-log-list :is(time,b) { flex:none; }
+.dash-log-list time { width:8ch; }
 .dash-log-list b.warn { color:var(--warn); }
 .dash-log-list :is(b.error,b.fatal) { color:var(--danger); }
-.dash-log-list .message { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.dash-log-list .message { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .entry.plain :is(time,b):empty { display:none; }
 .entry.plain .message { grid-column:1/-1; }
 #dashboardPlayerList { max-height:240px; overflow:auto; overscroll-behavior:contain; }
@@ -69,42 +68,16 @@
 .dash-player-name { min-width:0; overflow-wrap:anywhere; }
 .dash-latency { flex:none; margin-inline-start:auto; color:var(--muted); font:12px/1.5 var(--mono); }
 #entryList > .hint { padding-block:8px; }
-.route-row { display:grid; grid-template-columns:minmax(84px,1fr) minmax(120px,2fr) auto auto; grid-template-areas:"name address reading actions" "note note note note"; align-items:center; gap:0 12px; min-height:40px; padding-block:4px; }
-.route-row + .route-row { border-top:1px solid var(--line); }
-.route-caption { grid-area:name; display:flex; align-items:baseline; flex-wrap:wrap; gap:0 8px; min-width:0; overflow-wrap:anywhere; }
-.route-caption strong { font-size:13px; }
-.route-caption small,.entry-note,#entryNotice { color:var(--muted); font-size:12px; }
-.route-row code { grid-area:address; min-width:0; overflow-wrap:anywhere; user-select:all; font:13px/1.5 var(--mono); }
-.route-row .reading { grid-area:reading; display:inline-flex; align-items:center; gap:6px; font-size:12px; white-space:nowrap; color:var(--muted); }
-.reading::before { content:""; width:6px; height:6px; flex:none; border-radius:50%; background:var(--faint); }
-.reading[data-state=up]::before { background:var(--ok); }
-.reading[data-state=down]::before { background:var(--danger); }
-.route-actions { grid-area:actions; display:flex; align-items:center; gap:4px; }
-.route-actions button { min-height:28px; white-space:nowrap; padding:0 8px; font-size:12px; }
+.entry-note,#entryNotice { color:var(--muted); font-size:12px; }
 .entry-note { grid-area:note; padding-block:4px; }
 #entryNotice { margin-top:8px; overflow-wrap:anywhere; }
-#routeSettings { scroll-margin-block-start:80px; }
-.join-export { margin-top:8px; }
-#frpClients li { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; min-height:40px; border-block-end:1px solid var(--line); }
-#frpClients li:last-child { border:0; }
-#frpClients strong { overflow-wrap:anywhere; }
-.frp-detail,.frp-state,#frpChecked { color:var(--muted); font-size:12px; }
-.frp-state { margin-inline-start:auto; }
-.frp-state[data-state=connected] { color:var(--ok); }
 #entryDialog { width:min(600px,calc(100% - 32px)); padding:0; }
 #entryForm { display:flex; flex-direction:column; max-height:calc(100dvh - 40px); }
-.entry-editor-head,.entry-editor-foot { padding:16px; flex:none; }
-.entry-editor-head { margin:0; }
 .entry-editor-body { display:grid; gap:16px; overflow:auto; overscroll-behavior:contain; padding:4px 16px 16px; }
 #entryDrafts { display:grid; gap:12px; }
 #entryDrafts:empty { display:none; }
-.entry-inputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-.entry-fields { position:relative; padding:12px; border:1px solid var(--line); border-radius:8px; }
-.entry-fields legend { padding:0 4px; margin-inline-end:54px; overflow-wrap:anywhere; font-weight:600; font-size:13px; }
-.entry-fields .remove-entry { display:block; margin-inline-start:auto; margin-top:-4px; color:var(--danger); min-height:24px; font-size:12px; }
 .entry-wide { grid-column:1/-1; }
 #addEntry { justify-self:start; }
-.entry-editor-foot { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; border-top:1px solid var(--line); }
 #entryFeedback { flex:1; margin:0; color:var(--danger); }
 #mainContent:has(.console-workspace:not([hidden])) { display:flex; flex-direction:column; height:100dvh; min-height:360px; }
 #mainContent:has(.console-workspace:not([hidden])) .page-head { flex:none; }
@@ -167,7 +140,7 @@
 :is(#favoriteList,#historyList) .favorite-fill { flex:1; justify-content:flex-start; min-width:0; overflow:hidden; text-overflow:ellipsis; text-align:left; font:12px/1.5 var(--mono); }
 #favoriteList .favorite-remove { color:var(--muted); }
 @media (hover:hover) {
-  .dash-more:hover,.dash-player-row:hover,.route-row:hover,#frpClients li:hover,:is(#favoriteList,#historyList) button:hover { background:var(--surface-2); text-decoration:none; }
+  .dash-more:hover,.dash-player-row:hover,:is(#favoriteList,#historyList) button:hover { background:var(--surface-2); text-decoration:none; }
   .terminal button:hover:not(:disabled) { background:var(--term-line); }
 }
 @container workspace (max-width:720px) {
@@ -187,16 +160,14 @@
   .log-levels { grid-column:1/-1; grid-row:2; justify-self:start; }
   #resetLog { grid-column:2; grid-row:2; justify-self:end; }
 }
-@media (max-width:650px) {
-  .dash-hero { gap:12px; }
-  .route-row { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"name actions" "address reading" "note note"; gap:4px 8px; padding-block:8px; }
-  .route-row .reading,.route-actions { justify-self:end; }
+@media (max-width:899.98px) {
+  .dash-hero { margin-top:0; }
+  .dash-software { display:inline; }
+}
+@media (max-width:520px) {
+  #overviewName { display:block; margin-bottom:4px; font-size:16px; overflow-wrap:anywhere; }
 }
 @media (max-width:480px) {
-  .dash-world-icon { display:none; }
-  .dash-hero { flex-wrap:wrap; }
-  #overviewStart { width:100%; }
-  .entry-inputs { grid-template-columns:minmax(0,1fr); }
   .console-actions { gap:4px; }
   #lines { padding-inline:12px; }
   #lines .entry { grid-template-columns:8ch 5ch minmax(0,1fr); gap:0 6px; }

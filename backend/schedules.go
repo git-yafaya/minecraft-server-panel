@@ -172,22 +172,29 @@ func (p *panel) loadSchedules(now time.Time) error {
 	}
 	defer rows.Close()
 	tasks := map[string]scheduledTask{}
+	damaged := 0
 	for rows.Next() {
 		var id, data string
 		var t scheduledTask
 		if err = rows.Scan(&id, &data); err != nil {
 			return err
 		}
-		if err = json.Unmarshal([]byte(data), &t); err != nil {
-			return fmt.Errorf("读取计划任务 %s：%w", id, err)
+		if err = json.Unmarshal([]byte(data), &t); err == nil {
+			err = t.validate()
 		}
-		if err = t.validate(); err != nil || id != t.ID {
-			return fmt.Errorf("数据库中的任务 %s 无效", id)
+		if err != nil || id != t.ID {
+			// 一条坏记录不该让整台服务端打不开，原样留在库里。
+			log.Printf("跳过无效的计划任务 %s：%v", id, err)
+			damaged++
+			continue
 		}
 		tasks[id] = t
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
+	}
+	if damaged > 0 {
+		p.setProgress(fmt.Sprintf("有 %d 个定时任务的记录已损坏，没有载入，请到定时任务页核对", damaged))
 	}
 	b.tasks = tasks
 	b.runs = map[*scheduledRun]bool{}

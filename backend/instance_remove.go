@@ -88,7 +88,7 @@ func (s *instanceStore) forget(dir, path string) error {
 	if shared {
 		return invalid("其他服务端也在使用这份历史库，请先为它们指定独立的数据库")
 	}
-	for _, table := range []string{"samples", "warnings", "disconnects", "player_joins", "player_samples", "profiles", "scheduled_tasks", "collection_lines", "entry_settings", "crash_restart"} {
+	for _, table := range []string{"samples", "warnings", "disconnects", "player_joins", "player_samples", "profiles", "scheduled_tasks", "collection_lines", "entry_settings", "crash_restart", "backup_policy", "timed_bans"} {
 		if _, err = tx.Exec("DELETE FROM main." + table); err != nil {
 			return err
 		}
@@ -111,6 +111,9 @@ func (m *instanceManager) remove(name string) error {
 		return invalid("请先等待当前操作结束或取消待执行的操作")
 	}
 	if err := s.requireOffline(); err != nil {
+		return err
+	}
+	if err := s.drainRequests(); err != nil {
 		return err
 	}
 	// 停止调度后再查一次，避免计划任务恰好在确认期间开服。

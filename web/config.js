@@ -43,8 +43,7 @@ const accessPropertyKeys = new Set(['white-list','enforce-whitelist','allow-list
 const serverPropertyNotes = {
   'online-mode':'关闭后，任何人都能用别人的名字进服',
   hardcore:'死亡后只能旁观，难度固定为困难',
-  'enable-command-block':'允许命令方块执行指令',
-  pvp:'玩家之间能否互相伤害',
+  'enable-command-block':'地图里的机关常用，关闭后命令方块不起作用',
   'spawn-protection':'出生点周围多少格内只有管理员能改动方块'
 };
 

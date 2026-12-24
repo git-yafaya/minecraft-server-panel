@@ -1,6 +1,6 @@
 /* 首屏完成后才启用；原生浮层照常关闭并归还焦点，退出过渡只保留绘制。 */
 @media (prefers-reduced-motion:no-preference) {
-  [data-motion] :is(button,.view-nav a,.dash-more,tbody tr,summary,.rank-choice,.segments label,.dash-player-row,.route-row,#frpClients li,.crash-tags a),
+  [data-motion] :is(button,.view-nav a,.dash-more,tbody tr,summary,.rank-choice,.segments label,.dash-player-row,.crash-tags a),
   [data-motion] mc-select::part(trigger),
   [data-motion] mc-select::part(option) {
     transition:background-color 120ms var(--ease),color 120ms var(--ease),scale 120ms var(--ease);
@@ -11,8 +11,8 @@
   [data-motion] input[role=switch] { transition:background-color 160ms var(--ease); }
   [data-motion] input[role=switch]::before { transition:transform 160ms var(--ease); }
   [data-motion] :is(.view-nav,.segments)::before { transition:transform 180ms var(--ease),width 180ms var(--ease); }
-  [data-motion] :is(.status,.dot,.frp-state,.extension-state),
-  [data-motion] :is(.reading,.extension-state)::before { transition:color 300ms var(--ease),background-color 300ms var(--ease); }
+  [data-motion] :is(.status,.dot,.extension-state),
+  [data-motion] :is(.entry-reading,.extension-state)::before { transition:color 300ms var(--ease),background-color 300ms var(--ease); }
   [data-motion] .status:is([data-state=starting],[data-state=restart-pending])::before,
   [data-motion] .dot:is([data-state=starting],[data-state=restart-pending]) { animation:status-breathe 1.6s var(--ease) infinite; }
 

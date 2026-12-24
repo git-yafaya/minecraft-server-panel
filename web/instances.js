@@ -369,7 +369,7 @@ async function loadInstances() {
     const dataLocation = [registry?.dataDirectory, registry?.database].find(path => typeof path === 'string' && path.trim());
     setPath('dataLocation', dataLocation, '当前面板未提供数据目录');
     const record = registry?.recent.find(item => item.dir === pageInstance);
-    for (const mark of document.querySelectorAll('.instance-switch .server-mark,.dash-world-icon')) showServerIcon(mark,record);
+    for (const mark of document.querySelectorAll('.instance-switch .server-mark')) showServerIcon(mark,record);
     const launch = new URL(location.href);
     const setup = launch.searchParams.get('setup') === '1';
     const dir = launch.searchParams.get('dir') || registry?.initialDir || '';

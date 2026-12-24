@@ -101,7 +101,7 @@ async function checkInteractions() {
     const {state,requests,errors} = window.fixture;
     await wait(40);
     check(get('workspace').dataset.view === 'overview' && get('overviewName').textContent === 'Test' && get('overviewWorld').textContent === 'test_world','默认首页应展示服务端名称和已绑定存档');
-    check(!visible(get('overviewStart')) && get('workspace').querySelector('.dashboard').dataset.run === 'running','运行中的概览不显示正文开服按钮');
+    check(get('workspace').querySelector('.dashboard').dataset.run === 'running' && document.querySelectorAll('[data-power="start-server"]').length === 1,'开服按钮只在页头有一处');
     check(requests.find(url => url.startsWith('/api/state')).includes('access=0'), '概览不应加载管理员完整目录');
     testStep('概览联机入口与隧道状态');
     await wait(1100);
@@ -158,10 +158,8 @@ async function checkInteractions() {
     await navigate('backups'); await wait(1550);
     check(visible(get('backupWorld')) && visible(get('scheduleBackup')) && !visible(get('worldForm')), '备份页工具栏应有立即备份和等空服时备份');
     check(get('backupWorld').closest('.page-toolbar') && visible(get('backupAuto')),'立即备份在工具栏，下面是自动备份摘要');
-    const more = get('backupList').querySelector('.task-more');
-    more.click();
-    const restoreItem = get('backupMenu').querySelector('[value=restore]');
-    check(get('backupMenu').matches(':popover-open') && visible(restoreItem) && document.activeElement === restoreItem,'备份行菜单应先给出恢复');
+    const restoreItem = get('backupList').querySelector('[data-op=restore]');
+    check(visible(restoreItem) && visible(get('backupList').querySelector('[data-op=delete]')),'每份备份直接给出恢复和删除');
     restoreItem.click(); await wait(10);
     check(get('confirmDialog').open && get('confirmItems').children.length >= 3,'恢复前应逐条说明会发生什么');
     get('confirmCancel').click(); await wait(10);
@@ -476,7 +474,7 @@ async function checkAddons() {
     window.fixture.state.game.online = window.fixture.state.game.processActive = true;
     await wait(1700);
     require(rows.querySelector('input').disabled && get('addonUpload').title === '停服后可改','运行中禁止写入');
-    require(visible(get('addonNote')) && get('addonNoteText').textContent.includes('只能查看') && visible(get('addonStop')),'运行中顶部说明原因并提供停服');
+    require(visible(get('addonNote')) && get('addonNoteText').textContent.includes('只能查看') && visible(document.querySelector('[data-power="stop-server"]')),'运行中顶部说明原因，停服按钮在页头');
     require(!window.fixture.errors.length,window.fixture.errors.join('/'));
     document.body.dataset.testResult = 'passed';
   } catch (e) { browserFailure(e); }
@@ -594,6 +592,8 @@ test('浏览器检查失败和超时报告 DOM 中的最后阶段，未输出 DO
   assert.throws(() => assertBrowserResult('', last, Error('超时')), /最后阶段：首次重载.*超时[\s\S]*目录尚未载入/);
 });
 
+// 只防浏览器卡死，页面检查的时限由虚拟时间控制。Windows 机器忙时，首次启动 Chrome 就可能用掉二十多秒。
+const browserLimit = 60000;
 async function runBrowserTest(t, manager = false, addons = false, config = false) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(),'mc-panel-ui-test-'));
   t.after(()=>fs.rmSync(profile,{recursive:true,force:true}));
@@ -627,7 +627,7 @@ async function runBrowserTest(t, manager = false, addons = false, config = false
       (manager ? '?setup=1&dir=' + encodeURIComponent('/test/启动器建议') : '')];
   let dom;
   try {
-    ({stdout:dom} = await promisify(execFile)(chrome,args,{timeout:25000,maxBuffer:4*1024*1024}));
+    ({stdout:dom} = await promisify(execFile)(chrome,args,{timeout:browserLimit,maxBuffer:4*1024*1024}));
   } catch (error) {
     assertBrowserResult(error.stdout || '',last,error);
   }

@@ -212,7 +212,7 @@ func (p *panel) captureProfile(name string) error {
 		return errors.New("请在服务端正常运行时采样")
 	}
 	p.setProgress("正在采样游戏线程，耗时 10 秒")
-	f, e := logTail(p.logPath())
+	f, e := followLog(p.logPath())
 	if e != nil {
 		return e
 	}
@@ -223,7 +223,7 @@ func (p *panel) captureProfile(name string) error {
 	var current profileRun
 	e = waitFor(90*time.Second, "未收到本次采样的完整报告，请查看控制台", func() (bool, error) {
 		var observed error
-		e := completeLines(f, func(line string) {
+		e := f.lines(func(line string) {
 			if current.file == "" && observed == nil {
 				observed = current.observe(line)
 			}
